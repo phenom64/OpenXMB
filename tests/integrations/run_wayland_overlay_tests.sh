@@ -30,6 +30,9 @@ pids+=($!)
 socket=$(wait_socket) || { echo "sway did not create a Wayland socket"; cat "$dir/sway.log"; exit 1; }
 export WAYLAND_DISPLAY=$socket
 env -u DISPLAY XDG_SESSION_TYPE=wayland "$test_binary" present || { status=$?; echo "--- sway log"; tail -40 "$dir/sway.log"; exit $status; }
+if [[ -n ${OPENXMB_WAYLAND_INPUT_TEST_BINARY:-} ]]; then
+  env -u DISPLAY XDG_SESSION_TYPE=wayland "$OPENXMB_WAYLAND_INPUT_TEST_BINARY" || { status=$?; echo "--- sway log"; tail -40 "$dir/sway.log"; exit $status; }
+fi
 # The compositor must have seen our layer surface (wlroots debug log).
 if grep -qi 'openxmb' "$dir/sway.log"; then
   echo "sway log confirms the layer surface:"; grep -i 'openxmb' "$dir/sway.log" | head -3

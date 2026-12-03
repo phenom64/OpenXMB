@@ -8,6 +8,7 @@
 #include <fstream>
 #include <functional>
 #include <utility>
+#include <vector>
 #include <optional>
 #include <unistd.h>
 
@@ -143,8 +144,9 @@ void GlobalShortcut::run(std::stop_token stop, std::string id, std::string descr
   };
   const auto bind_token = fresh_token("openxmb_bind_");
   auto bind = dbus::Message::method_call(portal_name, portal_path, shortcuts_interface, "BindShortcuts");
+  const std::vector<dbus::Message::Shortcut> shortcuts{{id, description, trigger}};
   if (!bind || !bind.append_object_path(session) ||
-      !bind.append_shortcuts({{id, description, trigger}}) || !bind.append_string("") ||
+      !bind.append_shortcuts(shortcuts) || !bind.append_string("") ||
       !bind.append_options({{"handle_token", bind_token}})) {
     fail("The desktop portal request could not be built.");
     return;

@@ -89,3 +89,22 @@ function(openxmb_enable_wayland_overlay target)
   endif()
   message(STATUS "Wayland overlay: enabled (xkbcommon: ${OPENXMB_XKBCOMMON_FOUND}, protocols: ${_protocol_dir})")
 endfunction()
+
+# Test-only compositor input injection (virtual keyboard / pointer), used to
+# exercise the overlay's input translation against a headless wlroots compositor.
+function(openxmb_add_wayland_test_protocols target)
+  set(_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../tests/integrations/protocols")
+  set(_generated "${CMAKE_CURRENT_BINARY_DIR}/wayland-test-protocols")
+  file(MAKE_DIRECTORY "${_generated}")
+  set(_sources)
+  foreach(_name IN ITEMS virtual-keyboard-unstable-v1 wlr-virtual-pointer-unstable-v1)
+    add_custom_command(
+      OUTPUT "${_generated}/${_name}-client-protocol.h" "${_generated}/${_name}-protocol.c"
+      COMMAND "${OPENXMB_WAYLAND_SCANNER}" client-header "${_dir}/${_name}.xml" "${_generated}/${_name}-client-protocol.h"
+      COMMAND "${OPENXMB_WAYLAND_SCANNER}" private-code "${_dir}/${_name}.xml" "${_generated}/${_name}-protocol.c"
+      DEPENDS "${_dir}/${_name}.xml" VERBATIM)
+    list(APPEND _sources "${_generated}/${_name}-protocol.c")
+  endforeach()
+  target_sources(${target} PRIVATE ${_sources})
+  target_include_directories(${target} PRIVATE "${_generated}")
+endfunction()

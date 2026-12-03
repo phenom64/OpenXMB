@@ -221,8 +221,17 @@ if(OPENXMB_BUILD_NATIVE_TESTS AND UNIX AND NOT APPLE)
     add_executable(openxmb_wayland_overlay_tests "${_openxmb_integrations_root}/tests/integrations/wayland_overlay_tests.cpp")
     target_link_libraries(openxmb_wayland_overlay_tests PRIVATE OpenXMB::Integrations)
     set_target_properties(openxmb_wayland_overlay_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+    set(_openxmb_input_test_env)
+    if(TARGET PkgConfig::OPENXMB_XKBCOMMON)
+      # Real keyboard/pointer events injected through wlroots virtual-input protocols.
+      add_executable(openxmb_wayland_input_tests "${_openxmb_integrations_root}/tests/integrations/wayland_input_tests.cpp")
+      openxmb_add_wayland_test_protocols(openxmb_wayland_input_tests)
+      target_link_libraries(openxmb_wayland_input_tests PRIVATE OpenXMB::Integrations PkgConfig::OPENXMB_WAYLAND_CLIENT PkgConfig::OPENXMB_XKBCOMMON)
+      set_target_properties(openxmb_wayland_input_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+      set(_openxmb_input_test_env "OPENXMB_WAYLAND_INPUT_TEST_BINARY=$<TARGET_FILE:openxmb_wayland_input_tests>")
+    endif()
     add_test(NAME openxmb_wayland_overlay_tests COMMAND "${CMAKE_COMMAND}" -E env
-      "OPENXMB_WAYLAND_TEST_BINARY=$<TARGET_FILE:openxmb_wayland_overlay_tests>" "OPENXMB_SWAY=${OPENXMB_SWAY}"
+      "OPENXMB_WAYLAND_TEST_BINARY=$<TARGET_FILE:openxmb_wayland_overlay_tests>" "OPENXMB_SWAY=${OPENXMB_SWAY}" ${_openxmb_input_test_env}
       "${OPENXMB_BASH}" "${_openxmb_integrations_root}/tests/integrations/run_wayland_overlay_tests.sh")
     set_tests_properties(openxmb_wayland_overlay_tests PROPERTIES TIMEOUT 60)
   endif()

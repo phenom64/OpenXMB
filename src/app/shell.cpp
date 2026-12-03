@@ -80,6 +80,7 @@ module;
 #include "openxmb/integrations/xmb_overlay.hpp"
 #include "openxmb/integrations/guide_input.hpp"
 #include "openxmb/integrations/session_hotkey.hpp"
+#include "openxmb/integrations/wayland_session.hpp"
 #include "guide_timing.hpp"
 #include "overlay_keys.hpp"
 #include "components/dialog_text_layout.hpp"
@@ -205,6 +206,8 @@ namespace app
             std::string session;openxmb::integrations::SessionWindowTarget target;
             std::chrono::steady_clock::time_point due,deadline;
             std::shared_ptr<openxmb::desktop::AsyncJob<openxmb::integrations::SessionCaptureResult>> job;
+            // Wayland: no session window exists; the desktop portal captures the screen.
+            bool portal{};
         };
         std::optional<PendingCapture> pending_capture;
         std::shared_ptr<std::atomic_bool> capture_worker_busy=std::make_shared<std::atomic_bool>(false);
@@ -2247,6 +2250,30 @@ namespace app
             }
         }
         auto active=games->sessions.active_session();
+        // Wayland sessions expose no window to find, focus or capture. When the
+        // compositor offers wlr-layer-shell, the in-game XMB is a layer surface and
+        // screenshots go through xdg-desktop-portal; GNOME (no layer-shell) keeps
+        // switching to the XMB window.
+        const auto wayland_ready=[&] {
+#ifdef __linux__
+            return active&&!active->window&&!win->config.headless&&
+                (active->descriptor.tracking==openxmb::desktop::TrackingQuality::direct_child||active->descriptor.tracking==openxmb::desktop::TrackingQuality::provider_observed)&&
+                openxmb::integrations::wayland_overlay_available();
+#else
+            return false;
+#endif
+        };
+        // The compositor picks the output; the frame uses the shell's display.
+        const auto wayland_monitor=[&]()->std::optional<openxmb::integrations::OverlayBounds> {
+            SDL_Rect bounds{};
+            if(SDL_GetDisplayBounds(std::max(0,SDL_GetWindowDisplayIndex(win->win.get())),&bounds)==0&&bounds.w>0&&bounds.h>0)
+                return openxmb::integrations::OverlayBounds{bounds.x,bounds.y,static_cast<unsigned>(bounds.w),static_cast<unsigned>(bounds.h)};
+            return std::nullopt;
+        };
+        const auto overlay_monitor=[&]()->std::optional<openxmb::integrations::OverlayBounds> {
+            if(games->target)return game_monitor(*games->target);
+            return wayland_ready()?wayland_monitor():std::nullopt;
+        };
         if(games->trophy_origin) {
             const auto selected_user=config::CONFIG.preference("trophies.rpcs3.user");
             bool current=active&&active->id==games->trophy_origin->session_id&&
@@ -2360,6 +2387,7 @@ namespace app
             }
         }
         if(games->session_hotkey.take_presses()%2)toggle_session_xmb();
+        if(const auto shortcut_error=games->session_hotkey.take_error();!shortcut_error.empty())games->pending_notice=shortcut_error+" The controller Guide button still opens the in-game XMB.";
 #endif
         // Keep the shell covering startup. Launch success identifies a process,
         // not a mapped, focused window. Only hand off to the session's validated
@@ -2415,7 +2443,7 @@ namespace app
         // or later report a working application as a timed-out window.
         games->launch_handoff.reset();
 #endif
-        if(active && games->overlay && games->overlay->active() && (!active->capabilities.focus || !active->window)) {
+        if(active && games->overlay && games->overlay->active() && (!active->capabilities.focus || !active->window) && !wayland_ready()) {
             // Windows are destroyed before their owning process signals exit.
             // Allow normal/manual shutdown to settle before treating a missing
             // window as an unavailable compositor target.
@@ -2434,8 +2462,8 @@ namespace app
                 games->pending_notice="The transparent XMB is unavailable for this window. OpenXMB has switched to its normal window.";
             }
         }
-        if(games->overlay && games->overlay->active() && games->target && games->overlay->display_changed()) {
-            if(const auto bounds=game_monitor(*games->target)) {
+        if(games->overlay && games->overlay->active() && (games->target || wayland_ready()) && games->overlay->display_changed()) {
+            if(const auto bounds=overlay_monitor()) {
                 if(const auto resized=games->overlay->resize(*bounds);!resized) {
                     spdlog::warn("Transparent XMB resize failed: {}",resized.message);
                     restore_shell();games->pending_notice=resized.message;
@@ -2524,10 +2552,10 @@ namespace app
                 // Promotion: the passive notice gives the offscreen presentation
                 // to the interactive XMB, which keeps drawing the same notice.
                 close_notice();
-                if(active->capabilities.focus && active->window) {
+                if((active->capabilities.focus && active->window) || wayland_ready()) {
                     games->target=active->window;
-                    if(games->target && openxmb::integrations::validate_session_window(*games->target)) {
-                        const auto overlay_bounds=game_monitor(*games->target);
+                    if(wayland_ready() || (games->target && openxmb::integrations::validate_session_window(*games->target))) {
+                        const auto overlay_bounds=overlay_monitor();
                         if(overlay_bounds) {
                             if(!games->overlay)games->overlay=std::make_unique<app::session_xmb>(win);
                             set_ingame_mode(true);
@@ -2553,6 +2581,9 @@ namespace app
                 const auto focus=games->target?openxmb::integrations::focus_session_window(*games->target):openxmb::integrations::Result{false,"No unique window is available for this session. Switch to the game manually."};
                 if(focus) {SDL_MinimizeWindow(win->win.get());games->shell_is_session_xmb=false;games->launched_minimized=true;}
                 else games->pending_notice=focus.message;
+            } else if(wayland_ready()) {
+                // The compositor returns focus to the game when the XMB window leaves.
+                SDL_MinimizeWindow(win->win.get());games->shell_is_session_xmb=false;games->launched_minimized=true;
             } else games->pending_notice="Return using your system's window switcher. Window control is unavailable for this session.";
         }
         if(games->overlay&&games->overlay->dismissal_finished()) {
@@ -2640,8 +2671,18 @@ namespace app
         } else if(std::exchange(games->screenshot_requested,false)) {
             if(games->capture_worker_busy->load()) {
                 games->pending_notice="The previous screenshot is still finishing. Try again shortly.";
-            } else if(!active || !active->capabilities.capture || !active->window || win->config.headless) {
+            } else if(!active || win->config.headless || !(wayland_ready() || (active->capabilities.capture && active->window))) {
                 games->pending_notice="Screenshots require a live, identified application window.";
+            } else if(wayland_ready()) {
+                if(!close_overlay())return;
+                games->target.reset();
+                SDL_MinimizeWindow(win->win.get());
+                // The overlay surface must be gone from the compositor before the
+                // portal captures the desktop, which is then the game.
+                game_state::PendingCapture request{active->id,{},std::chrono::steady_clock::now()+std::chrono::milliseconds(400),
+                    std::chrono::steady_clock::now()+std::chrono::milliseconds(2500)};
+                request.portal=true;
+                games->pending_capture=std::move(request);
             } else {
                 if(!close_overlay())return;
                 games->target=active->window;
@@ -2689,8 +2730,9 @@ namespace app
                     pending.job=std::make_shared<openxmb::desktop::AsyncJob<openxmb::integrations::SessionCaptureResult>>();
                     const auto busy=games->capture_worker_busy;busy->store(true);
                     try {
-                        pending.job->start([target=request->target,destination,shell_handle=games->shell_handle,busy](std::stop_token cancellation) {
+                        pending.job->start([target=request->target,portal=request->portal,destination,shell_handle=games->shell_handle,busy](std::stop_token cancellation) {
                             struct Completion {std::shared_ptr<std::atomic_bool> busy;~Completion(){busy->store(false);}} completion{busy};
+                            if(portal)return openxmb::integrations::capture_portal_screenshot(destination,cancellation);
                             return openxmb::integrations::capture_session_window(target,destination,shell_handle,cancellation);
                         });
                         games->pending_capture=std::move(pending);return;
