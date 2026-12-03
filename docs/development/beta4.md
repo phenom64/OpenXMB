@@ -622,6 +622,14 @@ device/mount entries or shows data DVDs as video, and drives can be ejected
 (`8e34de6`, `fb42610`). These have unit coverage only; no real discs or cores
 were exercised in the Linux run.
 
+PS1, PS2, PS3 and PSP game discs and disc images are recognised from PARAM.SFO and
+SYSTEM.CNF (mounted folders, ISO9660 images with cooked or raw sectors, `.cue`);
+library scans import images with the matching runner, and an inserted disc is listed
+first in the Game column with Start, Information and Eject, never auto-launching.
+Process start failures now say why (missing file, access denied, bad format,
+elevation) (`a72c11b`, `34dfcad`). Synthetic ISO fixtures only; no real drive or
+emulator boot has been tested. Libretro core download/update is not implemented.
+
 ### Linux build and CTest (WSL Ubuntu 26.04)
 
 A full CMake configure and build (clang 21, Ninja, Debug, `ENABLE_BROWSER` off)
