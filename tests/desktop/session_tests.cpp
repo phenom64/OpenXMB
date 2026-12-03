@@ -13,6 +13,19 @@
 #endif
 #include <windows.h>
 #endif
+#ifdef _WIN32
+namespace {
+// Elevated administrator tokens (GitHub-hosted Windows runners) own new
+// objects through BUILTIN\Administrators and bypass process DACLs with
+// SeDebugPrivilege, so checks that rely on ordinary-user limits adapt.
+bool elevated_token() {
+  HANDLE token=nullptr;if(!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token))return false;
+  TOKEN_ELEVATION elevation{};DWORD size=0;
+  const bool ok=GetTokenInformation(token,TokenElevation,&elevation,sizeof(elevation),&size);
+  CloseHandle(token);return ok&&elevation.TokenIsElevated;
+}
+}
+#endif
 
 namespace fs = std::filesystem;
 using namespace openxmb::desktop;
@@ -272,7 +285,8 @@ void observed_process_checks(const fs::path& root,const fs::path& self) {
   fixture_release(first,root/"first");fixture_release(second,root/"second");
   ExecutableObservation inaccessible(image);
   const auto protected_process=fixture_start(image,root/"inaccessible","inaccessible");
-  require(inaccessible.poll().state==ExecutableMatchState::unavailable,"inaccessible matching process was accepted or ignored as absent");
+  if(elevated_token())std::cout<<"Skipping the inaccessible-process check: an elevated token can open the protected fixture\n";
+  else require(inaccessible.poll().state==ExecutableMatchState::unavailable,"inaccessible matching process was accepted or ignored as absent");
   fixture_release(protected_process,root/"inaccessible");
   ExecutableObservation canceled(image);std::stop_source stop;stop.request_stop();
   const auto cancel_started=std::chrono::steady_clock::now();

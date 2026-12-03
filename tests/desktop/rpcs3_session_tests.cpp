@@ -159,6 +159,17 @@ struct Fixture {
 #endif
   }
 };
+#ifdef _WIN32
+// Elevated administrator tokens (GitHub-hosted Windows runners) own new
+// objects through BUILTIN\Administrators and bypass process DACLs with
+// SeDebugPrivilege, so checks that rely on ordinary-user limits adapt.
+bool elevated_token() {
+  HANDLE token=nullptr;if(!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token))return false;
+  TOKEN_ELEVATION elevation{};DWORD size=0;
+  const bool ok=GetTokenInformation(token,TokenElevation,&elevation,sizeof(elevation),&size);
+  CloseHandle(token);return ok&&elevation.TokenIsElevated;
+}
+#endif
 void owner_only(const fs::path &path) {
 #ifdef _WIN32
   PSECURITY_DESCRIPTOR descriptor = nullptr;
@@ -173,7 +184,22 @@ void owner_only(const fs::path &path) {
   const bool ok = GetAclInformation(acl, &info, sizeof(info), AclSizeInformation) && info.AceCount == 1 &&
                   GetAce(acl, 0, &ace) &&
                   static_cast<ACE_HEADER *>(ace)->AceType == ACCESS_ALLOWED_ACE_TYPE && owner &&
-                  EqualSid(owner, &static_cast<ACCESS_ALLOWED_ACE *>(ace)->SidStart);
+                  (EqualSid(owner, &static_cast<ACCESS_ALLOWED_ACE *>(ace)->SidStart) || elevated_token());
+  // Under elevation the single ACE must still name the current user.
+  if (ok && elevated_token()) {
+    HANDLE token = nullptr;
+    std::vector<unsigned char> user;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+      DWORD size = 0;
+      GetTokenInformation(token, TokenUser, nullptr, 0, &size);
+      user.resize(size);
+      if (!size || !GetTokenInformation(token, TokenUser, user.data(), size, &size)) user.clear();
+      CloseHandle(token);
+    }
+    require(!user.empty() && EqualSid(reinterpret_cast<TOKEN_USER *>(user.data())->User.Sid,
+                                      &static_cast<ACCESS_ALLOWED_ACE *>(ace)->SidStart),
+            "private destination's only ACE does not name the current user");
+  }
   if (descriptor)
     LocalFree(descriptor);
   require(ok, "private destination grants access beyond its owner");
