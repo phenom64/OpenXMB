@@ -853,6 +853,15 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   add_test(NAME openxmb_background_tests
     COMMAND openxmb_background_tests)
 
+  add_executable(openxmb_animation_clock_tests
+    tests/xmb/animation_clock_tests.cpp
+  )
+  target_link_libraries(openxmb_animation_clock_tests PRIVATE OpenXMB::ShellCore)
+  set_target_properties(openxmb_animation_clock_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  openxmb_configure_native_test(openxmb_animation_clock_tests)
+  add_test(NAME openxmb_animation_clock_tests
+    COMMAND openxmb_animation_clock_tests)
+
   add_executable(openxmb_status_bar_tests
     tests/xmb/status_bar_tests.cpp
   )

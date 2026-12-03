@@ -91,7 +91,7 @@ public:
       const auto text=std::to_string(downloaded_/1048576)+" / "+std::to_string((total_+1048575)/1048576)+" MB";
       c.text(text,960,613,22,{1,1,1,0.72F},0,true);
     } else {
-      const auto now=std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
+      const auto now=static_cast<float>(app::xmb_canvas::animation_seconds());
       const auto position=0.5F+0.5F*std::sin(now*2.0F);
       c.rect(560+position*640,555,160,10,{0.9F,0.9F,0.9F,1},4);
     }

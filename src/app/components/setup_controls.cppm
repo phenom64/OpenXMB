@@ -92,8 +92,7 @@ inline void page_arrow(const xmb_canvas& c,bool left,float alpha=1) {
     constexpr float travel=1.76F,rise=0.84F,hold=1.36F,gone=2.28F;
     constexpr float start=252,drift=76,length=28,half_height=13,peak=0.65F;
     constexpr int slices=4;
-    const auto ms=std::chrono::duration_cast<std::chrono::milliseconds>(
-        std::chrono::steady_clock::now().time_since_epoch()).count()%period_ms;
+    const auto ms=static_cast<long long>(xmb_canvas::animation_seconds()*1000.0)%period_ms;
     const float t=static_cast<float>(ms)/1000.0F;
     const float level=t<rise?1-(1-t/rise)*(1-t/rise):t<hold?1.0F:t<gone?(gone-t)/(gone-hold):0.0F;
     if(level<=0||alpha<=0) return;

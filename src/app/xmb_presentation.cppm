@@ -100,9 +100,9 @@ struct xmb_canvas {
             w*scale/renderer.frame_size.height,h*scale/renderer.frame_size.height,color);
     }
     static float pulse() {
-        const auto t=std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
-        return 0.7f+0.55f*(0.5f+0.5f*std::sin(t*1.848f));
+        return 0.7f+0.55f*(0.5f+0.5f*std::sin(static_cast<float>(openxmb::xmb::animation_clock_seconds())*1.848f));
     }
+    static double animation_seconds() {return openxmb::xmb::animation_clock_seconds();}
 };
 class media_icons {
     struct item { std::unique_ptr<auroreengine::texture> image,normal;std::future<void> ready,normal_ready; };

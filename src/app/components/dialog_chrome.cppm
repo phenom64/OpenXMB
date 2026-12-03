@@ -82,7 +82,7 @@ struct widget_state {
 inline constexpr float focus_breath_period = 7.0F / 6.0F;
 
 [[nodiscard]] inline float focus_breath() {
-    const float t = std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const float t = static_cast<float>(xmb_canvas::animation_seconds());
     const float phase = std::fmod(t, focus_breath_period) / focus_breath_period;
     return 1.0F - std::abs(2.0F * phase - 1.0F);
 }

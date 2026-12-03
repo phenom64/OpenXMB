@@ -35,5 +35,9 @@ resolve_manual_background_gradient(std::array<float, 3> rgb,
 [[nodiscard]] std::optional<std::chrono::system_clock::time_point>
 parse_unix_seconds(std::string_view value) noexcept;
 [[nodiscard]] std::chrono::system_clock::time_point wall_clock_now() noexcept;
+// Seconds driving continuous UI animation (focus pulses, breathing, arrows).
+// Live monotonic time, except in capture mode where OPENXMB_FIXED_WAVE_SECONDS
+// pins it so repeated captures of one build are identical.
+[[nodiscard]] double animation_clock_seconds() noexcept;
 
 } // namespace openxmb::xmb
