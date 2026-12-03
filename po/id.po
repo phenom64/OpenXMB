@@ -5194,3 +5194,60 @@ msgstr "AM"
 
 msgid "PM"
 msgstr "PM"
+
+msgid "Libretro Cores"
+msgstr "Core libretro"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "Mengunduh dari buildbot libretro"
+
+msgid "Preparing"
+msgstr "Menyiapkan"
+
+msgid "Downloading"
+msgstr "Mengunduh"
+
+msgid "Verifying"
+msgstr "Memverifikasi"
+
+msgid "Installing"
+msgstr "Memasang"
+
+msgid "{} is ready."
+msgstr "{} siap."
+
+msgid "Choose the game again to start it."
+msgstr "Pilih game lagi untuk memulainya."
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "Pengunduhan tidak dapat diselesaikan. Core yang terpasang tetap dipertahankan."
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "Buildbot libretro tidak memiliki core yang dapat diunduh untuk game ini di sistem ini. Pasang core di RetroArch atau pilih satu di pengaturan game."
+
+msgid "Download Core"
+msgstr "Unduh Core"
+
+msgid "Not Now"
+msgstr "Nanti"
+
+msgid "Download"
+msgstr "Unduh"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "Unduh {} dari buildbot libretro resmi ke folder core milik OpenXMB? File buildbot tidak ditandatangani. Core yang dipasang dengan RetroArch tidak diubah."
+
+msgid "Update Cores"
+msgstr "Perbarui Core"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB belum mengunduh core apa pun. Pilih Unduh Core pada game yang membutuhkannya."
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "Segarkan core yang sebelumnya diunduh OpenXMB ke build terbarunya."
+
+msgid "No download is available for this core on this system."
+msgstr "Tidak ada unduhan untuk core ini di sistem ini."
+
+msgid "The core download failed."
+msgstr "Pengunduhan core gagal."

@@ -5194,3 +5194,60 @@ msgstr "午前"
 
 msgid "PM"
 msgstr "午後"
+
+msgid "Libretro Cores"
+msgstr "libretro コア"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "libretro のビルドボットからダウンロード中"
+
+msgid "Preparing"
+msgstr "準備中"
+
+msgid "Downloading"
+msgstr "ダウンロード中"
+
+msgid "Verifying"
+msgstr "確認中"
+
+msgid "Installing"
+msgstr "インストール中"
+
+msgid "{} is ready."
+msgstr "{} の準備ができました。"
+
+msgid "Choose the game again to start it."
+msgstr "もう一度ゲームを選ぶと起動します。"
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "ダウンロードを完了できませんでした。インストール済みのコアはそのまま残されています。"
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "libretro のビルドボットには、このシステム向けにこのゲームでダウンロードできるコアがありません。RetroArch にコアをインストールするか、ゲームの設定で選択してください。"
+
+msgid "Download Core"
+msgstr "コアをダウンロード"
+
+msgid "Not Now"
+msgstr "今はしない"
+
+msgid "Download"
+msgstr "ダウンロード"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "{} を公式の libretro ビルドボットから OpenXMB 専用のコアフォルダにダウンロードしますか？ビルドボットのファイルには署名がありません。RetroArch でインストールしたコアは変更されません。"
+
+msgid "Update Cores"
+msgstr "コアを更新"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB はまだコアをダウンロードしていません。コアが必要なゲームで「コアをダウンロード」を選んでください。"
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "OpenXMB が以前ダウンロードしたコアを最新ビルドに更新します。"
+
+msgid "No download is available for this core on this system."
+msgstr "このシステム向けのこのコアのダウンロードはありません。"
+
+msgid "The core download failed."
+msgstr "コアのダウンロードに失敗しました。"

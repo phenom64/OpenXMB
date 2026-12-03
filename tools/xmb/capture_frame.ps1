@@ -85,6 +85,7 @@ function Invoke-SceneCapture {
     Remove-Item Env:OPENXMB_HEADLESS_STARTUP -ErrorAction SilentlyContinue
     Remove-Item Env:OPENXMB_FIXED_BOOT_SECONDS -ErrorAction SilentlyContinue
     Remove-Item Env:OPENXMB_HARNESS_ACTIONS -ErrorAction SilentlyContinue
+    Remove-Item Env:OPENXMB_HARNESS_FRAME_SECONDS -ErrorAction SilentlyContinue
     Remove-Item Env:OPENXMB_SETUP_PAGE -ErrorAction SilentlyContinue
     Remove-Item Env:OPENXMB_SETUP_EDIT -ErrorAction SilentlyContinue
     Remove-Item Env:OPENXMB_FIXED_SETUP_SECONDS -ErrorAction SilentlyContinue

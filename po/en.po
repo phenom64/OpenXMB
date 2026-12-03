@@ -5458,3 +5458,60 @@ msgstr "AM"
 
 msgid "PM"
 msgstr "PM"
+
+msgid "Libretro Cores"
+msgstr "Libretro Cores"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "Downloading from the libretro buildbot"
+
+msgid "Preparing"
+msgstr "Preparing"
+
+msgid "Downloading"
+msgstr "Downloading"
+
+msgid "Verifying"
+msgstr "Verifying"
+
+msgid "Installing"
+msgstr "Installing"
+
+msgid "{} is ready."
+msgstr "{} is ready."
+
+msgid "Choose the game again to start it."
+msgstr "Choose the game again to start it."
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "The download could not finish. Installed cores have been preserved."
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+
+msgid "Download Core"
+msgstr "Download Core"
+
+msgid "Not Now"
+msgstr "Not Now"
+
+msgid "Download"
+msgstr "Download"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+
+msgid "Update Cores"
+msgstr "Update Cores"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+
+msgid "No download is available for this core on this system."
+msgstr "No download is available for this core on this system."
+
+msgid "The core download failed."
+msgstr "The core download failed."

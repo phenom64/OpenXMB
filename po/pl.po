@@ -5449,3 +5449,60 @@ msgstr "AM"
 
 msgid "PM"
 msgstr "PM"
+
+msgid "Libretro Cores"
+msgstr "Rdzenie libretro"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "Pobieranie z buildbota libretro"
+
+msgid "Preparing"
+msgstr "Przygotowywanie"
+
+msgid "Downloading"
+msgstr "Pobieranie"
+
+msgid "Verifying"
+msgstr "Weryfikowanie"
+
+msgid "Installing"
+msgstr "Instalowanie"
+
+msgid "{} is ready."
+msgstr "{} jest gotowy."
+
+msgid "Choose the game again to start it."
+msgstr "Wybierz grę ponownie, aby ją uruchomić."
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "Nie udało się dokończyć pobierania. Zainstalowane rdzenie zostały zachowane."
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "Buildbot libretro nie ma rdzenia do pobrania dla tej gry w tym systemie. Zainstaluj rdzeń w RetroArch lub wybierz go w ustawieniach gry."
+
+msgid "Download Core"
+msgstr "Pobierz rdzeń"
+
+msgid "Not Now"
+msgstr "Nie teraz"
+
+msgid "Download"
+msgstr "Pobierz"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "Pobrać {} z oficjalnego buildbota libretro do własnego folderu rdzeni OpenXMB? Pliki z buildbota nie są podpisane. Rdzenie zainstalowane w RetroArch nie zostaną zmienione."
+
+msgid "Update Cores"
+msgstr "Aktualizuj rdzenie"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB nie pobrał jeszcze żadnych rdzeni. Wybierz „Pobierz rdzeń” przy grze, która go potrzebuje."
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "Odśwież rdzenie pobrane wcześniej przez OpenXMB do najnowszych wersji."
+
+msgid "No download is available for this core on this system."
+msgstr "Dla tego rdzenia nie ma pobrania w tym systemie."
+
+msgid "The core download failed."
+msgstr "Pobieranie rdzenia nie powiodło się."

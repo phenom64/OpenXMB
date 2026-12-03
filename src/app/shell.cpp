@@ -79,6 +79,7 @@ module;
 #include "openxmb/desktop/runners.hpp"
 #include "openxmb/desktop/youtube.hpp"
 #include "openxmb/desktop/libretro_cores.hpp"
+#include "openxmb/harness_clock.hpp"
 #include "openxmb/desktop/steamgriddb.hpp"
 #include "openxmb/desktop/steam.hpp"
 #include "openxmb/desktop/async_job.hpp"
@@ -2237,8 +2238,8 @@ namespace app
         }
         std::string list;
         for(const auto& name:names)list+=(list.empty()?"":", ")+openxmb::desktop::libretro_core_base_name(name);
-        auto text=reason.empty()?std::string{}:reason+"\n\n";
-        text+="Download "+list+" from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed.";
+        auto text=reason.empty()?std::string{} : ::openxmb::localization::shell_locale::translate(reason)+"\n\n";
+        text+=std::vformat(::openxmb::localization::shell_locale::translate("Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."),std::make_format_args(list));
         emplace_overlay<app::message_overlay>("Download Core",text,std::vector<std::string>{"Not Now","Download"},[this,names=std::move(names)](unsigned index) {
             if(index)emplace_overlay<app::core_download>(names);
         });
@@ -3507,8 +3508,12 @@ namespace app
             static const auto harness_steps = harness_steps_from_environment();
             static std::size_t harness_next = 0;
             static const auto harness_started = std::chrono::steady_clock::now();
-            const double harness_seconds = std::chrono::duration<double>(
-                std::chrono::steady_clock::now() - harness_started).count();
+            static std::size_t harness_frame = 0;
+            // Capture mode (OPENXMB_HARNESS_FRAME_SECONDS) paces the script by frame index, not wall-clock time.
+            const auto harness_step_seconds = openxmb::harness::frame_seconds();
+            const double harness_seconds = harness_step_seconds
+                ? static_cast<double>(harness_frame++) * *harness_step_seconds
+                : std::chrono::duration<double>(std::chrono::steady_clock::now() - harness_started).count();
             while(harness_next < harness_steps.size() && harness_steps[harness_next].seconds <= harness_seconds) {
                 const std::string_view step = harness_steps[harness_next++].step;
                 constexpr std::array<std::pair<std::string_view, action>, 8> actions{{

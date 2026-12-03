@@ -108,7 +108,8 @@
       "frames": 250,
       "env": {
         "OPENXMB_INITIAL_CATEGORY": "users",
-        "OPENXMB_HARNESS_ACTIONS": "2.4:options;3.4:ok;4.4:down;5.0:ok;6.4:rs=0,-1;6.65:rs=0,0"
+        "OPENXMB_HARNESS_ACTIONS": "2.4:options;3.4:ok;4.4:down;5.0:ok;6.4:rs=0,-1;6.65:rs=0,0",
+        "OPENXMB_HARNESS_FRAME_SECONDS": "0.1"
       }
     },
     "settings-keyboard": {

@@ -3,6 +3,7 @@ module;
 #include "../../localization/font_selection.hpp"
 
 #include "dialog_input.hpp"
+#include "openxmb/harness_clock.hpp"
 #include "dialog_text_layout.hpp"
 #include <algorithm>
 #include <array>
@@ -75,7 +76,7 @@ public:
 
     result tick(shell* xmb) override {
         const auto now=std::chrono::steady_clock::now();
-        const auto elapsed=std::chrono::duration<double>(now-last_tick_).count();
+        const auto elapsed=openxmb::harness::frame_seconds().value_or(std::chrono::duration<double>(now-last_tick_).count());
         const float dt=static_cast<float>(std::clamp(elapsed,0.0,0.1));
         last_tick_=now;
         if(closing_||!xmb->input_focused()) {editor_.cancel_holds();stick_={};}

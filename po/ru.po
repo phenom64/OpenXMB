@@ -5194,3 +5194,60 @@ msgstr "ДП"
 
 msgid "PM"
 msgstr "ПП"
+
+msgid "Libretro Cores"
+msgstr "Ядра libretro"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "Загрузка с buildbot libretro"
+
+msgid "Preparing"
+msgstr "Подготовка"
+
+msgid "Downloading"
+msgstr "Загрузка"
+
+msgid "Verifying"
+msgstr "Проверка"
+
+msgid "Installing"
+msgstr "Установка"
+
+msgid "{} is ready."
+msgstr "{} готово."
+
+msgid "Choose the game again to start it."
+msgstr "Выберите игру ещё раз, чтобы запустить её."
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "Не удалось завершить загрузку. Установленные ядра сохранены."
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "На buildbot libretro нет ядра для этой игры в этой системе. Установите ядро в RetroArch или выберите его в настройках игры."
+
+msgid "Download Core"
+msgstr "Скачать ядро"
+
+msgid "Not Now"
+msgstr "Не сейчас"
+
+msgid "Download"
+msgstr "Скачать"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "Скачать {} с официального buildbot libretro в собственную папку ядер OpenXMB? Файлы buildbot не подписаны. Ядра, установленные через RetroArch, не изменятся."
+
+msgid "Update Cores"
+msgstr "Обновить ядра"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB ещё не скачал ни одного ядра. Выберите «Скачать ядро» для игры, которой оно нужно."
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "Обновить ранее скачанные OpenXMB ядра до последних сборок."
+
+msgid "No download is available for this core on this system."
+msgstr "Для этого ядра в этой системе нет доступной загрузки."
+
+msgid "The core download failed."
+msgstr "Не удалось скачать ядро."

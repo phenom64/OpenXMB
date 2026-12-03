@@ -5194,3 +5194,60 @@ msgstr "a. m."
 
 msgid "PM"
 msgstr "p. m."
+
+msgid "Libretro Cores"
+msgstr "Núcleos de libretro"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "Descargando desde el buildbot de libretro"
+
+msgid "Preparing"
+msgstr "Preparando"
+
+msgid "Downloading"
+msgstr "Descargando"
+
+msgid "Verifying"
+msgstr "Verificando"
+
+msgid "Installing"
+msgstr "Instalando"
+
+msgid "{} is ready."
+msgstr "{} está listo."
+
+msgid "Choose the game again to start it."
+msgstr "Elige el juego de nuevo para iniciarlo."
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "No se pudo completar la descarga. Se han conservado los núcleos instalados."
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "El buildbot de libretro no tiene ningún núcleo descargable para este juego en este sistema. Instala un núcleo en RetroArch o elige uno en los ajustes del juego."
+
+msgid "Download Core"
+msgstr "Descargar núcleo"
+
+msgid "Not Now"
+msgstr "Ahora no"
+
+msgid "Download"
+msgstr "Descargar"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "¿Descargar {} del buildbot oficial de libretro a la carpeta de núcleos propia de OpenXMB? Los archivos del buildbot no están firmados. Los núcleos instalados con RetroArch no se modifican."
+
+msgid "Update Cores"
+msgstr "Actualizar núcleos"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB aún no ha descargado ningún núcleo. Elige «Descargar núcleo» en un juego que lo necesite."
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "Actualiza los núcleos que OpenXMB descargó antes a sus últimas compilaciones."
+
+msgid "No download is available for this core on this system."
+msgstr "No hay ninguna descarga disponible para este núcleo en este sistema."
+
+msgid "The core download failed."
+msgstr "Falló la descarga del núcleo."

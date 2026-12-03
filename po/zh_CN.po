@@ -5194,3 +5194,60 @@ msgstr "上午"
 
 msgid "PM"
 msgstr "下午"
+
+msgid "Libretro Cores"
+msgstr "libretro 核心"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "正在从 libretro 构建服务器下载"
+
+msgid "Preparing"
+msgstr "正在准备"
+
+msgid "Downloading"
+msgstr "正在下载"
+
+msgid "Verifying"
+msgstr "正在验证"
+
+msgid "Installing"
+msgstr "正在安装"
+
+msgid "{} is ready."
+msgstr "{} 已就绪。"
+
+msgid "Choose the game again to start it."
+msgstr "请再次选择该游戏以启动。"
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "下载未能完成。已安装的核心保持不变。"
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "libretro 构建服务器上没有适用于此系统、可供该游戏下载的核心。请在 RetroArch 中安装核心，或在游戏设置中选择一个。"
+
+msgid "Download Core"
+msgstr "下载核心"
+
+msgid "Not Now"
+msgstr "暂不"
+
+msgid "Download"
+msgstr "下载"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "要从官方 libretro 构建服务器下载 {} 到 OpenXMB 自己的核心文件夹吗？构建服务器上的文件未经签名。通过 RetroArch 安装的核心不会被更改。"
+
+msgid "Update Cores"
+msgstr "更新核心"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB 尚未下载任何核心。请在需要核心的游戏上选择“下载核心”。"
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "将 OpenXMB 之前下载的核心更新到最新版本。"
+
+msgid "No download is available for this core on this system."
+msgstr "此系统上没有可下载的该核心。"
+
+msgid "The core download failed."
+msgstr "核心下载失败。"

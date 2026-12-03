@@ -5194,3 +5194,60 @@ msgstr "오전"
 
 msgid "PM"
 msgstr "오후"
+
+msgid "Libretro Cores"
+msgstr "libretro 코어"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "libretro 빌드봇에서 다운로드하는 중"
+
+msgid "Preparing"
+msgstr "준비하는 중"
+
+msgid "Downloading"
+msgstr "다운로드하는 중"
+
+msgid "Verifying"
+msgstr "확인하는 중"
+
+msgid "Installing"
+msgstr "설치하는 중"
+
+msgid "{} is ready."
+msgstr "{}을(를) 사용할 수 있습니다."
+
+msgid "Choose the game again to start it."
+msgstr "게임을 시작하려면 다시 선택하세요."
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "다운로드를 완료하지 못했습니다. 설치된 코어는 그대로 유지됩니다."
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "libretro 빌드봇에는 이 시스템에서 이 게임에 사용할 수 있는 코어가 없습니다. RetroArch에 코어를 설치하거나 게임 설정에서 선택하세요."
+
+msgid "Download Core"
+msgstr "코어 다운로드"
+
+msgid "Not Now"
+msgstr "나중에"
+
+msgid "Download"
+msgstr "다운로드"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "{}을(를) 공식 libretro 빌드봇에서 OpenXMB 전용 코어 폴더로 다운로드할까요? 빌드봇 파일에는 서명이 없습니다. RetroArch로 설치한 코어는 변경되지 않습니다."
+
+msgid "Update Cores"
+msgstr "코어 업데이트"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB가 아직 다운로드한 코어가 없습니다. 코어가 필요한 게임에서 코어 다운로드를 선택하세요."
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "OpenXMB가 이전에 다운로드한 코어를 최신 빌드로 갱신합니다."
+
+msgid "No download is available for this core on this system."
+msgstr "이 시스템에서는 이 코어를 다운로드할 수 없습니다."
+
+msgid "The core download failed."
+msgstr "코어 다운로드에 실패했습니다."
