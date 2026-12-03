@@ -491,19 +491,112 @@ Result save_preferences(const Preferences& preferences, const std::filesystem::p
   file.close();
   return {!file.fail(), file.fail() ? "Unable to save preferences" : "Preferences saved"};
 }
-std::vector<std::filesystem::path> discover_libretro_cores() {
-  std::vector<std::filesystem::path> roots{user_data_directory() / "cores", "/usr/lib/libretro", "/usr/lib/x86_64-linux-gnu/libretro", "/usr/local/lib/libretro", executable_path().parent_path() / "cores"};
-  if (const char* value = std::getenv("OPENXMB_CORE_DIR")) roots.insert(roots.begin(), value);
-  std::set<std::filesystem::path> found;
-  for (const auto& root : roots) {
-    std::error_code error;
-    for (std::filesystem::directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
-      if (!it->is_regular_file(error)) continue;
-      const auto extension = it->path().extension().string();
-      if (extension == ".so" || extension == ".dylib" || extension == ".dll") found.insert(it->path());
+namespace {
+std::filesystem::path environment_directory(const char* name) {
+#ifdef _WIN32
+  const std::string key(name);
+  const std::wstring wide_key(key.begin(), key.end());
+  const auto size = GetEnvironmentVariableW(wide_key.c_str(), nullptr, 0);
+  if (size <= 1) return {};
+  std::wstring value(size, L'\0');
+  const auto written = GetEnvironmentVariableW(wide_key.c_str(), value.data(), size);
+  value.resize(written);
+  return value;
+#else
+  const char* value = std::getenv(name);
+  return value && *value ? std::filesystem::path{value} : std::filesystem::path{};
+#endif
+}
+}
+std::vector<std::filesystem::path> libretro_core_directories(const std::filesystem::path& retroarch_executable) {
+  std::vector<std::filesystem::path> roots;
+  // OPENXMB_CORE_DIR may name several directories, separated like PATH.
+  if (const auto custom = environment_directory("OPENXMB_CORE_DIR"); !custom.empty()) {
+    const auto text = custom.string();
+#ifdef _WIN32
+    constexpr char separator = ';';
+#else
+    constexpr char separator = ':';
+#endif
+    std::size_t start = 0;
+    while (start <= text.size()) {
+      const auto end = text.find(separator, start);
+      const auto piece = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+      if (!piece.empty()) roots.emplace_back(piece);
+      if (end == std::string::npos) break;
+      start = end + 1;
     }
   }
-  return {found.begin(), found.end()};
+  roots.push_back(user_data_directory() / "cores");
+  // The selected RetroArch's own bundle: portable Windows builds and AppImages
+  // keep cores beside the executable.
+  if (!retroarch_executable.empty()) roots.push_back(retroarch_executable.parent_path() / "cores");
+  const auto home = environment_directory(
+#ifdef _WIN32
+      "USERPROFILE"
+#else
+      "HOME"
+#endif
+  );
+#ifdef _WIN32
+  if (const auto appdata = environment_directory("APPDATA"); !appdata.empty()) roots.push_back(appdata / "RetroArch" / "cores");
+  for (const char* variable : {"ProgramFiles", "LOCALAPPDATA"})
+    if (const auto base = environment_directory(variable); !base.empty()) roots.push_back(base / "RetroArch" / "cores");
+  if (const auto drive = environment_directory("SystemDrive"); !drive.empty())
+    roots.push_back(drive / std::filesystem::path{"\\"} / "RetroArch-Win64" / "cores");
+#elif defined(__APPLE__)
+  if (!home.empty()) roots.push_back(home / "Library/Application Support/RetroArch/cores");
+  roots.push_back("/Applications/RetroArch.app/Contents/Resources/cores");
+  roots.push_back("/usr/local/lib/libretro");
+  roots.push_back("/opt/homebrew/lib/libretro");
+#else
+  const auto config = environment_directory("XDG_CONFIG_HOME");
+  if (!config.empty()) roots.push_back(config / "retroarch" / "cores");
+  if (!home.empty()) {
+    roots.push_back(home / ".config/retroarch/cores");
+    roots.push_back(home / ".var/app/org.libretro.RetroArch/config/retroarch/cores");
+  }
+  for (const char* directory : {"/usr/lib/libretro", "/usr/lib64/libretro", "/usr/lib/x86_64-linux-gnu/libretro",
+                                "/usr/lib/aarch64-linux-gnu/libretro", "/usr/local/lib/libretro"})
+    roots.emplace_back(directory);
+#endif
+  roots.push_back(executable_path().parent_path() / "cores");
+  // Keep order, drop duplicates (the same folder reached two ways).
+  std::vector<std::filesystem::path> unique;
+  for (auto& root : roots) {
+    const auto normal = root.lexically_normal();
+    if (std::ranges::none_of(unique, [&](const auto& existing) { return existing == normal; })) unique.push_back(normal);
+  }
+  return unique;
+}
+std::vector<std::filesystem::path> discover_libretro_cores(const std::filesystem::path& retroarch_executable) {
+  // Only libraries the current platform can load; a stray .dll on Linux or
+  // .so on Windows would be offered and then fail inside the host.
+#ifdef _WIN32
+  constexpr std::string_view loadable = ".dll";
+#elif defined(__APPLE__)
+  constexpr std::string_view loadable = ".dylib";
+#else
+  constexpr std::string_view loadable = ".so";
+#endif
+  std::vector<std::filesystem::path> found;
+  std::set<std::filesystem::path> seen;
+  for (const auto& root : libretro_core_directories(retroarch_executable)) {
+    std::error_code error;
+    std::vector<std::filesystem::path> directory_cores;
+    for (std::filesystem::directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
+      std::error_code entry_error;
+      if (!it->is_regular_file(entry_error)) continue;
+      auto extension = it->path().extension().string();
+      std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+      if (extension != loadable) continue;
+      auto canonical = std::filesystem::weakly_canonical(it->path(), entry_error);
+      if (!entry_error && seen.insert(canonical).second) directory_cores.push_back(it->path());
+    }
+    std::ranges::sort(directory_cores);
+    found.insert(found.end(), directory_cores.begin(), directory_cores.end());
+  }
+  return found;
 }
 ProcessResult launch_libretro(const std::filesystem::path& core, const std::filesystem::path& content) {
   if (!std::filesystem::is_regular_file(core)) return {false, -1, "Select an installed libretro core library"};

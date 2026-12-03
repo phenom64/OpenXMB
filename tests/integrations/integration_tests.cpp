@@ -36,6 +36,15 @@ int main(int argc, char** argv) {
     require(probe_disc(root / "bluray").kind == DiscKind::blu_ray, "Blu-ray structure was not detected");
     require(probe_disc(root / "absent").kind == DiscKind::absent, "missing disc reported as present");
     require(discover_discs({root}).size() == 2, "disc discovery missed fixtures");
+    {
+      const auto mounts = parse_mount_table("proc /proc proc rw 0 0\n/dev/sr0 /run/media/user/MY\\040DISC iso9660 ro 0 0\n/dev/sda1 / ext4 rw 0 0\nbroken\n");
+      require(mounts.size() == 3 && mounts[1].device == "/dev/sr0" && mounts[1].mount_point == std::filesystem::path("/run/media/user/MY DISC"), "mount table octal escapes were not decoded");
+      require(parse_mount_table("").empty() && parse_mount_table("single").empty(), "malformed mount table produced entries");
+    }
+    require(!eject_disc({}), "ejecting no disc succeeded");
+#ifdef _WIN32
+    require(!eject_disc(root), "a non-optical path was ejected");
+#endif
 #ifndef _WIN32
     const auto executable = root / "OpenXMB 100% \"quoted\"";
     write(executable, "executable fixture");

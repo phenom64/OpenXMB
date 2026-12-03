@@ -39,8 +39,11 @@ struct DynamicCore {
 #endif
   explicit DynamicCore(const std::filesystem::path& path) {
 #ifdef _WIN32
-    handle = LoadLibraryW(path.wstring().c_str());
-    if (!handle) throw std::runtime_error("Cannot load core library");
+    // Cores ship dependent DLLs beside themselves; the altered search path
+    // makes Windows look in the core's own directory first.
+    handle = LoadLibraryExW(std::filesystem::absolute(path).wstring().c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+    if (!handle) throw std::runtime_error("Cannot load core library (Windows error " + std::to_string(GetLastError()) +
+                                          "); check that it is a 64-bit libretro core and that its dependent DLLs are beside it");
 #else
     handle = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
     if (!handle) throw std::runtime_error(std::string{"Cannot load core: "} + dlerror());
@@ -389,7 +392,20 @@ int main(int argc, char** argv) {
       game.path = content_name.c_str();
       if (!info.need_fullpath) { content = read_file(content_path); game.data = content.data(); game.size = content.size(); }
     } else if (!host.support_no_game) throw std::runtime_error("This core requires a content/ROM file");
-    if (!core.load_game(content_path.empty() ? nullptr : &game)) throw std::runtime_error(host.hardware_requested ? "This core requires a hardware-rendering context. Select a software-rendering core." : "The core rejected the selected content; check file format and required BIOS files");
+    if (!core.load_game(content_path.empty() ? nullptr : &game)) {
+      std::string reason = host.hardware_requested ? "This core requires a hardware-rendering context. Select a software-rendering core." : "The core rejected the selected content; check file format and required BIOS files";
+      // A core that lists its extensions can tell a wrong-system pairing from a bad file.
+      if (!host.hardware_requested && !content_path.empty() && info.valid_extensions && *info.valid_extensions) {
+        auto extension = content_path.extension().string();
+        if (!extension.empty()) extension.erase(0, 1);
+        std::ranges::transform(extension, extension.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        std::string supported = info.valid_extensions, padded = "|" + supported + "|";
+        std::ranges::transform(padded, padded.begin(), [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+        if (!extension.empty() && padded.find("|" + extension + "|") == std::string::npos)
+          reason = std::string{"This core ("} + (info.library_name ? info.library_name : "unknown") + ") does not open ." + extension + " files; it supports: " + supported + ". Choose a matching core";
+      }
+      throw std::runtime_error(reason);
+    }
     cleanup.loaded = true;
     core.set_controller_port_device(0, retro::device_joypad);
     retro::system_av_info av{}; core.get_system_av_info(&av);

@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cwctype>
 #include <limits>
+#include <string_view>
+#include <utility>
 #include <stdexcept>
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -55,13 +58,34 @@ std::optional<fs::path> environment_path(const char* name) {
 #endif
   return {};
 }
+#ifdef _WIN32
+std::optional<std::wstring> registry_text(HKEY key, const wchar_t* subkey, const wchar_t* name) {
+  std::wstring buffer(32768, L'\0'); DWORD bytes = static_cast<DWORD>(buffer.size() * sizeof(wchar_t));
+  if (RegGetValueW(key, subkey, name, RRF_RT_REG_SZ, nullptr, buffer.data(), &bytes) != ERROR_SUCCESS || bytes < sizeof(wchar_t)) return {};
+  buffer.resize(bytes / sizeof(wchar_t) - 1);
+  return buffer.empty() ? std::nullopt : std::optional{buffer};
+}
+#endif
+// Where the installer recorded an application, for installs outside the usual
+// folders (Steam on D:\Games\Steam is the common case). Probes the registry only.
+std::optional<fs::path> registered_executable(const std::string& id) {
+#ifdef _WIN32
+  if (id != "steam") return {};
+  if (const auto exe = registry_text(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamExe")) return fs::path(*exe).lexically_normal();
+  if (const auto dir = registry_text(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath")) return (fs::path(*dir) / L"steam.exe").lexically_normal();
+  if (const auto dir = registry_text(HKEY_LOCAL_MACHINE, L"SOFTWARE\\WOW6432Node\\Valve\\Steam", L"InstallPath")) return (fs::path(*dir) / L"steam.exe").lexically_normal();
+#else
+  (void)id;
+#endif
+  return {};
+}
 std::vector<Definition> definitions() {
 #ifdef _WIN32
   return {
     {"rpcs3", "RPCS3", "RPCS3_EXECUTABLE", {"rpcs3.exe", "RPCS3.exe", "RPCS3/rpcs3.exe"}},
     {"pcsx2", "PCSX2", "PCSX2_EXECUTABLE", {"pcsx2-qt.exe", "pcsx2-qt64.exe", "pcsx2.exe", "PCSX2/pcsx2-qt.exe"}},
     {"steam", "Steam", "STEAM_EXECUTABLE", {"steam.exe", "Steam/steam.exe"}},
-    {"retroarch", "RetroArch", "RETROARCH_EXECUTABLE", {"retroarch.exe", "RetroArch/retroarch.exe"}},
+    {"retroarch", "RetroArch", "RETROARCH_EXECUTABLE", {"retroarch.exe", "RetroArch/retroarch.exe", "RetroArch-Win64/retroarch.exe"}},
     {"dolphin", "Dolphin", "DOLPHIN_EXECUTABLE", {"Dolphin.exe", "Dolphin-x64/Dolphin.exe", "Dolphin Emulator/Dolphin.exe"}},
     {"duckstation", "DuckStation", "DUCKSTATION_EXECUTABLE", {"duckstation-qt-x64-ReleaseLTCG.exe", "duckstation-qt.exe", "duckstation.exe", "DuckStation/duckstation-qt-x64-ReleaseLTCG.exe"}},
     {"ppsspp", "PPSSPP", "PPSSPP_EXECUTABLE", {"PPSSPPWindows64.exe", "PPSSPPWindows.exe", "PPSSPP/PPSSPPWindows64.exe"}}
@@ -78,13 +102,13 @@ std::vector<Definition> definitions() {
   };
 #else
   return {
-    {"rpcs3", "RPCS3", "RPCS3_EXECUTABLE", {"rpcs3", "rpcs3.AppImage"}},
-    {"pcsx2", "PCSX2", "PCSX2_EXECUTABLE", {"pcsx2-qt", "pcsx2", "PCSX2.AppImage"}},
-    {"steam", "Steam", "STEAM_EXECUTABLE", {"steam", "steam-runtime"}},
-    {"retroarch", "RetroArch", "RETROARCH_EXECUTABLE", {"retroarch"}},
-    {"dolphin", "Dolphin", "DOLPHIN_EXECUTABLE", {"dolphin-emu", "dolphin-emu-qt2"}},
-    {"duckstation", "DuckStation", "DUCKSTATION_EXECUTABLE", {"duckstation-qt", "duckstation", "DuckStation.AppImage"}},
-    {"ppsspp", "PPSSPP", "PPSSPP_EXECUTABLE", {"PPSSPPSDL", "ppsspp", "PPSSPPQt"}}
+    {"rpcs3", "RPCS3", "RPCS3_EXECUTABLE", {"rpcs3", "rpcs3.AppImage", "net.rpcs3.RPCS3"}},
+    {"pcsx2", "PCSX2", "PCSX2_EXECUTABLE", {"pcsx2-qt", "pcsx2", "PCSX2.AppImage", "net.pcsx2.PCSX2"}},
+    {"steam", "Steam", "STEAM_EXECUTABLE", {"steam", "steam-runtime", "com.valvesoftware.Steam"}},
+    {"retroarch", "RetroArch", "RETROARCH_EXECUTABLE", {"retroarch", "RetroArch.AppImage", "RetroArch-Linux-x86_64.AppImage", "org.libretro.RetroArch"}},
+    {"dolphin", "Dolphin", "DOLPHIN_EXECUTABLE", {"dolphin-emu", "dolphin-emu-qt2", "org.DolphinEmu.dolphin-emu"}},
+    {"duckstation", "DuckStation", "DUCKSTATION_EXECUTABLE", {"duckstation-qt", "duckstation", "DuckStation.AppImage", "org.duckstation.DuckStation"}},
+    {"ppsspp", "PPSSPP", "PPSSPP_EXECUTABLE", {"PPSSPPSDL", "ppsspp", "PPSSPPQt", "org.ppsspp.PPSSPP"}}
   };
 #endif
 }
@@ -94,12 +118,21 @@ std::vector<fs::path> default_roots() {
   for (const char* variable : {"ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"}) if (const auto value = environment_path(variable)) {
     roots.push_back(*value); roots.push_back(*value / "Programs");
   }
+  // Portable emulators are conventionally unpacked into the profile folder or
+  // the drive root (for example C:\RetroArch-Win64); probe known names only.
+  if (const auto value = environment_path("USERPROFILE")) roots.push_back(*value);
+  if (const auto value = environment_path("SystemDrive")) roots.push_back(*value / fs::path("\\"));
 #elif defined(__APPLE__)
   roots = {"/Applications", "/usr/local/bin", "/opt/homebrew/bin"};
   if (const auto home = environment_path("HOME")) roots.push_back(*home / "Applications");
 #else
   roots = {"/usr/bin", "/usr/local/bin", "/opt/bin"};
-  if (const auto home = environment_path("HOME")) { roots.push_back(*home / ".local/bin"); roots.push_back(*home / "Applications"); }
+  // Flatpak and Snap export launcher scripts here; they forward arguments.
+  roots.push_back("/var/lib/flatpak/exports/bin"); roots.push_back("/snap/bin");
+  if (const auto home = environment_path("HOME")) {
+    roots.push_back(*home / ".local/bin"); roots.push_back(*home / "Applications");
+    roots.push_back(*home / ".local/share/flatpak/exports/bin");
+  }
 #endif
   return roots;
 }
@@ -128,9 +161,22 @@ TrackingQuality native_quality(const fs::path& executable) {
   const auto extension = lower(text(executable.extension()));
   return extension == ".sh" || extension == ".bat" || extension == ".cmd" || extension == ".ps1" || extension == ".py" || extension == ".js" || extension == ".vbs" ? TrackingQuality::unknown : TrackingQuality::direct_child;
 }
-fs::path content_path(const fs::path& value, const fs::path& cwd, bool directory_allowed, const char* label) {
+// An optical drive addressed the way PCSX2/DuckStation read it: a Linux/macOS
+// block device, or a Windows \\.\D: path that really names a CD/DVD drive.
+bool optical_device(const fs::path& value) {
+#ifdef _WIN32
+  const auto drive = value.wstring();
+  if (drive.size() != 6 || drive.rfind(L"\\\\.\\", 0) != 0 || drive[5] != L':' || !std::iswalpha(drive[4])) return false;
+  return GetDriveTypeW((drive.substr(4) + L"\\").c_str()) == DRIVE_CDROM;
+#else
+  std::error_code error;
+  return fs::is_block_file(value, error);
+#endif
+}
+fs::path content_path(const fs::path& value, const fs::path& cwd, bool directory_allowed, const char* label, bool device_allowed = false) {
   if (value.empty()) throw std::runtime_error(std::string("Choose the ") + label + " path before launching");
   valid_path(value);
+  if (device_allowed && optical_device(value)) return value;
   const auto path = value.is_relative() && !cwd.empty() ? cwd / value : value;
   std::error_code error;
   if (!fs::is_regular_file(path, error) && !(directory_allowed && fs::is_directory(path, error))) throw std::runtime_error(std::string("The ") + label + " path does not exist or is not a supported file");
@@ -197,6 +243,8 @@ std::vector<RunnerDescriptor> discover_runners(const RunnerDiscoveryOptions& opt
         if (name.has_parent_path()) continue;
         if (const auto path = integrations::find_executable(text(name))) { runner.executable = fs::weakly_canonical(*path); break; }
       }
+      if (!runner && options.search_defaults)
+        if (const auto registered = registered_executable(definition.id); registered && usable(*registered)) runner.executable = fs::weakly_canonical(*registered);
     }
     if (runner) {
       const auto quality = native_quality(runner.executable);
@@ -206,6 +254,42 @@ std::vector<RunnerDescriptor> discover_runners(const RunnerDiscoveryOptions& opt
     result.push_back(std::move(runner));
   }
   return result;
+}
+std::optional<fs::path> find_libretro_core(const std::string& name, const fs::path& retroarch_executable) {
+  auto wanted = lower(name);
+  if (!wanted.ends_with("_libretro")) wanted += "_libretro";
+  for (const auto& core : integrations::discover_libretro_cores(retroarch_executable))
+    if (lower(text(core.stem())) == wanted) return fs::weakly_canonical(core);
+  return std::nullopt;
+}
+std::optional<fs::path> suggest_libretro_core(const fs::path& content, const fs::path& retroarch_executable) {
+  // Only unambiguous content types. Disc images (.iso/.cue/.chd) can belong to
+  // many systems and are never guessed from the extension alone.
+  static const std::vector<std::pair<std::vector<std::string_view>, std::vector<std::string_view>>> table{
+    {{".nes", ".fds", ".unf", ".unif"}, {"fceumm", "nestopia", "mesen"}},
+    {{".sfc", ".smc", ".swc", ".fig", ".bs"}, {"snes9x", "bsnes", "bsnes_mercury_balanced", "mesen-s"}},
+    {{".gb", ".gbc", ".dmg"}, {"gambatte", "mgba", "sameboy"}},
+    {{".gba"}, {"mgba", "vba_next", "vbam", "gpsp"}},
+    {{".md", ".gen", ".smd", ".sms", ".gg", ".sg"}, {"genesis_plus_gx", "picodrive", "smsplus"}},
+    {{".32x"}, {"picodrive"}},
+    {{".pce", ".sgx"}, {"mednafen_pce_fast", "mednafen_pce", "beetle_pce"}},
+    {{".n64", ".z64", ".v64"}, {"mupen64plus_next", "parallel_n64"}},
+    {{".nds"}, {"melonds", "desmume", "melondsds"}},
+    {{".a26"}, {"stella", "stella2014"}},
+    {{".a78"}, {"prosystem"}},
+    {{".lnx"}, {"handy"}},
+    {{".ngp", ".ngc"}, {"mednafen_ngp", "race"}},
+    {{".ws", ".wsc"}, {"mednafen_wswan"}},
+    {{".vb"}, {"mednafen_vb"}},
+    {{".pbp"}, {"pcsx_rearmed", "swanstation", "mednafen_psx_hw"}},
+  };
+  const auto extension = lower(text(content.extension()));
+  for (const auto& [extensions, cores] : table) {
+    if (std::ranges::find(extensions, extension) == extensions.end()) continue;
+    for (const auto core : cores)
+      if (const auto found = find_libretro_core(std::string(core), retroarch_executable)) return found;
+  }
+  return std::nullopt;
 }
 LaunchPlan plan_game_launch(const Game& game, const RunnerDiscoveryOptions& options, bool fullscreen) {
   LaunchPlan plan; plan.runner = game.runner.empty() ? "native" : game.runner;
@@ -230,9 +314,24 @@ LaunchPlan plan_game_launch(const Game& game, const RunnerDiscoveryOptions& opti
           throw std::runtime_error("The selected runner executable was not found; choose its installed executable");
       }
       if (!runner) throw std::runtime_error(runner.message);
-      const auto content = plan.runner == "steam" ? game.content : content_path(game.content, game.working_directory, plan.runner == "rpcs3", "content");
+      // PCSX2 and DuckStation can read a physical drive; RPCS3 boots a disc folder.
+      const auto content = plan.runner == "steam" ? game.content : content_path(game.content, game.working_directory, plan.runner == "rpcs3", "content", plan.runner == "pcsx2" || plan.runner == "duckstation");
       fs::path core;
-      if (runner.requires_core) core = content_path(game.core, game.working_directory, false, "libretro core");
+      if (runner.requires_core) {
+        if (game.core.empty()) {
+          // Without an explicit core, pick the installed one that is known to
+          // run this content type rather than failing or guessing by emulator.
+          const auto chosen = suggest_libretro_core(content, runner.executable);
+          if (!chosen) throw std::runtime_error("No installed libretro core is known for " + (content.extension().empty() ? std::string("this content") : text(content.extension())) +
+            " files. Choose a libretro core for this game, or install one in RetroArch's cores folder");
+          core = *chosen;
+        } else if (!game.core.has_parent_path() && game.core.extension().empty()) {
+          // A bare core name such as "snes9x" resolves to an installed core.
+          const auto resolved = find_libretro_core(text(game.core), runner.executable);
+          if (!resolved) throw std::runtime_error("The libretro core \"" + text(game.core) + "\" is not installed; choose its library file");
+          core = *resolved;
+        } else core = content_path(game.core, game.working_directory, false, "libretro core");
+      }
       const auto automatic = defaults(plan.runner, content, core, fullscreen);
       bool imported_rpcs3=false;
       if(plan.runner=="rpcs3"&&game.arguments.size()==2&&game.arguments.front()=="--no-gui") {
