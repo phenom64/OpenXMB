@@ -49,6 +49,10 @@ module;
 #if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 #include <SDL2/SDL_syswm.h>
 #endif
+#ifdef Status
+// SDL_syswm.h pulls in Xlib.h on Linux, whose Status macro would rewrite openxmb::music::Status.
+#undef Status
+#endif
 #ifdef _WIN32
 #include <windows.h>
 #include <SDL2/SDL_system.h>

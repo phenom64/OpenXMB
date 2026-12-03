@@ -165,9 +165,11 @@ prevents another capture from starting until that worker actually finishes.
 Linux X11 now has identity-pinned
 window discovery, EWMH focus requests, compositor-backed ARGB presentation and
 visible-client PNG capture. It requires a local X11 session, an active compositor,
-XRes client identity and libpng16. Wayland/Xwayland and macOS use the explicit
-switch-to-XMB fallback. Linux desktop/game acceptance remains open; isolated
-Xvfb/compositor fixtures are not a claim of parity on those desktops.
+XRes client identity and libpng16. Wayland (layer-shell overlay and portal capture)
+and macOS (NSPanel overlay, ScreenCaptureKit) have their own backends described in
+the cross-platform increment below; compositors and desktops without them keep
+the explicit switch-to-XMB fallback. Linux desktop/game acceptance remains open;
+isolated Xvfb/compositor fixtures are not a claim of parity on those desktops.
 
 AuroreEngine `dev` includes the event-loop lifecycle hook introduced in `f7396a2` before
 frame throttling/minimized skips and defers minimized/zero-sized swapchain
@@ -310,8 +312,8 @@ identification, unresolved redistribution permission and precise test boundaries
 
 YouTube has a packaged menu icon, an installed-client detector and a native setup
 progress view. Information identifies the VacuumTube client. Windows managed
-installation uses verified release metadata, SHA-256 and bounded archive extraction;
-other platforms detect installed clients but do not yet offer automatic setup.
+installation uses verified release metadata, SHA-256 and bounded archive extraction.
+Linux and macOS use the same installer (see the cross-platform increment below).
 The isolated live Windows acceptance downloaded the official 155 MB v2.0.1
 portable release, verified its hash, extracted and detected it, and validated its
 fullscreen launch plan. A separate real-client acceptance launches YouTube with
@@ -365,8 +367,10 @@ The Linux X11 keyboard shortcut uses checked passive root grabs with lock-key
 variants and per-client detectable autorepeat. It never requests focus, rolls
 back partial grabs on conflict, and stops with the session. Independent Xvfb/XTest
 tests cover held keys, 300 rapid taps, focus preservation, conflict rollback and
-unchanged global keyboard settings. Wayland/Xwayland fail explicitly rather than
-claiming a global shortcut that cannot be delivered.
+unchanged global keyboard settings. Wayland never receives an Xwayland grab: it
+requests the shortcut asynchronously from the xdg-desktop-portal GlobalShortcuts
+service and reports a refusal or missing portal explicitly rather than claiming a
+shortcut that cannot be delivered.
 Interactive mouse input maps buttons 1/2/3 explicitly; wheel and side-button
 events are dropped until a corresponding input action is supported.
 
@@ -500,3 +504,139 @@ YouTube, RPCS3 G-Force and Steam Bomb Rush Cyberfunk paths passed launch,
 overlay, screenshot and graceful exit checks without initial focus assistance.
 YouTube relaunch and external close also passed. The isolated Linux X11 suite
 passed; native Linux/macOS application launch acceptance remains separate.
+
+
+## Cross-platform increment (3 December 2026)
+
+Status words used below: **verified** means exercised by a real run on the stated
+host; **compiled** means built (by CI or locally) without runtime evidence;
+**not compiled** means no build of that code has been made.
+
+### YouTube (VacuumTube) installation on Windows, Linux and macOS
+
+`accdf92` extends the managed installer beyond Windows. Each platform selects its
+official upstream archive: `VacuumTube-<arch>-Portable.zip` (Windows),
+`VacuumTube-<arch>.tar.gz` (Linux) and `VacuumTube-<arch>.zip` (macOS application
+bundle). The release metadata must carry a SHA-256 digest; the portable SHA-256
+implementation verifies the download before extraction on every platform.
+The bounded extractor is shared: component, depth, entry-count and expanded-size
+limits, case-collision and duplicate checks, no hard links or special files,
+Unix modes preserved (executable or not), and links created only after all
+regular files. Linux tarballs may not contain symbolic links. macOS bundles may
+contain framework links whose targets are relative, strictly descending paths:
+no `.` or `..` components, no absolute paths, no repeated or trailing separators.
+`f3cc148` closed a gap found by Linux verification: a leading `./` or trailing `/`
+had been normalised away, so `./A` and `A/` were accepted.
+Linux managed launches add `--no-sandbox` only when `chrome-sandbox` is not
+setuid root and user namespaces are restricted (AppArmor
+`apparmor_restrict_unprivileged_userns=1` or `unprivileged_userns_clone=0`); the
+launch message says so. `1c58c77` renamed the Linux platform enumerator because
+`linux` is a predefined macro in GNU C++.
+
+Verification (WSL Ubuntu 26.04, g++ 15 with `-std=gnu++23`, system libarchive 3.8):
+
+- Verified: the real v2.0.1 `VacuumTube-x64.tar.gz`, `VacuumTube-x64.zip` and
+  `VacuumTube-arm64.zip` match their upstream digests and extract with the
+  opt-in `openxmb_youtube_tests --extract <os> <arch> <archive> <new dir>` mode.
+  The Linux tree has 72 files with `vacuumtube`, `chrome-sandbox` and
+  `chrome_crashpad_handler` executable. Both macOS trees have 75 files, 13
+  executable, `Contents/MacOS/VacuumTube` present, and all 14 framework links
+  (for example `Versions/Current -> A`, `Electron Framework -> Versions/Current/
+  Electron Framework`) are relative, resolve inside the bundle and are not
+  dangling. Files, modes and link targets were compared one-for-one with the
+  ZIP central directory. A wrong-architecture request is rejected.
+- Verified: a live `--live-install` on Linux downloaded the then-current release
+  (v2.1.1, 122.6 MB), verified its SHA-256, extracted, promoted, detected the
+  managed install and produced the fullscreen launch plan, without launching the app.
+- Not verified: launching VacuumTube on Linux or macOS, the `--no-sandbox` branch
+  on a host with restricted user namespaces (WSL has neither knob), and any
+  macOS execution. Windows cannot create the bundle links, so its fixture skips
+  the positive macOS case; the Linux run is the first to cover it.
+
+### SteamGridDB automatic artwork
+
+`4f12195` matches artwork without the Artwork chooser. Steam games resolve through
+the official `/games/steam/{appid}` endpoint using the Steam app ID. Other games
+need exactly one search result whose normalised title equals the library title
+(case, trademark, apostrophe and punctuation insensitive); `e3c08db` also folds
+curly quotes, (R), en/em dashes and no-break spaces. Ambiguous titles are left
+for the explicit chooser. After the highlighted game, an idle background sweep
+visits each library game that is missing an icon, background or logo once per run,
+two seconds apart, and fills only empty slots, now including logos; existing and
+user-selected artwork and native PS3 assets keep priority. The key is read from
+`STEAMGRIDDB_API_KEY` and is never persisted. Rate limits, server errors, a
+rejected key and an offline transport set `retry_later`, so the sweep backs off
+instead of recording a definitive miss; HTTP 404 and other client errors stay final.
+Verified by the fake-transport `openxmb_steamgriddb_tests` (Windows and Linux);
+live API-key acceptance remains deferred at the user's request.
+
+### macOS in-game overlay and process observation
+
+`4651dbb` adds the macOS overlay behind a shared `OverlayBackend`: a non-activating
+`NSPanel` above full-screen Spaces, Ctrl+Shift+F1-F4 through Carbon hot keys,
+session-window identity through `CGWindowList` pinned by `proc_pidinfo` start
+times, cooperative activation, and ScreenCaptureKit screenshots. Screenshots
+need Screen Recording permission; a denial is reported and never falls back to
+other capture. `99f4373` hardens it: the overlay owns Command key equivalents so
+the shell's Quit item cannot fire, ScreenCaptureKit completions report through
+shared state that outlives an abandoned wait and the main run loop is kept
+turning, and a cooperative quit request exists for validated session applications.
+`1bf2999` and `ab1a1d7` observe provider-launched Steam games on macOS (libproc
+enumeration, `proc_pidpath` matching, `proc_pidinfo` start times, kqueue
+`EVFILT_PROC` pin, ambiguity/baseline/launcher rules mirroring Linux, quit through
+the standard Apple Event) and recognise audio CDs. Status: **compiled by CI only**.
+No macOS runtime, window-server, permission or Space behaviour has been verified,
+and the Objective-C++ was not compiled here.
+
+### Wayland overlay
+
+`f54c0d7` and `d98895b` add a wlroots/KDE-style layer-shell overlay, xdg-desktop-
+portal screenshots and portal GlobalShortcuts, wired into the shell with headless
+input tests. GNOME does not offer layer-shell, so it keeps the XMB-window fallback.
+Status: compiled on Linux, and the headless `openxmb_wayland_logic_tests` and
+`openxmb_wayland_overlay_tests` (a private sway compositor) pass in WSL when sway's
+libraries are on `LD_LIBRARY_PATH`. Real KDE/wlroots desktop, portal-permission
+dialog and physical-shortcut acceptance remain open.
+
+### Browser
+
+`47d6928` keeps the page visible behind the on-screen keyboard: the helper captures
+the page on a freeze command (WebView2 CapturePreview, WebKitGTK snapshot), the
+shell draws that still, hides the native surface and opens the keyboard over it,
+then restores the surface with a short hold. `12c6fa4` adds an `openxmb-web` helper
+for macOS: a non-activating panel holding a `WKWebView` that follows the shell
+window and implements the Windows command set (navigation, controller input,
+page text-field editing through the shell keyboard, snapshots, downloads, site-data
+clearing, zoom). Status: both are merged but acceptance is open. The macOS helper
+is **compiled by CI only**. The WSL build had `ENABLE_BROWSER` off, so the
+WebKitGTK snapshot path is **not compiled** there.
+
+### Other merged changes
+
+The XMB clock follows Date and Time Settings (day/month only, 12/24-hour);
+the category is named TV/Video Services; Triangle closes a Triangle-opened options
+menu; Turn Off System uses the bundled power icon (`2ed9719`, `801e63e`, `dc58eac`,
+`9b996fd`). Libretro cores are found in RetroArch, portable, Flatpak and Snap
+locations and matched to content; optical-disc probing no longer duplicates
+device/mount entries or shows data DVDs as video, and drives can be ejected
+(`8e34de6`, `fb42610`). These have unit coverage only; no real discs or cores
+were exercised in the Linux run.
+
+### Linux build and CTest (WSL Ubuntu 26.04)
+
+A full CMake configure and build (clang 21, Ninja, Debug, `ENABLE_BROWSER` off)
+completes for every target including `XMS.bin` and the AuroreEngine tests, with
+the system SDL2, FFmpeg 8, freetype, glm and X11 packages. It needed
+unpacked-from-deb xcb-render/xcb-res headers because the `-dev` packages could not
+be installed, and libarchive/libcurl headers from the Windows vcpkg tree with the
+system shared libraries. Real Linux compile errors found and fixed:
+`5393023` (Xlib's `Status` macro, pulled in by `SDL_syswm.h`, rewrote
+`openxmb::music::Status`; `sqrt` without `<cmath>` in `user_information.cppm`).
+`60df25b` fixes a stale hotkey assertion that assumed Wayland sessions fail
+synchronously. Of 85 CTest tests, 78 pass. The 7 failures are missing host tools,
+not code: no `ffmpeg` executable (preview decode and four video tests), no Poppler
+`pdfinfo`/`pdftoppm` (document test) and no Devanagari font (language font test).
+Not run here: GPU/Vulkan rendering tests, real controller input, and YouTube or
+any game launch.
+Git archives taken on Windows had CRLF shell scripts; they must be stripped
+before CTest runs the `.sh` fixtures in WSL.
