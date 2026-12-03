@@ -7,9 +7,13 @@
 #include <libproc.h>
 #include <sys/proc_info.h>
 #include <unistd.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <limits>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 using openxmb::integrations::OverlayBounds;
@@ -42,6 +46,7 @@ std::optional<std::uint64_t> process_creation(std::int64_t pid) {
 @end
 
 @interface OXMBOverlayView : NSView
+- (void)emit:(OverlayInput)input;
 @end
 @implementation OXMBOverlayView {
 @public
@@ -60,15 +65,13 @@ static unsigned oxmb_modifiers(NSEventModifierFlags flags) {
 }
 - (void)keyDown:(NSEvent*)event {
   // Command-Q and Command-W close the overlay, matching Alt+F4 on Windows.
-  if((event.modifierFlags&NSEventModifierFlagCommand)&&(event.keyCode==kVK_ANSI_Q||event.keyCode==kVK_ANSI_W)) {[self emit:{OverlayInputKind::close}];return;}
-  [self emit:{OverlayInputKind::key_down,event.keyCode,event.keyCode,oxmb_modifiers(event.modifierFlags),0,0,static_cast<bool>(event.isARepeat)}];
+  if((event.modifierFlags&NSEventModifierFlagCommand)&&(event.keyCode==kVK_ANSI_Q||event.keyCode==kVK_ANSI_W)) {[self emit:OverlayInput{OverlayInputKind::close}];return;}
+  [self emit:OverlayInput{OverlayInputKind::key_down,event.keyCode,event.keyCode,oxmb_modifiers(event.modifierFlags),0,0,static_cast<bool>(event.isARepeat)}];
 }
-- (void)keyUp:(NSEvent*)event { [self emit:{OverlayInputKind::key_up,event.keyCode,event.keyCode,oxmb_modifiers(event.modifierFlags),0,0,false}]; }
+- (void)keyUp:(NSEvent*)event { [self emit:OverlayInput{OverlayInputKind::key_up,event.keyCode,event.keyCode,oxmb_modifiers(event.modifierFlags),0,0,false}]; }
 - (OverlayInput)pointer:(NSEvent*)event kind:(OverlayInputKind)kind button:(unsigned)button {
   const NSPoint point=[self convertPoint:event.locationInWindow fromView:nil];
-  const CGFloat scale=self.window.backingScaleFactor>0?self.window.backingScaleFactor:1;
-  (void)scale;
-  return {kind,button,0,oxmb_modifiers(event.modifierFlags),static_cast<int>(point.x),static_cast<int>(point.y),false};
+  return OverlayInput{kind,button,0,oxmb_modifiers(event.modifierFlags),static_cast<int>(point.x),static_cast<int>(point.y),false};
 }
 - (void)mouseMoved:(NSEvent*)event { [self emit:[self pointer:event kind:OverlayInputKind::mouse_move button:0]]; }
 - (void)mouseDragged:(NSEvent*)event { [self mouseMoved:event]; }
@@ -84,8 +87,8 @@ static unsigned oxmb_modifiers(NSEventModifierFlags flags) {
 @property(nonatomic, assign) OXMBOverlayView* view;
 @end
 @implementation OXMBOverlayDelegate
-- (void)windowDidResignKey:(NSNotification*)notification { (void)notification; [self.view emit:{OverlayInputKind::focus_lost}]; }
-- (BOOL)windowShouldClose:(NSWindow*)sender { (void)sender; [self.view emit:{OverlayInputKind::close}]; return NO; }
+- (void)windowDidResignKey:(NSNotification*)notification { (void)notification; [self.view emit:OverlayInput{OverlayInputKind::focus_lost}]; }
+- (BOOL)windowShouldClose:(NSWindow*)sender { (void)sender; [self.view emit:OverlayInput{OverlayInputKind::close}]; return NO; }
 @end
 
 namespace openxmb::integrations::detail {
@@ -120,7 +123,7 @@ public:
   Result create(OverlayBounds value,OverlayCallback callback,bool is_passive) {
     if(!NSThread.isMainThread)return {false,"The macOS overlay must be created on the main thread."};
     if(!value.width||!value.height||value.width>dimension_limit||value.height>dimension_limit)return {false,"The overlay size is invalid."};
-    [NSApplication sharedApplication];
+    (void)[NSApplication sharedApplication];
     passive=is_passive;bounds=value;
     const NSRect frame=cocoa_frame(value);
     panel=[[OXMBOverlayPanel alloc] initWithContentRect:frame
@@ -166,7 +169,7 @@ public:
     CFDataRef data=CFDataCreate(nullptr,pixels.data(),static_cast<CFIndex>(pixels.size()));
     CGDataProviderRef provider=data?CGDataProviderCreateWithCFData(data):nullptr;
     CGImageRef image=provider&&space?CGImageCreate(width,height,8,32,row,space,
-      kCGImageAlphaPremultipliedFirst|kCGBitmapByteOrder32Little,provider,nullptr,false,kCGRenderingIntentDefault):nullptr;
+      static_cast<CGBitmapInfo>(static_cast<std::uint32_t>(kCGImageAlphaPremultipliedFirst)|static_cast<std::uint32_t>(kCGBitmapByteOrder32Little)),provider,nullptr,false,kCGRenderingIntentDefault):nullptr;
     if(provider)CGDataProviderRelease(provider);
     if(data)CFRelease(data);
     if(space)CGColorSpaceRelease(space);

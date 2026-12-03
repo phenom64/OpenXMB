@@ -9,7 +9,11 @@
 #include <unistd.h>
 #include <atomic>
 #include <cmath>
+#include <filesystem>
+#include <limits>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace openxmb::integrations {
 namespace {
