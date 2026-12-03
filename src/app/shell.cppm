@@ -120,6 +120,8 @@ namespace app
             result launch_application(std::string identity,std::string title,const std::vector<std::string>& argv,const std::filesystem::path& cwd,std::string runner,openxmb::desktop::TrackingQuality tracking);
             void open_youtube();
             void show_youtube_information();
+            void offer_libretro_cores(std::vector<std::string> names,std::string reason);
+            void update_libretro_cores();
             void show_game_information(const openxmb::desktop::Game& game);
             void show_game_launch_settings(const openxmb::desktop::Game& game);
             void show_game_artwork(const openxmb::desktop::Game& game);

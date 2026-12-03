@@ -1,6 +1,7 @@
 module;
 #include "openxmb/desktop/library.hpp"
 #include "openxmb/desktop/discs.hpp"
+#include "openxmb/desktop/runners.hpp"
 #include "../localization/shell_locale.hpp"
 #include <algorithm>
 #include <chrono>
@@ -199,11 +200,25 @@ public:
     }
     std::vector<std::string> options{tr("Launch"),tr("Information"),tr("Artwork"),tr(game->favorite?"Remove from Favourites":"Add to Favourites")};
     if(game->runner=="steam")options.push_back(tr("Launch Settings"));
-    host->emplace_overlay<app::choice_overlay>(std::move(options),0,[game,root,profile,host](unsigned int index) {
+    // RetroArch games: fetch the matching core on demand, or refresh downloaded cores.
+    std::string core_name;
+    if(game->runner=="retroarch") {
+      // A bare name ("snes9x") or no choice at all can be downloaded; an explicit library path cannot.
+      if(game->core.empty())core_name=desktop::recommended_libretro_core(game->content).value_or(std::string{});
+      else if(!game->core.has_parent_path()&&game->core.extension().empty())core_name=game->core.string();
+      if(!core_name.empty())options.push_back(tr("Download Core"));
+      options.push_back(tr("Update Cores"));
+    }
+    host->emplace_overlay<app::choice_overlay>(std::move(options),0,[game,root,profile,host,core_name](unsigned int index) {
       if(index==0) {static_cast<void>(host->launch_game(*game));return;}
       if(index==1) {host->show_game_information(*game);return;}
       if(index==2) {host->show_game_artwork(*game);return;}
       if(index==4 && game->runner=="steam") {host->show_game_launch_settings(*game);return;}
+      if(game->runner=="retroarch"&&index>=4) {
+        if(!core_name.empty()&&index==4) host->offer_libretro_cores({core_name},{});
+        else host->update_libretro_cores();
+        return;
+      }
       if(index!=3) return;
       try {
         desktop::Library library;

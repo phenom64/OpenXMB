@@ -211,9 +211,12 @@ CoreInstallResult install_libretro_core(const fs::path& directory, std::string_v
   return result;
 }
 CoreBatchResult install_libretro_cores(const fs::path& directory, const std::vector<std::string>& names, const CoreTarget& target, const HttpTransport& transport, const CoreProgress& progress) {
-  CoreBatchResult batch;
+  CoreBatchResult batch; std::size_t index{};
   for (const auto& name : names) {
-    auto one = install_libretro_core(directory, name, target, transport, progress);
+    // Name the core being fetched so a multi-core update reads as one job.
+    const auto label = " " + name + (names.size() > 1 ? " (" + std::to_string(++index) + "/" + std::to_string(names.size()) + ")" : std::string{});
+    const CoreProgress labelled = progress ? CoreProgress{[&](std::string_view stage, std::uint64_t done, std::uint64_t total) { return progress(std::string(stage) + label, done, total); }} : CoreProgress{};
+    auto one = install_libretro_core(directory, name, target, transport, labelled);
     if (one) { batch.done.push_back(std::move(one)); continue; }
     if (one.error == "The download was canceled.") { batch.cancelled = true; batch.failed.push_back(std::move(one)); break; }
     batch.failed.push_back(std::move(one));

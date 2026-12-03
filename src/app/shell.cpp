@@ -78,6 +78,7 @@ module;
 #include "openxmb/xmb/trophy_notice.hpp"
 #include "openxmb/desktop/runners.hpp"
 #include "openxmb/desktop/youtube.hpp"
+#include "openxmb/desktop/libretro_cores.hpp"
 #include "openxmb/desktop/steamgriddb.hpp"
 #include "openxmb/desktop/steam.hpp"
 #include "openxmb/desktop/async_job.hpp"
@@ -127,6 +128,7 @@ import :desktop_settings;
 import :initial_setup;
 import :game_presentation;
 import :youtube_setup;
+import :core_download;
 import :trophy_collection;
 import :game_artwork;
 import :session_xmb;
@@ -2022,6 +2024,7 @@ namespace app
             descriptor.provider=game.platform.empty()?"native":game.platform;
             const auto launch_target=openxmb::desktop::launch_game_target(game);
             const auto plan=openxmb::desktop::plan_game_launch(launch_target,openxmb::desktop::runner_options_from_preferences(config::CONFIG.preferences));
+            if(!plan&&!plan.missing_core.empty()) {offer_libretro_cores({plan.missing_core},plan.message);return result::success;}
             if(!plan) throw std::runtime_error(plan.message);
             descriptor.runner=plan.runner;
             descriptor.profile_directory=library.active_directory();
@@ -2225,6 +2228,29 @@ namespace app
         });
     }
 
+    void shell::offer_libretro_cores(std::vector<std::string> names,std::string reason) {
+        const auto target=openxmb::desktop::host_core_target();
+        std::erase_if(names,[&](const std::string& name) {return openxmb::desktop::libretro_core_url(name,target).empty();});
+        if(names.empty()) {
+            emplace_overlay<app::message_overlay>("Libretro Cores","The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings.",std::vector<std::string>{"OK"});
+            return;
+        }
+        std::string list;
+        for(const auto& name:names)list+=(list.empty()?"":", ")+openxmb::desktop::libretro_core_base_name(name);
+        auto text=reason.empty()?std::string{}:reason+"\n\n";
+        text+="Download "+list+" from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed.";
+        emplace_overlay<app::message_overlay>("Download Core",text,std::vector<std::string>{"Not Now","Download"},[this,names=std::move(names)](unsigned index) {
+            if(index)emplace_overlay<app::core_download>(names);
+        });
+    }
+    void shell::update_libretro_cores() {
+        const auto names=openxmb::desktop::installed_libretro_core_names(openxmb::desktop::managed_libretro_core_directory(),openxmb::desktop::host_core_target().platform);
+        if(names.empty()) {
+            emplace_overlay<app::message_overlay>("Update Cores","OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one.",std::vector<std::string>{"OK"});
+            return;
+        }
+        offer_libretro_cores(names,"Refresh the cores OpenXMB downloaded earlier to their latest builds.");
+    }
     void shell::show_youtube_information() {
         openxmb::desktop::YoutubeDetectionOptions options;options.data_root=openxmb::desktop::default_data_root();
         const auto override=config::CONFIG.preference("youtube.executable");if(!override.empty())options.executable_override=std::filesystem::u8path(override);
