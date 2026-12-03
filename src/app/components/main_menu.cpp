@@ -22,6 +22,7 @@ module;
 #include "openxmb/xmb/catalog.hpp"
 #include "desktop_settings_catalog.hpp"
 #include "../../localization/shell_locale.hpp"
+#include "../column_memory.hpp"
 #include "media_motion.hpp"
 #include "openxmb/xmb/background.hpp"
 #include "openxmb/desktop/library.hpp"
@@ -698,6 +699,15 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
     finish_media_transition();
     const bool reloading=!menus.empty();
     const auto previous_root_selection=reloading && selected>=0 && static_cast<std::size_t>(selected)<menus.size()?menus[selected]->get_selected_submenu():0U;
+    // Every column's focused row survives a rebuild (returning from a launched
+    // game, a favourite toggle, a language change), not just the visible one.
+    std::vector<app::ColumnFocus> previous_focus;
+    if(reloading) for(const auto& column:menus) {
+        app::ColumnFocus focus;
+        focus.index=column->get_selected_submenu();
+        if(focus.index<column->get_submenus_count()) focus.name=std::string(column->get_submenu(static_cast<unsigned>(focus.index)).get_name());
+        previous_focus.push_back(std::move(focus));
+    }
     const auto previous_route=settings_controller?settings_controller->route().id:std::string{};
     const auto previous_selection=settings_controller?settings_controller->route().selection:0U;
     current_submenu=nullptr;submenu_stack.clear();in_submenu=false;media_depth_from=media_depth_to=0;
@@ -825,7 +835,20 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
         }
     }
 
-    if(reloading && menus[selected]->get_submenus_count())menus[selected]->select_submenu(std::min(previous_root_selection,menus[selected]->get_submenus_count()-1));
+    if(reloading) for(std::size_t column_index=0;column_index<menus.size()&&column_index<previous_focus.size();++column_index) {
+        auto& column=*menus[column_index];
+        const auto count=column.get_submenus_count();
+        if(!count) continue;
+        // Settings restores through its controller route below.
+        if(dynamic_cast<menu::settings_menu*>(&column)) {
+            if(static_cast<int>(column_index)==selected) column.select_submenu(std::min(previous_root_selection,count-1));
+            continue;
+        }
+        std::vector<std::string_view> names;
+        names.reserve(count);
+        for(unsigned row=0;row<count;++row) names.push_back(column.get_submenu(row).get_name());
+        column.select_submenu(static_cast<unsigned>(app::restore_column_focus(previous_focus[column_index],names)));
+    }
     menus[selected]->on_open();
 
     const auto catalog_path = asset_directory / "catalog/en.json";
