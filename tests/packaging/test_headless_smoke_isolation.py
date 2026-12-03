@@ -41,6 +41,21 @@ fi
 exit 0
 '''
 
+# Fake screenshot backend. The smoke script kills its child as soon as it gives up, so
+# with no backend installed (or one that fails instantly) the script can exit and reap
+# the fake child before it has even started. Which tools exist depends on the host image,
+# so the test supplies its own backends, ahead of anything installed, that fail only
+# after the fake child has finished. The smoke then sees the child exit on its own.
+FAKE_CAPTURE = r'''#!/bin/sh
+i=0
+while [ ! -e "$RECORD.done" ] && [ "$i" -lt 400 ]; do
+  sleep 0.05
+  i=$((i + 1))
+done
+exit 1
+'''
+CAPTURE_BACKENDS = ('screencapture', 'import', 'xwd', 'ffmpeg')
+
 
 @unittest.skipIf(SH is None, 'POSIX sh required')
 class HeadlessSmokeIsolationTests(unittest.TestCase):
@@ -58,12 +73,19 @@ class HeadlessSmokeIsolationTests(unittest.TestCase):
         self.app = base / 'fake-xms'
         self.app.write_text(FAKE_APP, encoding='utf-8', newline='\n')
         self.app.chmod(0o755)
+        self.bin = base / 'bin'
+        self.bin.mkdir()
+        for name in CAPTURE_BACKENDS:
+            backend = self.bin / name
+            backend.write_text(FAKE_CAPTURE, encoding='utf-8', newline='\n')
+            backend.chmod(0o755)
         self.output = base / 'run'
         self.record = base / 'record.txt'
 
     def run_smoke(self, extra_env=None):
         env = {k: v for k, v in os.environ.items() if not k.startswith('OPENXMB_')}
         env.update({
+            'PATH': os.pathsep.join([str(self.bin), os.environ.get('PATH', '')]),
             'DISPLAY': ':0', 'OPENXMB_RENDER_SMOKE_APP': str(self.app),
             'OPENXMB_RENDER_SMOKE_OUTPUT_DIR': str(self.output),
             'OPENXMB_RENDER_SMOKE_WAIT_SECONDS': '2',
@@ -87,10 +109,10 @@ class HeadlessSmokeIsolationTests(unittest.TestCase):
 
     def test_child_gets_run_owned_readonly_profile_and_personal_files_are_untouched(self):
         result = self.run_smoke()
-        # The fake exits before any frame exists (or no capture backend is installed),
+        # The fake child exits before any frame exists and every capture backend fails,
         # so the smoke itself must fail; only the child's view is under test.
         self.assertEqual(result.returncode, 1, result.stderr)
-        # The smoke does not wait for its child; wait for the fake to finish.
+        # The fake capture backends only fail once the child is done, so it has finished.
         done = Path(str(self.record) + '.done')
         deadline = time.monotonic() + 20
         while not done.exists() and time.monotonic() < deadline:
