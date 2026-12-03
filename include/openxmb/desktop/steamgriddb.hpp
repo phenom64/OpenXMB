@@ -19,10 +19,14 @@ struct SteamGridDBAsset {
   std::string url, mime;
   unsigned width{}, height{};
 };
+// retry_later: the lookup failed for a transient reason (HTTP 429, a 5xx,
+// a rejected key or no network) rather than a definitive answer. Automatic
+// callers back off and try again instead of recording the game as attempted.
 struct SteamGridDBSearchResult {
   bool success{}, from_cache{}, stale{};
   std::vector<SteamGridDBGame> games;
   std::string message;
+  bool retry_later{};
   explicit operator bool() const noexcept { return success; }
 };
 struct SteamGridDBAssetsResult {
@@ -30,7 +34,7 @@ struct SteamGridDBAssetsResult {
   std::vector<SteamGridDBAsset> assets;
   std::string message;
   unsigned page{};
-  bool has_more{};
+  bool has_more{}, retry_later{};
   explicit operator bool() const noexcept { return success; }
 };
 // Automatic identity. A Steam app ID is authoritative (official
@@ -41,6 +45,7 @@ struct SteamGridDBMatchResult {
   bool success{}, from_cache{}, stale{}, by_steam_id{};
   SteamGridDBGame game;
   std::string message;
+  bool retry_later{};
   explicit operator bool() const noexcept { return success; }
 };
 struct SteamGridDBDownloadResult {
@@ -48,6 +53,7 @@ struct SteamGridDBDownloadResult {
   std::filesystem::path path;
   unsigned width{}, height{};
   std::string message;
+  bool retry_later{};
   explicit operator bool() const noexcept { return success; }
 };
 // Call outside the render thread. Keys are passed transiently per request and

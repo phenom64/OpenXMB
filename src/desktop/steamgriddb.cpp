@@ -264,7 +264,7 @@ struct SteamGridDB::Impl {
   std::function<std::uint64_t()> clock;
   std::mutex mutex;
   std::map<std::string, std::uint64_t> retry_after;
-  struct Query { bool success{}, cached{}, stale{}; json data; std::string message; std::optional<std::size_t> raw_count{}; };
+  struct Query { bool success{}, cached{}, stale{}; json data; std::string message; std::optional<std::size_t> raw_count{}; bool retry_later{}; };
   Impl(fs::path value, HttpTransport client, std::function<std::uint64_t()> now) : root(cache_root(std::move(value))), transport(std::move(client)), clock(std::move(now)) {
     if (!transport) transport = http_get;
     if (!clock) clock = wall_time;
@@ -289,16 +289,21 @@ struct SteamGridDB::Impl {
       if (!cached.stale) return cached;
     } catch (...) { cached = {}; }
     const auto fail = [&](std::string message) { if (cached.success) { cached.message = "Using stale cached SteamGridDB results; " + message; return cached; } return Query{false, false, false, {}, std::move(message)}; };
+    // Not an answer about this game: automatic callers must back off and retry.
+    const auto transient = [&](std::string message) { auto result = fail(std::move(message)); result.retry_later = !result.success; return result; };
     if (credential.empty()) return fail("Set a SteamGridDB API key for an online lookup");
     if (!safe_string(credential, 512) || credential.find(' ') != std::string::npos) return fail("The SteamGridDB API key is invalid");
-    if (const auto found = retry_after.find(key); found != retry_after.end() && now < found->second && found->second - now <= 60) return fail("SteamGridDB rate limited this lookup (HTTP 429); retry later");
+    if (const auto found = retry_after.find(key); found != retry_after.end() && now < found->second && found->second - now <= 60) return transient("SteamGridDB rate limited this lookup (HTTP 429); retry later");
     HttpRequest request;
     request.url = api + path; request.headers = {"Authorization: Bearer " + credential, "Accept: application/json"};
     request.max_bytes = query_limit; request.timeout_seconds = 20; request.max_redirects = 0; request.sensitive = true;
     HttpResponse response;
-    try { response = transport(request); } catch (...) { return fail("SteamGridDB request failed"); }
-    if (response.status == 429) { if (retry_after.size() >= 128) retry_after.erase(retry_after.begin()); retry_after[key] = now + 60; return fail("SteamGridDB rate limited this lookup (HTTP 429); retry later"); }
-    if (!response.success || response.status != 200) return fail(response.status == 401 || response.status == 403 ? "SteamGridDB rejected the API key" : "SteamGridDB request failed");
+    try { response = transport(request); } catch (...) { return transient("SteamGridDB request failed"); }
+    if (response.status == 429) { if (retry_after.size() >= 128) retry_after.erase(retry_after.begin()); retry_after[key] = now + 60; return transient("SteamGridDB rate limited this lookup (HTTP 429); retry later"); }
+    if (response.status == 401 || response.status == 403) return transient("SteamGridDB rejected the API key");
+    // No HTTP status means no connection (offline, DNS, TLS or timeout).
+    if (response.status == 0 || response.status >= 500) return transient("SteamGridDB request failed");
+    if (!response.success || response.status != 200) return fail("SteamGridDB request failed");
     if (response.body.size() > query_limit) return fail("SteamGridDB metadata exceeded its size limit");
     try {
       const auto body = parse_json(response.body);
@@ -319,7 +324,7 @@ SteamGridDBSearchResult SteamGridDB::search(const std::string& title, const std:
   SteamGridDBSearchResult result; const auto term = normalized(title);
   if (!safe_string(term, 512)) { result.message = "Enter a valid game title of at most 512 bytes"; return result; }
   std::lock_guard lock(impl_->mutex); const auto query = impl_->query("/search/autocomplete/" + encode(term), "search/" + term, key, clean_search);
-  result.success = query.success; result.from_cache = query.cached; result.stale = query.stale; result.message = query.message;
+  result.success = query.success; result.from_cache = query.cached; result.stale = query.stale; result.message = query.message; result.retry_later = query.retry_later;
   if (query.success) for (const auto& game : query.data) { const auto name = game.at("name").get<std::string>(); result.games.push_back({positive(game.at("id")), name, normalized(name) == term}); }
   return result;
 }
@@ -328,11 +333,16 @@ std::string steamgriddb_match_title(std::string_view title) {
   const auto word = [&](std::string_view text) { if (gap && !out.empty()) out += ' '; gap = false; out += text; };
   for (std::size_t at = 0; at < title.size(); ++at) {
     const auto c = static_cast<unsigned char>(title[at]);
-    // U+2122 (TM), U+00AE (R), U+00A9 (C) and U+2019 (right quote) are dropped.
+    // U+2122 (TM), U+00AE (R), U+00A9 (C) and U+2018/U+2019 (quotes) are dropped.
     const auto rest = title.substr(at);
-    if (rest.starts_with("\xE2\x84\xA2") || rest.starts_with("\xE2\x80\x99")) { at += 2; continue; }
+    if (rest.starts_with("\xE2\x84\xA2") || rest.starts_with("\xE2\x80\x99") || rest.starts_with("\xE2\x80\x98")) { at += 2; continue; }
     if (rest.starts_with("\xC2\xAE") || rest.starts_with("\xC2\xA9")) { at += 1; continue; }
+    // U+2013/U+2014 (en/em dash) and U+00A0 (no-break space) separate words
+    // like their ASCII counterparts instead of becoming words themselves.
+    if (rest.starts_with("\xE2\x80\x93") || rest.starts_with("\xE2\x80\x94")) { at += 2; gap = true; continue; }
+    if (rest.starts_with("\xC2\xA0")) { at += 1; gap = true; continue; }
     if (rest.starts_with("(TM)") || rest.starts_with("(tm)")) { at += 3; continue; }
+    if (rest.starts_with("(R)")) { at += 2; continue; }
     if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c >= 0x80) { word(std::string(1, static_cast<char>(c))); continue; }
     if (c >= 'A' && c <= 'Z') { word(std::string(1, static_cast<char>(c - 'A' + 'a'))); continue; }
     if (c == '&') { gap = true; word("and"); gap = true; continue; }
@@ -346,7 +356,7 @@ SteamGridDBMatchResult SteamGridDB::match(const SteamGridDBMatchQuery& query, co
   if (query.steam_app_id) {
     std::lock_guard lock(impl_->mutex);
     const auto found = impl_->query("/games/steam/" + std::to_string(query.steam_app_id), "steam/" + std::to_string(query.steam_app_id), key, clean_steam_game);
-    result.from_cache = found.cached; result.stale = found.stale; result.message = found.message; result.by_steam_id = true;
+    result.from_cache = found.cached; result.stale = found.stale; result.message = found.message; result.by_steam_id = true; result.retry_later = found.retry_later;
     if (found.success && found.data.size() == 1) {
       result.success = true; result.game = {positive(found.data[0].at("id")), found.data[0].at("name").get<std::string>(), true};
       result.message = "Matched by Steam app ID";
@@ -356,7 +366,7 @@ SteamGridDBMatchResult SteamGridDB::match(const SteamGridDBMatchQuery& query, co
   const auto wanted = steamgriddb_match_title(query.title);
   if (wanted.empty()) { result.message = "This title has no searchable text"; return result; }
   const auto found = search(query.title, key);
-  result.from_cache = found.from_cache; result.stale = found.stale; result.message = found.message;
+  result.from_cache = found.from_cache; result.stale = found.stale; result.message = found.message; result.retry_later = found.retry_later;
   if (!found) return result;
   const SteamGridDBGame* chosen{}; unsigned matches{};
   for (const auto& game : found.games) if (steamgriddb_match_title(game.name) == wanted && (!chosen || chosen->id != game.id)) { chosen = &game; ++matches; }
@@ -374,7 +384,7 @@ SteamGridDBAssetsResult SteamGridDB::assets(std::uint64_t game_id, SteamGridDBRo
     if (role == SteamGridDBRole::horizontal_grid) path += "&dimensions=460x215,920x430";
     std::lock_guard lock(impl_->mutex);
     const auto query = impl_->query(path, family + '/' + std::to_string(game_id) + '/' + std::to_string(page), key, [role](const json& data) { return clean_assets(data, role); });
-    result.success = query.success; result.from_cache = query.cached; result.stale = query.stale; result.message = query.message;
+    result.success = query.success; result.from_cache = query.cached; result.stale = query.stale; result.message = query.message; result.retry_later = query.retry_later;
     if (query.success) for (const auto& asset : query.data) result.assets.push_back({positive(asset.at("id")), game_id, role, asset.at("url"), asset.at("mime"), asset.at("width"), asset.at("height")});
     result.has_more = query.success && query.raw_count.value_or(50) == 50;
   } catch (...) { result.success = false; result.message = "Choose a supported artwork role, provider game ID and page between 0 and 1000"; }
@@ -390,7 +400,7 @@ SteamGridDBDownloadResult SteamGridDB::select(std::uint64_t game_id, std::uint64
   }
   if (!asset_id) { result.message = "Choose an explicit provider asset ID"; return result; }
   const auto choices = assets(game_id, role, key, page);
-  if (!choices) { result.message = choices.message; return result; }
+  if (!choices) { result.message = choices.message; result.retry_later = choices.retry_later; return result; }
   const auto found = std::ranges::find_if(choices.assets, [&](const auto& asset) { return asset.id == asset_id; });
   if (found == choices.assets.end()) { result.message = "The selected asset is not a supported match in this game/role/page; choose an asset or another page"; return result; }
   const auto asset = *found; std::lock_guard lock(impl_->mutex);
@@ -401,13 +411,14 @@ SteamGridDBDownloadResult SteamGridDB::select(std::uint64_t game_id, std::uint64
     result = {true, true, false, path, asset.width, asset.height, "Using cached artwork with original dimensions"}; return result;
   } catch (...) { /* An incomplete/corrupt cache file is never handed to the UI. */ }
   const auto now = impl_->clock();
-  if (const auto retry = impl_->retry_after.find(download_key); retry != impl_->retry_after.end() && now < retry->second && retry->second - now <= 60) { result.message = "SteamGridDB artwork download was rate limited (HTTP 429); retry later"; return result; }
+  if (const auto retry = impl_->retry_after.find(download_key); retry != impl_->retry_after.end() && now < retry->second && retry->second - now <= 60) { result.message = "SteamGridDB artwork download was rate limited (HTTP 429); retry later"; result.retry_later = true; return result; }
   HttpResponse response;
   HttpRequest request; request.url = asset.url; request.max_bytes = image_limit(role); request.timeout_seconds = 20; request.max_redirects = 0;
   try { response = impl_->transport(request); }
-  catch (...) { result.message = "SteamGridDB artwork download failed"; return result; }
+  catch (...) { result.message = "SteamGridDB artwork download failed"; result.retry_later = true; return result; }
   if (!response.success || response.status != 200) {
     if (response.status == 429) { if (impl_->retry_after.size() >= 128) impl_->retry_after.erase(impl_->retry_after.begin()); impl_->retry_after[download_key] = now + 60; }
+    result.retry_later = response.status == 429 || response.status == 0 || response.status >= 500;
     result.message = response.status == 429 ? "SteamGridDB artwork download was rate limited (HTTP 429)" : "SteamGridDB artwork download failed"; return result;
   }
   if (response.body.size() > image_limit(role)) { result.message = "SteamGridDB artwork exceeded its download size limit"; return result; }
