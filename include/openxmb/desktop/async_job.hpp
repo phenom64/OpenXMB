@@ -21,13 +21,20 @@ public:
   bool ready() const {return valid() && result_.wait_for(std::chrono::seconds(0))==std::future_status::ready;}
   bool running() const {return valid() && !ready();}
   T get() {return result_.get();}
+  template<class Function> struct Runner {
+    std::promise<T> promise;std::stop_token token;Function work;
+    void operator()() {
+      try {promise.set_value(work(token));}
+      catch(...) {promise.set_exception(std::current_exception());}
+    }
+  };
   template<class Function> void start(Function work) {
     cancel();cancellation_=std::stop_source{};
     std::promise<T> promise;result_=promise.get_future();
-    std::thread([promise=std::move(promise),token=cancellation_.get_token(),work=std::move(work)]() mutable {
-      try {promise.set_value(work(token));}
-      catch(...) {promise.set_exception(std::current_exception());}
-    }).detach();
+    // A named function object rather than an init-capture lambda: some Clang
+    // releases reject init-captures here when start() is instantiated from a
+    // lambda in a module-importing translation unit.
+    std::thread(Runner<Function>{std::move(promise),cancellation_.get_token(),std::move(work)}).detach();
   }
 };
 } // namespace openxmb::desktop
