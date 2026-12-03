@@ -34,7 +34,8 @@ namespace {
 } // namespace
 
 std::size_t format_status_bar_time(const StatusBarTime &time,
-                                   std::span<char> destination) noexcept {
+                                   std::span<char> destination,
+                                   const StatusBarFormat &format) noexcept {
   if (!valid_status_bar_time(time) || destination.empty()) {
     if (!destination.empty()) {
       destination.front() = '\0';
@@ -45,13 +46,30 @@ std::size_t format_status_bar_time(const StatusBarTime &time,
   auto *cursor = destination.data();
   // Reserve one byte throughout for the required terminator.
   auto *end = destination.data() + destination.size() - 1;
-  const auto success = append_number(time.day, cursor, end) &&
-                       append_character('/', cursor, end) &&
-                       append_number(time.month, cursor, end) &&
-                       append_character(' ', cursor, end) &&
-                       append_number(time.hour, cursor, end) &&
-                       append_character(':', cursor, end) &&
-                       append_two_digits(time.minute, cursor, end);
+  const bool month_first = format.order == StatusBarDateOrder::month_day;
+  const int hour = format.twelve_hour
+                       ? (time.hour % 12 == 0 ? 12 : time.hour % 12)
+                       : time.hour;
+  auto success =
+      append_number(month_first ? time.month : time.day, cursor, end) &&
+      append_character('/', cursor, end) &&
+      append_number(month_first ? time.day : time.month, cursor, end) &&
+      append_character(' ', cursor, end) &&
+      append_number(hour, cursor, end) &&
+      append_character(':', cursor, end) &&
+      append_two_digits(time.minute, cursor, end);
+  if (success && format.seconds) {
+    // A leap second is shown as :59 rather than widening the field.
+    success = append_character(':', cursor, end) &&
+              append_two_digits(time.second > 59 ? 59 : time.second, cursor,
+                                end);
+  }
+  if (success && format.twelve_hour) {
+    const char *suffix = time.hour < 12 ? " AM" : " PM";
+    for (; success && *suffix != '\0'; ++suffix) {
+      success = append_character(*suffix, cursor, end);
+    }
+  }
   if (!success || cursor > end) {
     destination.front() = '\0';
     return 0;

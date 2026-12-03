@@ -234,8 +234,17 @@ void StatusBarRenderer::render(auroreengine::gui_renderer &renderer,
     return;
   }
 
-  std::array<char, 16> text_buffer{};
-  const auto text_size = format_status_bar_time(time, text_buffer);
+  // Date and Time Settings choose the order and clock style; the year is
+  // never part of the status-bar clock.
+  const StatusBarFormat format{
+      .order = status_bar_date_order(
+          config::CONFIG.preference("date.format", "DD/MM/YYYY")),
+      .twelve_hour =
+          config::CONFIG.preference("time.format", "24-hour") == "12-hour",
+      .seconds = config::CONFIG.enabled("time.seconds", false),
+  };
+  std::array<char, 32> text_buffer{};
+  const auto text_size = format_status_bar_time(time, text_buffer, format);
   if (text_size == 0) {
     return;
   }
@@ -276,19 +285,7 @@ bool StatusBarRenderer::render_local(
   if (!local.has_value()) {
     return false;
   }
-  const auto civil=std::chrono::system_clock::to_time_t(time);std::tm tm{};
-#ifdef _WIN32
-  localtime_s(&tm,&civil);
-#else
-  localtime_r(&civil,&tm);
-#endif
-  const auto date=config::CONFIG.preference("date.format","DD/MM/YYYY");
-  std::string format=date=="YYYY-MM-DD"?"%Y-%m-%d":date=="MM/DD/YYYY"?"%m/%d/%Y":"%d/%m/%Y";
-  format+=config::CONFIG.preference("time.format","24-hour")=="12-hour"?" %I:%M":" %H:%M";
-  if(config::CONFIG.enabled("time.seconds",false))format+=":%S";
-  if(config::CONFIG.preference("time.format","24-hour")=="12-hour")format+=" %p";
-  std::array<char,64> formatted{};std::strftime(formatted.data(),formatted.size(),format.c_str(),&tm);
-  render(renderer, *local, opacity,formatted.data());
+  render(renderer, *local, opacity);
   return true;
 }
 
