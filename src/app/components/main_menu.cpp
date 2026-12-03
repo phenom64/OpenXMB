@@ -1734,7 +1734,8 @@ void main_menu::render_crossbar(auroreengine::gui_renderer& renderer, time_point
     const auto category_linear = selected == last_selected
         ? 1.0
         : progress(now, last_selected_transition, transition_duration);
-    const auto category_eased = ease_out_cubic(category_linear);
+    const auto category_eased = openxmb::xmb::crossbar_settle(
+        category_linear, std::chrono::duration<double>(transition_duration).count());
     const auto visual_selection = static_cast<double>(last_selected) +
         static_cast<double>(selected - last_selected) * category_eased;
 
@@ -1799,7 +1800,8 @@ void main_menu::render_crossbar(auroreengine::gui_renderer& renderer, time_point
                                       double transition,
                                       double x_shift,
                                       double alpha_multiplier) {
-        const auto eased = ease_out_cubic(transition);
+        const auto eased = openxmb::xmb::crossbar_settle(
+            transition, std::chrono::duration<double>(transition_menu_item_duration).count());
         const auto count = static_cast<int>(menu.get_submenus_count());
         const auto* users = dynamic_cast<const menu::users_menu*>(&menu);
         const auto options_here = x_shift == 0.0 ? options : 0.0;

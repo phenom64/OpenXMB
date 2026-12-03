@@ -10,7 +10,9 @@ public:
         held_[button]=true;
         if(!repeatable&&seen_[button]&&seconds-last_[button]<0.280)return false;
         seen_[button]=true;last_[button]=seconds;
-        if(repeatable){repeating_=button;next_=seconds+0.450;}
+        // Held directions first repeat ~0.30 s after the press, as RPCS3 firmware
+        // captures of the PS3 XMB show (.workflow/beta4/ps3-motion).
+        if(repeatable){repeating_=button;next_=seconds+0.300;}
         return true;
     }
     void release(unsigned button) {

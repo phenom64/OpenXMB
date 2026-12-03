@@ -38,6 +38,20 @@ inline constexpr double kMiddleAlpha = 0.5;
 inline constexpr double kFarAlpha = 0.3;
 inline constexpr double kCategoryTransitionSeconds = 0.250;
 inline constexpr double kItemTransitionSeconds = 0.200;
+// The PS3 crossbar approaches its target exponentially rather than along a
+// polynomial ease. RPCS3 firmware captures of category and item moves both
+// fit tau = 60.5 ms (a per-frame lerp of ~0.24 at 60 Hz); see
+// .workflow/beta4/ps3-motion.
+inline constexpr double kCrossbarSettleTauSeconds = 0.0605;
+
+// That approach, normalised to land exactly on 1 when a transition of
+// duration_seconds ends; linear is the transition's 0..1 elapsed time.
+[[nodiscard]] inline double crossbar_settle(double linear,
+                                            double duration_seconds) noexcept {
+  const auto t = std::clamp(linear, 0.0, 1.0);
+  const auto k = duration_seconds / kCrossbarSettleTauSeconds;
+  return (1.0 - std::exp(-k * t)) / (1.0 - std::exp(-k));
+}
 
 enum class RootCategoryId : std::uint8_t {
   users,
@@ -176,12 +190,6 @@ namespace {
   return std::clamp(value, 0.0, 1.0);
 }
 
-[[nodiscard]] constexpr double ease_out_cubic(double value) noexcept {
-  const auto t = saturate(value);
-  const auto inverse = 1.0 - t;
-  return 1.0 - inverse * inverse * inverse;
-}
-
 [[nodiscard]] constexpr double smooth(double value) noexcept {
   const auto t = saturate(value);
   return t * t * (3.0 - 2.0 * t);
@@ -251,8 +259,9 @@ RootSceneSnapshot sample_root_scene(const RootSceneState &state,
   result.category_transition_progress = category_linear;
   result.item_transition_progress = item_linear;
 
-  const auto category_eased = ease_out_cubic(category_linear);
-  const auto item_eased = ease_out_cubic(item_linear);
+  const auto category_eased =
+      crossbar_settle(category_linear, kCategoryTransitionSeconds);
+  const auto item_eased = crossbar_settle(item_linear, kItemTransitionSeconds);
   const auto visual_category =
       interpolate(static_cast<double>(state.previous_category),
                   static_cast<double>(state.active_category), category_eased);

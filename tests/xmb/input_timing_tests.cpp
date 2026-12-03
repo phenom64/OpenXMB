@@ -12,9 +12,9 @@ int main() try {
     input.release(1);check(input.press(1,false,0.30),"deliberate later Back accepted");
     input.release(1);check(input.press(0,false,0.31),"independent Confirm press accepted");
     check(input.press(12,true,1),"direction press accepted");
-    check(!input.repeat(1.44,0.18),"direction initial delay respected");
-    check(input.repeat(1.46,0.18)==12,"direction repeats after initial delay");
-    check(!input.repeat(1.55,0.18),"direction repeat cadence respected");
+    check(!input.repeat(1.29,0.18),"direction initial delay respected");
+    check(input.repeat(1.31,0.18)==12,"direction repeats after initial delay");
+    check(!input.repeat(1.40,0.18),"direction repeat cadence respected");
     input.release(12);check(!input.repeat(3,0.18),"release stops direction repeat");
     input.clear();check(input.press(0,false,4),"disconnect clears held state");
     check(input.press(21,false,4),"virtual left trigger uses the normal button timing path");

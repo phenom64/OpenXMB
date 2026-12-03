@@ -270,10 +270,11 @@ void test_root_scene() {
   const auto halfway = sample_root_scene(state, 10.1);
   require_near(halfway.item_transition_progress, 0.5, 1e-9,
                "item transition linear progress");
-  // easeOutCubic(0.5) == 0.875: old focused Y 515 -> new above-slot Y 120.
-  require_near(halfway.users_items[0].icon_center.y, 169.375, 1e-6,
+  // crossbar_settle(0.5, 0.2 s) == 0.8392816: old focused Y 515 -> new
+  // above-slot Y 120.
+  require_near(halfway.users_items[0].icon_center.y, 183.4837659, 1e-6,
                "old item eased anchor");
-  require_near(halfway.users_items[1].icon_center.y, 535.875, 1e-6,
+  require_near(halfway.users_items[1].icon_center.y, 541.8399719, 1e-6,
                "new item eased anchor");
   const auto settled = sample_root_scene(state, 10.2);
   require_near(settled.users_items[0].icon_center.y, 120.0, 1e-9,

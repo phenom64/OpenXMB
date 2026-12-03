@@ -128,7 +128,9 @@ public:
     }
     const bool show=selected && started && background && background->loaded &&
                     selected->background==background_path;
-    constexpr float fade_seconds=0.35f;
+    // PIC1 cross-fades linearly in ~0.18 s both ways in RPCS3 firmware
+    // captures of the PS3 game column (.workflow/beta4/ps3-motion).
+    constexpr float fade_seconds=0.18f;
     background_opacity=std::clamp(background_opacity+(show?dt:-dt)/fade_seconds,0.0f,1.0f);
     if (background_opacity<=0.0f && background && !show) {
       // Submitted frames can still sample this texture after it disappears
