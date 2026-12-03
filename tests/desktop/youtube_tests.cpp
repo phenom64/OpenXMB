@@ -54,21 +54,21 @@ void cross_platform_layouts(const fs::path& root) {
   require(detail::youtube_sha256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")=="248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1","SHA-256 two-block vector");
   require(detail::youtube_sha256(std::string(1000000,'a'))=="cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0","SHA-256 million-a vector");
   const std::string digest(64,'b');
-  for(const auto& [platform,name]:{std::pair{YoutubePlatform::linux,std::string("VacuumTube-x64.tar.gz")},std::pair{YoutubePlatform::macos,std::string("VacuumTube-x64.zip")}}) {
+  for(const auto& [platform,name]:{std::pair{YoutubePlatform::gnu_linux,std::string("VacuumTube-x64.tar.gz")},std::pair{YoutubePlatform::macos,std::string("VacuumTube-x64.zip")}}) {
     const auto metadata=std::string{"{\"tag_name\":\"v2.0.1\",\"assets\":[{\"name\":\""}+name+"\",\"size\":121295523,\"digest\":\"sha256:"+digest+"\",\"browser_download_url\":\"https://github.com/shy1132/VacuumTube/releases/download/v2.0.1/"+name+"\"}]}";
     const auto chosen=select_youtube_release(metadata,platform,YoutubeArch::x64);require(bool(chosen)&&chosen.value->install_supported&&chosen.value->asset_name==name,"Linux/macOS official asset selection");
   }
   const auto stage=root/"layout";std::string error;
   const auto linux_archive=build_archive(true,{{"VacuumTube-x64/",AE_IFDIR,0755},{"VacuumTube-x64/vacuumtube",AE_IFREG,0755,"elf"},{"VacuumTube-x64/locales/",AE_IFDIR,0755},{"VacuumTube-x64/locales/en-GB.pak",AE_IFREG,0644,"pak"}});
-  if(!extracts(linux_archive,YoutubePlatform::linux,YoutubeArch::x64,stage,&error))throw std::runtime_error("Linux tarball: "+error);
+  if(!extracts(linux_archive,YoutubePlatform::gnu_linux,YoutubeArch::x64,stage,&error))throw std::runtime_error("Linux tarball: "+error);
   require(fs::is_regular_file(stage/"VacuumTube-x64"/"vacuumtube")&&fs::is_regular_file(stage/"VacuumTube-x64"/"locales"/"en-GB.pak"),"Linux tarball layout");
 #ifndef _WIN32
   require((fs::status(stage/"VacuumTube-x64"/"vacuumtube").permissions()&fs::perms::owner_exec)!=fs::perms::none,"Linux executable bit preserved");
   require((fs::status(stage/"VacuumTube-x64"/"locales"/"en-GB.pak").permissions()&fs::perms::owner_exec)==fs::perms::none,"Linux data file made executable");
 #endif
-  require(!extracts(linux_archive,YoutubePlatform::linux,YoutubeArch::arm64,stage),"Linux arm64 accepted an x64 tarball");
-  require(!extracts(build_archive(true,{{"VacuumTube-x64/vacuumtube",AE_IFREG,0755,"elf"},{"VacuumTube-x64/lib",AE_IFLNK,0777,{},"vacuumtube"}}),YoutubePlatform::linux,YoutubeArch::x64,stage),"Linux tarball symbolic link accepted");
-  require(!extracts(build_archive(true,{{"../VacuumTube-x64/vacuumtube",AE_IFREG,0755,"elf"}}),YoutubePlatform::linux,YoutubeArch::x64,stage)&&!fs::exists(root/"VacuumTube-x64"),"Linux tarball traversal accepted");
+  require(!extracts(linux_archive,YoutubePlatform::gnu_linux,YoutubeArch::arm64,stage),"Linux arm64 accepted an x64 tarball");
+  require(!extracts(build_archive(true,{{"VacuumTube-x64/vacuumtube",AE_IFREG,0755,"elf"},{"VacuumTube-x64/lib",AE_IFLNK,0777,{},"vacuumtube"}}),YoutubePlatform::gnu_linux,YoutubeArch::x64,stage),"Linux tarball symbolic link accepted");
+  require(!extracts(build_archive(true,{{"../VacuumTube-x64/vacuumtube",AE_IFREG,0755,"elf"}}),YoutubePlatform::gnu_linux,YoutubeArch::x64,stage)&&!fs::exists(root/"VacuumTube-x64"),"Linux tarball traversal accepted");
   const std::vector<Entry> bundle{{"VacuumTube.app/Contents/MacOS/VacuumTube",AE_IFREG,0755,"macho"},{"VacuumTube.app/Contents/Info.plist",AE_IFREG,0644,"<key>CFBundleShortVersionString</key><string>2.0.1</string>"},
     {"VacuumTube.app/Contents/Frameworks/E.framework/Versions/A/E",AE_IFREG,0755,"dylib"},{"VacuumTube.app/Contents/Frameworks/E.framework/Versions/Current",AE_IFLNK,0755,{},"A"},
     {"VacuumTube.app/Contents/Frameworks/E.framework/E",AE_IFLNK,0755,{},"Versions/Current/E"}};
@@ -113,7 +113,7 @@ int main(int argc,char** argv){
  if(argc==3&&std::string_view(argv[1])=="--live-install")return live_install(fs::absolute(fs::u8path(argv[2])));
  // Opt-in: extract a real downloaded release archive for another platform.
  if(argc==6&&std::string_view(argv[1])=="--extract") try {
-   const std::string_view os=argv[2],cpu=argv[3];const auto platform=os=="linux"?YoutubePlatform::linux:os=="macos"?YoutubePlatform::macos:YoutubePlatform::windows;
+   const std::string_view os=argv[2],cpu=argv[3];const auto platform=os=="linux"?YoutubePlatform::gnu_linux:os=="macos"?YoutubePlatform::macos:YoutubePlatform::windows;
    std::ifstream in(fs::u8path(argv[4]),std::ios::binary);const std::string bytes{std::istreambuf_iterator<char>(in),{}};const auto stage=fs::absolute(fs::u8path(argv[5]));require(!fs::exists(stage),"Use a new extraction directory");fs::create_directories(stage);
    detail::extract_youtube_archive(bytes,platform,cpu=="arm64"?YoutubeArch::arm64:YoutubeArch::x64,stage);std::cout<<"PASS "<<bytes.size()<<" bytes, sha256 "<<detail::youtube_sha256(bytes)<<"\n";return 0;
  } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

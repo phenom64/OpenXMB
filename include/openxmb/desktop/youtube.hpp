@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 namespace openxmb::desktop {
-enum class YoutubePlatform { windows, linux, macos };
+enum class YoutubePlatform { windows, gnu_linux, macos };
 enum class YoutubeArch { x64, arm64, unknown };
 struct YoutubeDetectionOptions {
   std::filesystem::path data_root, executable_override;

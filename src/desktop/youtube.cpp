@@ -44,7 +44,7 @@ const char* arch_name(YoutubeArch a){return a==YoutubeArch::x64?"x64":"arm64";}
 // vacuumtube inside VacuumTube-<arch>/; macOS ZIPs contain VacuumTube.app.
 fs::path managed_relative(YoutubePlatform p,YoutubeArch a){
   if(p==YoutubePlatform::windows)return "VacuumTube.exe";
-  if(p==YoutubePlatform::linux)return fs::path(std::string("VacuumTube-")+arch_name(a))/"vacuumtube";
+  if(p==YoutubePlatform::gnu_linux)return fs::path(std::string("VacuumTube-")+arch_name(a))/"vacuumtube";
   return fs::path("VacuumTube.app")/"Contents"/"MacOS"/"VacuumTube";
 }
 std::optional<std::pair<fs::path,std::string>> managed_exe(const fs::path& root,YoutubePlatform platform,YoutubeArch arch) {
@@ -99,7 +99,7 @@ YoutubeApplication application(const fs::path& exe,bool managed=false,std::strin
 std::string asset_for(YoutubePlatform p,YoutubeArch a){
   if(a==YoutubeArch::unknown)return {};
   if(p==YoutubePlatform::windows)return std::string("VacuumTube-")+arch_name(a)+"-Portable.zip";
-  if(p==YoutubePlatform::linux)return std::string("VacuumTube-")+arch_name(a)+".tar.gz";
+  if(p==YoutubePlatform::gnu_linux)return std::string("VacuumTube-")+arch_name(a)+".tar.gz";
   return std::string("VacuumTube-")+arch_name(a)+".zip";
 }
 bool release_valid(const YoutubeRelease& r){return tag_valid(r.tag)&&digest_valid(r.sha256)&&r.asset_name==asset_for(r.platform,r.arch)&&r.size>0&&r.size<=max_download&&r.url=="https://github.com/shy1132/VacuumTube/releases/download/"+r.tag+"/"+r.asset_name;}
@@ -182,7 +182,7 @@ std::string youtube_sha256(std::string_view bytes){Sha256 hash;hash.update(bytes
 void extract_youtube_archive(std::string_view bytes,YoutubePlatform platform,YoutubeArch arch,const fs::path& stage) {
   auto* ar=archive_read_new();if(!ar)throw std::runtime_error("Cannot initialize the archive reader.");
   struct Guard {archive* a;~Guard(){archive_read_free(a);}} guard{ar};
-  if(platform==YoutubePlatform::linux){archive_read_support_filter_gzip(ar);archive_read_support_format_tar(ar);archive_read_support_format_gnutar(ar);}
+  if(platform==YoutubePlatform::gnu_linux){archive_read_support_filter_gzip(ar);archive_read_support_format_tar(ar);archive_read_support_format_gnutar(ar);}
   // Seekable ZIP reading (enabled by this call for memory input) uses the
   // central directory, which carries the Unix modes and symbolic links.
   else archive_read_support_format_zip(ar);
@@ -236,7 +236,7 @@ YoutubePlatform youtube_platform(){
 #elif defined(__APPLE__)
   return YoutubePlatform::macos;
 #else
-  return YoutubePlatform::linux;
+  return YoutubePlatform::gnu_linux;
 #endif
 }
 YoutubeArch youtube_arch(){
