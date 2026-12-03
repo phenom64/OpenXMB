@@ -2001,7 +2001,7 @@ namespace app
             descriptor.profile_directory=library.active_directory();
             std::filesystem::path profile_directory;
             descriptor.tracking=plan.tracking;
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
             if(game.runner=="steam" && game.launch_override.mode==openxmb::desktop::GameLaunchMode::provider) {
                 openxmb::desktop::ProviderObservationSpec observation;
                 observation.executable=game.launch_override.executable;
