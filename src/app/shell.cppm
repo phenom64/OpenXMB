@@ -423,7 +423,7 @@ namespace app
             void preload_fixed_components();
 
             void render_gui(gui_renderer& renderer);
-            void ensure_blur(int frame);
+            void ensure_blur();
 
             // input handling
             constexpr static int controller_axis_input_threshold = 10000;

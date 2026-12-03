@@ -575,7 +575,11 @@ namespace app
                 win->swapchainFormat.format==vk::Format::eR8G8B8A8Srgb?vk::Format::eR8G8B8A8Unorm:win->swapchainFormat.format;
             std::array<vk::SubpassDependency, 2> deps{
                 vk::SubpassDependency(vk::SubpassExternal, 0,
-                    vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eLateFragmentTests,
+                    // Shared targets: the previous frame's blur copy, compute
+                    // and composite reads must finish before they are rewritten.
+                    vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eLateFragmentTests |
+                        vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eTransfer |
+                        vk::PipelineStageFlagBits::eComputeShader,
                     vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eEarlyFragmentTests,
                     vk::AccessFlagBits::eColorAttachmentWrite | vk::AccessFlagBits::eDepthStencilAttachmentWrite,
                     vk::AccessFlagBits::eColorAttachmentWrite | vk::AccessFlagBits::eDepthStencilAttachmentWrite),
@@ -781,100 +785,99 @@ namespace app
         const auto extent = win->swapchainExtent;
         framebuffers.reserve(imageCount);
         backgroundFramebuffers.reserve(imageCount);
-        renderImages.reserve(imageCount);
-        backgroundResolve.reserve(imageCount);
-        backgroundDepth.reserve(imageCount);
-        blurFrames.reserve(imageCount);
+
+        // The background, MSAA, depth and blur targets are GPU-only scratch
+        // images written and consumed within one frame's command buffer. All
+        // frames execute in submission order on the graphics queue, and the
+        // background pass's external dependency (plus the blur barriers)
+        // orders each frame's writes after the previous frame's reads and
+        // writes, so one set serves every swapchain image. Only the swapchain
+        // views and the host-written per-frame buffers stay per image.
+        backgroundDepth.push_back(std::make_unique<texture>(device, allocator, extent,
+            vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::Format::eD32Sfloat,
+            win->config.sampleCount, false, vk::ImageAspectFlagBits::eDepth));
+        if(win->config.sampleCount != vk::SampleCountFlagBits::e1) {
+            renderImages.push_back(std::make_unique<texture>(device, allocator,
+                extent, vk::ImageUsageFlagBits::eColorAttachment,
+                win->swapchainFormat.format, win->config.sampleCount,
+                false, vk::ImageAspectFlagBits::eColor));
+            debugName(device, renderImages.back()->image, "Shell Render Image");
+        }
+        {
+            // Background resolve target (single-sample, sampled + transfer)
+            auto tex = std::make_unique<texture>(device, allocator,
+                extent,
+                vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc,
+                win->swapchainFormat.format, vk::SampleCountFlagBits::e1, false, vk::ImageAspectFlagBits::eColor);
+            debugName(device, tex->image, "Background Resolve");
+            const auto unorm=win->swapchainFormat.format==vk::Format::eB8G8R8A8Srgb?vk::Format::eB8G8R8A8Unorm:
+                win->swapchainFormat.format==vk::Format::eR8G8B8A8Srgb?vk::Format::eR8G8B8A8Unorm:win->swapchainFormat.format;
+            backgroundAttachmentViews.push_back(tex->create_view(unorm));
+            if(win->config.sampleCount!=vk::SampleCountFlagBits::e1) backgroundMsaaViews.push_back(renderImages[0]->create_view(unorm));
+            backgroundResolve.push_back(std::move(tex));
+        }
+        blurFrames.emplace_back();
+        {
+            if(win->config.sampleCount == vk::SampleCountFlagBits::e1) {
+                const std::array attachments{
+                    backgroundAttachmentViews[0].get(), backgroundDepth[0]->imageView.get()};
+                backgroundFramebuffers.push_back(device.createFramebufferUnique(
+                    vk::FramebufferCreateInfo({}, backgroundRenderPass.get(), attachments,
+                        extent.width, extent.height, 1)));
+            } else {
+                const std::array attachments{
+                    backgroundMsaaViews[0].get(),
+                    backgroundAttachmentViews[0].get(), backgroundDepth[0]->imageView.get()};
+                backgroundFramebuffers.push_back(device.createFramebufferUnique(
+                    vk::FramebufferCreateInfo({}, backgroundRenderPass.get(), attachments,
+                        extent.width, extent.height, 1)));
+            }
+            debugName(device, backgroundFramebuffers.back().get(), "XMB Shell Background Framebuffer");
+        }
 
         for(std::uint32_t i=0; i<imageCount; i++)
         {
-            backgroundDepth.push_back(std::make_unique<texture>(device, allocator, extent,
-                vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::Format::eD32Sfloat,
-                win->config.sampleCount, false, vk::ImageAspectFlagBits::eDepth));
             debugName(device, swapchainImages[i], "Swapchain Image #"+std::to_string(i));
-            if(win->config.sampleCount != vk::SampleCountFlagBits::e1) {
-                renderImages.push_back(std::make_unique<texture>(device, allocator,
-                    extent, vk::ImageUsageFlagBits::eColorAttachment,
-                    win->swapchainFormat.format, win->config.sampleCount,
-                    false, vk::ImageAspectFlagBits::eColor));
-                debugName(device, renderImages.back()->image, "Shell Render Image #"+std::to_string(i));
+            if(win->config.sampleCount == vk::SampleCountFlagBits::e1) {
+                const std::array attachments{swapchainViews[i]};
+                framebuffers.push_back(device.createFramebufferUnique(
+                    vk::FramebufferCreateInfo({}, shellRenderPass.get(), attachments,
+                        extent.width, extent.height, 1)));
+            } else {
+                const std::array attachments{
+                    renderImages[0]->imageView.get(), swapchainViews[i]};
+                framebuffers.push_back(device.createFramebufferUnique(
+                    vk::FramebufferCreateInfo({}, shellRenderPass.get(), attachments,
+                        extent.width, extent.height, 1)));
             }
-            {
-                // Create per-frame background resolve target (single-sample, sampled + transfer)
-                auto tex = std::make_unique<texture>(device, allocator,
-                    extent,
-                    vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc,
-                    win->swapchainFormat.format, vk::SampleCountFlagBits::e1, false, vk::ImageAspectFlagBits::eColor);
-                debugName(device, tex->image, ("Background Resolve #"+std::to_string(i)).c_str());
-                const auto unorm=win->swapchainFormat.format==vk::Format::eB8G8R8A8Srgb?vk::Format::eB8G8R8A8Unorm:
-                    win->swapchainFormat.format==vk::Format::eR8G8B8A8Srgb?vk::Format::eR8G8B8A8Unorm:win->swapchainFormat.format;
-                backgroundAttachmentViews.push_back(tex->create_view(unorm));
-                if(win->config.sampleCount!=vk::SampleCountFlagBits::e1) backgroundMsaaViews.push_back(renderImages[i]->create_view(unorm));
-                backgroundResolve.push_back(std::move(tex));
-            }
-            blurFrames.emplace_back();
-            {
-                if(win->config.sampleCount == vk::SampleCountFlagBits::e1) {
-                    const std::array attachments{swapchainViews[i]};
-                    framebuffers.push_back(device.createFramebufferUnique(
-                        vk::FramebufferCreateInfo({}, shellRenderPass.get(), attachments,
-                            extent.width, extent.height, 1)));
-                } else {
-                    const std::array attachments{
-                        renderImages[i]->imageView.get(), swapchainViews[i]};
-                    framebuffers.push_back(device.createFramebufferUnique(
-                        vk::FramebufferCreateInfo({}, shellRenderPass.get(), attachments,
-                            extent.width, extent.height, 1)));
-                }
-                debugName(device, framebuffers.back().get(), "XMB Shell Framebuffer #"+std::to_string(i));
-            }
-            {
-                if(win->config.sampleCount == vk::SampleCountFlagBits::e1) {
-                    const std::array attachments{
-                        backgroundAttachmentViews[i].get(), backgroundDepth[i]->imageView.get()};
-                    backgroundFramebuffers.push_back(device.createFramebufferUnique(
-                        vk::FramebufferCreateInfo({}, backgroundRenderPass.get(), attachments,
-                            extent.width, extent.height, 1)));
-                } else {
-                    const std::array attachments{
-                        backgroundMsaaViews[i].get(),
-                        backgroundAttachmentViews[i].get(), backgroundDepth[i]->imageView.get()};
-                    backgroundFramebuffers.push_back(device.createFramebufferUnique(
-                        vk::FramebufferCreateInfo({}, backgroundRenderPass.get(), attachments,
-                            extent.width, extent.height, 1)));
-                }
-                debugName(device, backgroundFramebuffers.back().get(), "XMB Shell Background Framebuffer #"+std::to_string(i));
-            }
+            debugName(device, framebuffers.back().get(), "XMB Shell Framebuffer #"+std::to_string(i));
         }
 
         {
-            vk::DescriptorPoolSize size(vk::DescriptorType::eStorageImage, 2*imageCount);
-            vk::DescriptorPoolCreateInfo pool_info({}, imageCount, size);
+            vk::DescriptorPoolSize size(vk::DescriptorType::eStorageImage, 2);
+            vk::DescriptorPoolCreateInfo pool_info({}, 1, size);
             blurDescriptorPool = device.createDescriptorPoolUnique(pool_info);
 
-            std::vector<vk::DescriptorSetLayout> layouts(imageCount, blurDescriptorSetLayout.get());
+            std::vector<vk::DescriptorSetLayout> layouts(1, blurDescriptorSetLayout.get());
             vk::DescriptorSetAllocateInfo alloc_info(blurDescriptorPool.get(), layouts);
             blurDescriptorSets = device.allocateDescriptorSets(alloc_info);
         }
         {
-            vk::DescriptorPoolSize size(vk::DescriptorType::eStorageImage, 12*imageCount);
-            vk::DescriptorPoolCreateInfo pool_info({}, 6*imageCount, size);
+            vk::DescriptorPoolSize size(vk::DescriptorType::eStorageImage, 12);
+            vk::DescriptorPoolCreateInfo pool_info({}, 6, size);
             blurExtraDescriptorPool = device.createDescriptorPoolUnique(pool_info);
 
-            std::vector<vk::DescriptorSetLayout> layouts(6*imageCount, blurDescriptorSetLayout.get());
+            std::vector<vk::DescriptorSetLayout> layouts(6, blurDescriptorSetLayout.get());
             vk::DescriptorSetAllocateInfo alloc_info(blurExtraDescriptorPool.get(), layouts);
             auto sets = device.allocateDescriptorSets(alloc_info);
 
-            for(std::uint32_t i=0; i<imageCount; i++) {
-                auto& blurFrame = blurFrames[i];
-                const auto setBase = 6*i;
-                blurFrame.downsampleSet  = sets[setBase + 0]; // full -> half
-                blurFrame.halfBlurSet    = sets[setBase + 1]; // half -> half
-                blurFrame.upsampleSet    = sets[setBase + 2]; // half -> full
-                blurFrame.downsample2Set = sets[setBase + 3]; // half -> quarter
-                blurFrame.quarterBlurSet = sets[setBase + 4]; // quarter -> quarter
-                blurFrame.upsample2Set   = sets[setBase + 5]; // quarter -> half
-            }
+            auto& blurFrame = blurFrames[0];
+            blurFrame.downsampleSet  = sets[0]; // full -> half
+            blurFrame.halfBlurSet    = sets[1]; // half -> half
+            blurFrame.upsampleSet    = sets[2]; // half -> full
+            blurFrame.downsample2Set = sets[3]; // half -> quarter
+            blurFrame.quarterBlurSet = sets[4]; // quarter -> quarter
+            blurFrame.upsample2Set   = sets[5]; // quarter -> half
         }
 
         font_render->prepare(swapchainViews.size());
@@ -883,8 +886,8 @@ namespace app
         wave_render->prepare(swapchainViews.size());
     }
 
-    void shell::ensure_blur(int frame) {
-        auto& resources = blurFrames.at(frame);
+    void shell::ensure_blur() {
+        auto& resources = blurFrames.at(0);
         if(resources.fullSrc) return;
         const auto extent = win->swapchainExtent;
         const vk::Extent2D half{std::max(1u, extent.width / 2), std::max(1u, extent.height / 2)};
@@ -898,7 +901,7 @@ namespace app
         resources.fullSrc = make(extent); resources.fullDst = make(extent);
         resources.halfSrc = make(half); resources.halfDst = make(half);
         resources.quarterSrc = make(quarter); resources.quarterDst = make(quarter);
-        const std::array<vk::DescriptorSet, 7> sets{blurDescriptorSets[frame],
+        const std::array<vk::DescriptorSet, 7> sets{blurDescriptorSets[0],
             resources.downsampleSet, resources.halfBlurSet, resources.upsampleSet,
             resources.downsample2Set, resources.quarterBlurSet, resources.upsample2Set};
         const std::array<std::array<texture*, 2>, 7> pairs{{
@@ -939,7 +942,7 @@ namespace app
         tick();
 
         vk::CommandBuffer commandBuffer = commandBuffers[frame];
-        auto& blurFrame = blurFrames[frame];
+        auto& blurFrame = blurFrames[0];
         auto now = std::chrono::steady_clock::now();
         // The passive trophy host's framebuffer is only the banner: no shell
         // background, blur or dim, and a transparent clear.
@@ -1089,7 +1092,7 @@ namespace app
             const auto depth_index = win->config.sampleCount == vk::SampleCountFlagBits::e1 ? 1u : 2u;
             background_clears[depth_index] = vk::ClearDepthStencilValue(1.0F, 0);
             image_render->setOutputEncoded(true);
-            commandBuffer.beginRenderPass(vk::RenderPassBeginInfo(backgroundRenderPass.get(), backgroundFramebuffers[frame].get(),
+            commandBuffer.beginRenderPass(vk::RenderPassBeginInfo(backgroundRenderPass.get(), backgroundFramebuffers[0].get(),
                 vk::Rect2D({0, 0}, win->swapchainExtent), depth_index + 1, background_clears.data()), vk::SubpassContents::eInline);
             vk::Viewport viewport(0.0f, 0.0f,
                 static_cast<float>(win->swapchainExtent.width),
@@ -1178,9 +1181,9 @@ namespace app
         const bool use_menu_blur_background = menu_blur_radius > 0.05F;
         const bool use_blur_background = !passive_notice && (blur_background || blur_background_progress < 1.0 ||
             use_startup_blur_background || use_menu_blur_background);
-        vk::ImageView compositedBackgroundView = backgroundResolve[frame]->imageView.get();
+        vk::ImageView compositedBackgroundView = backgroundResolve[0]->imageView.get();
         if(use_blur_background) {
-            ensure_blur(frame);
+            ensure_blur();
             compositedBackgroundView = blurFrame.fullDst->imageView.get();
             commandBuffer.pipelineBarrier(
                 vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eFragmentShader,
@@ -1193,7 +1196,7 @@ namespace app
                         vk::AccessFlagBits::eTransferRead,
                         vk::ImageLayout::eShaderReadOnlyOptimal, vk::ImageLayout::eTransferSrcOptimal,
                         vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                        backgroundResolve[frame]->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
+                        backgroundResolve[0]->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
                     ),
                     // Prepare blur source for copy destination
                     vk::ImageMemoryBarrier(
@@ -1214,7 +1217,7 @@ namespace app
                     vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1),
                     { vk::Offset3D{0,0,0}, vk::Offset3D{static_cast<int>(blurFrame.fullSrc->width), static_cast<int>(blurFrame.fullSrc->height), 1} }
                 };
-                commandBuffer.blitImage(backgroundResolve[frame]->image, vk::ImageLayout::eTransferSrcOptimal,
+                commandBuffer.blitImage(backgroundResolve[0]->image, vk::ImageLayout::eTransferSrcOptimal,
                                         blurFrame.fullSrc->image, vk::ImageLayout::eTransferDstOptimal,
                                         blit, vk::Filter::eLinear);
             }
@@ -1251,7 +1254,7 @@ namespace app
                 int groupCountY = static_cast<int>(std::ceil(blurFrame.fullSrc->height/16.0));
 
                 commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, blurPipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurDescriptorSets[frame]}, {});
+                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurDescriptorSets[0]}, {});
                 constants.size = targetRadius;
                 // Pass 1: horizontal blur into blurFrame.fullDst
                 constants.axis = 0;

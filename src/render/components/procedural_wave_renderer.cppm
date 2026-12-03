@@ -103,6 +103,12 @@ public:
             vma::AllocationCreateInfo({},vma::MemoryUsage::eCpuToGpu));
         allocator_.copyMemoryToAllocation(indices.data(),indexAllocation_.get(),0,indices.size()*sizeof(indices[0]));
         allocator_.flushAllocation(indexAllocation_.get(),0,indices.size()*sizeof(indices[0]));
+    }
+
+    // The 6 MiB Flow surface grid is only built once the Flow visualiser is
+    // first shown; the ribbon and dust never read it.
+    void ensure_flow_indices() {
+        if(flowIndexBuffer_) return;
         constexpr unsigned flow_grid=512;
         std::vector<std::uint32_t> flow_indices;
         flow_indices.reserve((flow_grid-1)*(flow_grid-1)*6);
@@ -229,6 +235,7 @@ public:
         }
         constexpr auto stages=vk::ShaderStageFlagBits::eVertex|vk::ShaderStageFlagBits::eFragment;
         if(waves_enabled) {
+            if(flow_mode) ensure_flow_indices();
             command.bindPipeline(vk::PipelineBindPoint::eGraphics,waveIt->second.get());
             command.pushConstants(pipelineLayout_.get(),stages,0,sizeof(push),&push);
             if(flow_mode) {
