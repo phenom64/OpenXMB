@@ -53,6 +53,35 @@ inline constexpr double kCrossbarSettleTauSeconds = 0.0605;
   return (1.0 - std::exp(-k * t)) / (1.0 - std::exp(-k));
 }
 
+// One crossbar coordinate settling from `from` to `to`. A press that arrives
+// mid-move retargets from the drawn position, as the PS3's per-frame
+// approach does, instead of snapping to the previous target first.
+struct CrossbarTween {
+  double from = 0.0;
+  double to = 0.0;
+  double started_seconds = 0.0;
+  double duration_seconds = 0.0;
+};
+
+[[nodiscard]] inline double sample_crossbar_tween(const CrossbarTween &tween,
+                                                  double now_seconds) noexcept {
+  if (tween.duration_seconds <= 0.0) {
+    return tween.to;
+  }
+  const auto linear =
+      (now_seconds - tween.started_seconds) / tween.duration_seconds;
+  return tween.from +
+         (tween.to - tween.from) *
+             crossbar_settle(linear, tween.duration_seconds);
+}
+
+inline void retarget_crossbar_tween(CrossbarTween &tween, double to,
+                                    double now_seconds) noexcept {
+  tween.from = sample_crossbar_tween(tween, now_seconds);
+  tween.to = to;
+  tween.started_seconds = now_seconds;
+}
+
 enum class RootCategoryId : std::uint8_t {
   users,
   settings,
