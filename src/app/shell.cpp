@@ -79,6 +79,7 @@ module;
 #include "openxmb/desktop/runners.hpp"
 #include "openxmb/desktop/youtube.hpp"
 #include "openxmb/desktop/libretro_cores.hpp"
+#include "openxmb/harness_clock.hpp"
 #include "openxmb/desktop/steamgriddb.hpp"
 #include "openxmb/desktop/steam.hpp"
 #include "openxmb/desktop/async_job.hpp"
@@ -3507,8 +3508,12 @@ namespace app
             static const auto harness_steps = harness_steps_from_environment();
             static std::size_t harness_next = 0;
             static const auto harness_started = std::chrono::steady_clock::now();
-            const double harness_seconds = std::chrono::duration<double>(
-                std::chrono::steady_clock::now() - harness_started).count();
+            static std::size_t harness_frame = 0;
+            // Capture mode (OPENXMB_HARNESS_FRAME_SECONDS) paces the script by frame index, not wall-clock time.
+            const auto harness_step_seconds = openxmb::harness::frame_seconds();
+            const double harness_seconds = harness_step_seconds
+                ? static_cast<double>(harness_frame++) * *harness_step_seconds
+                : std::chrono::duration<double>(std::chrono::steady_clock::now() - harness_started).count();
             while(harness_next < harness_steps.size() && harness_steps[harness_next].seconds <= harness_seconds) {
                 const std::string_view step = harness_steps[harness_next++].step;
                 constexpr std::array<std::pair<std::string_view, action>, 8> actions{{
