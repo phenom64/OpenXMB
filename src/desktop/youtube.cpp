@@ -209,6 +209,8 @@ void extract_youtube_archive(std::string_view bytes,YoutubePlatform platform,You
     if(kind==AE_IFLNK) {
       const char* target=archive_entry_symlink_utf8(entry);if(!target)target=archive_entry_symlink(entry);
       if(!target||!*target||std::strlen(target)>256)throw std::runtime_error("The archive contains an invalid symbolic link.");
+      // components() tolerates a leading "./" and a trailing '/' for archive paths; a link target must be written exactly as its descending form.
+      const std::string_view spelled{target};if(spelled.starts_with("./")||spelled.back()=='/')throw std::runtime_error("The archive contains an unsafe symbolic link.");
       const auto steps=components(target,"symbolic link");fs::path relative;for(const auto& step:steps)relative/=step;
       links.emplace_back(path,relative);continue;
     }
