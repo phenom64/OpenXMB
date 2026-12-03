@@ -69,6 +69,7 @@ module;
 #include "openxmb/integrations/desktop.hpp"
 #include "openxmb/desktop/library.hpp"
 #include "openxmb/desktop/discs.hpp"
+#include "openxmb/desktop/media_discs.hpp"
 #include "openxmb/integrations/disc.hpp"
 #include "openxmb/desktop/session.hpp"
 #include "openxmb/desktop/rpcs3_session.hpp"
@@ -230,6 +231,10 @@ namespace app
         std::future<std::vector<openxmb::desktop::InsertedDisc>> disc_scan;
         std::vector<openxmb::desktop::InsertedDisc> discs;
         std::chrono::steady_clock::time_point disc_scan_at{};
+        // Audio CDs and video discs, polled alongside the game discs.
+        std::future<std::vector<openxmb::desktop::MediaDisc>> media_scan;
+        std::vector<openxmb::desktop::MediaDisc> media_discs;
+        std::chrono::steady_clock::time_point media_scan_at{};
         bool toggle_requested{}, shell_is_session_xmb{}, launched_minimized{}, close_library_pending{}, screenshot_requested{};
         struct LaunchHandoff {
             std::string session;
@@ -2118,6 +2123,40 @@ namespace app
         else games->disc_scan_at={};
     }
 
+    std::vector<openxmb::desktop::MediaDisc> shell::inserted_media_discs() const {
+        return games->media_discs;
+    }
+
+    void shell::play_media_disc(const openxmb::desktop::MediaDisc& disc) {
+        using openxmb::desktop::MediaDiscKind;
+        openxmb::integrations::DiscInfo info;
+        info.label=disc.title;
+        info.mount_point=disc.volume.root;
+        if(disc.kind==MediaDiscKind::audio_cd) {
+            info.kind=openxmb::integrations::DiscKind::audio_cd;
+            // Linux players address the raw drive; Windows and macOS use the volume.
+#if defined(_WIN32) || defined(__APPLE__)
+            info.path=disc.volume.root.empty()?disc.volume.device:disc.volume.root;
+#else
+            info.path=disc.volume.device.empty()?disc.volume.root:disc.volume.device;
+#endif
+        } else {
+            info.path=disc.volume.root.empty()?disc.volume.device:disc.volume.root;
+            const auto probed=openxmb::integrations::probe_disc(info.path);
+            info.kind=disc.kind==MediaDiscKind::blu_ray?openxmb::integrations::DiscKind::blu_ray:openxmb::integrations::DiscKind::dvd_video;
+            info.representative_stream=probed.representative_stream;
+        }
+        const auto launched=openxmb::integrations::play_disc(info);
+        if(!launched) emplace_overlay<app::message_overlay>(disc.kind==MediaDiscKind::audio_cd?"Audio CD":"Disc",
+            launched.message.empty()?"The disc could not be played.":launched.message,std::vector<std::string>{"OK"});
+    }
+
+    void shell::eject_media_disc(const openxmb::desktop::MediaDisc& disc) {
+        const auto ejected=openxmb::integrations::eject_disc(disc.volume.root.empty()?disc.volume.device:disc.volume.root);
+        if(!ejected) emplace_overlay<app::message_overlay>("Eject",ejected.message,std::vector<std::string>{"OK"});
+        else games->media_scan_at={};
+    }
+
     void shell::show_game_information(const openxmb::desktop::Game& game) {
         const auto history=games->sessions.history(openxmb::desktop::Library{}.active_directory(),game.id);
         std::string text=game.description;
@@ -2935,6 +2974,19 @@ namespace app
             if(!games->disc_scan.valid() && std::chrono::steady_clock::now()-games->disc_scan_at>=std::chrono::seconds(3)) {
                 games->disc_scan_at=std::chrono::steady_clock::now();
                 games->disc_scan=std::async(std::launch::async,[] {return openxmb::desktop::discover_inserted_game_discs();});
+            }
+            if(games->media_scan.valid() && games->media_scan.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+                try {
+                    auto found=games->media_scan.get();
+                    const auto same=found.size()==games->media_discs.size() && std::equal(found.begin(),found.end(),games->media_discs.begin(),[](const auto& a,const auto& b) {
+                        return a.kind==b.kind && a.title==b.title && a.volume.root==b.volume.root && a.volume.device==b.volume.device && a.tracks.size()==b.tracks.size();
+                    });
+                    if(!same) {games->media_discs=std::move(found);queue_menu_reload();}
+                } catch(const std::exception& error) { spdlog::warn("Optical media scan: {}",error.what()); }
+            }
+            if(!games->media_scan.valid() && std::chrono::steady_clock::now()-games->media_scan_at>=std::chrono::seconds(3)) {
+                games->media_scan_at=std::chrono::steady_clock::now();
+                games->media_scan=std::async(std::launch::async,[] {return openxmb::desktop::discover_media_discs();});
             }
         }
         const auto configured_runner=config::CONFIG.preference("runner.rpcs3.path");

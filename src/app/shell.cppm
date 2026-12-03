@@ -24,6 +24,7 @@
 module;
 #include "input_timing.hpp"
 #include "../localization/shell_locale.hpp"
+#include "openxmb/desktop/media_discs.hpp"
 
 #include <array>
 #include <chrono>
@@ -112,6 +113,10 @@ namespace app
             // Game discs currently inserted (transient; not part of the library).
             std::vector<openxmb::desktop::Game> inserted_discs() const;
             void eject_game_disc(const openxmb::desktop::Game& game);
+            // Audio CDs and DVD-Video/Blu-ray discs currently inserted; they head the Music and Video columns.
+            std::vector<openxmb::desktop::MediaDisc> inserted_media_discs() const;
+            void play_media_disc(const openxmb::desktop::MediaDisc& disc);
+            void eject_media_disc(const openxmb::desktop::MediaDisc& disc);
             result launch_application(std::string identity,std::string title,const std::vector<std::string>& argv,const std::filesystem::path& cwd,std::string runner,openxmb::desktop::TrackingQuality tracking);
             void open_youtube();
             void show_youtube_information();
