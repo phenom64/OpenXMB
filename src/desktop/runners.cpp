@@ -262,7 +262,7 @@ std::optional<fs::path> find_libretro_core(const std::string& name, const fs::pa
     if (lower(text(core.stem())) == wanted) return fs::weakly_canonical(core);
   return std::nullopt;
 }
-std::optional<fs::path> suggest_libretro_core(const fs::path& content, const fs::path& retroarch_executable) {
+std::vector<std::string> libretro_core_candidates(const fs::path& content) {
   // Only unambiguous content types. Disc images (.iso/.cue/.chd) can belong to
   // many systems and are never guessed from the extension alone.
   static const std::vector<std::pair<std::vector<std::string_view>, std::vector<std::string_view>>> table{
@@ -284,11 +284,17 @@ std::optional<fs::path> suggest_libretro_core(const fs::path& content, const fs:
     {{".pbp"}, {"pcsx_rearmed", "swanstation", "mednafen_psx_hw"}},
   };
   const auto extension = lower(text(content.extension()));
-  for (const auto& [extensions, cores] : table) {
-    if (std::ranges::find(extensions, extension) == extensions.end()) continue;
-    for (const auto core : cores)
-      if (const auto found = find_libretro_core(std::string(core), retroarch_executable)) return found;
-  }
+  for (const auto& [extensions, cores] : table)
+    if (std::ranges::find(extensions, extension) != extensions.end()) return {cores.begin(), cores.end()};
+  return {};
+}
+std::optional<std::string> recommended_libretro_core(const fs::path& content) {
+  const auto cores = libretro_core_candidates(content);
+  return cores.empty() ? std::nullopt : std::optional<std::string>{cores.front()};
+}
+std::optional<fs::path> suggest_libretro_core(const fs::path& content, const fs::path& retroarch_executable) {
+  for (const auto& core : libretro_core_candidates(content))
+    if (const auto found = find_libretro_core(core, retroarch_executable)) return found;
   return std::nullopt;
 }
 LaunchPlan plan_game_launch(const Game& game, const RunnerDiscoveryOptions& options, bool fullscreen) {
@@ -322,12 +328,14 @@ LaunchPlan plan_game_launch(const Game& game, const RunnerDiscoveryOptions& opti
           // Without an explicit core, pick the installed one that is known to
           // run this content type rather than failing or guessing by emulator.
           const auto chosen = suggest_libretro_core(content, runner.executable);
+          if (!chosen) plan.missing_core = recommended_libretro_core(content).value_or(std::string{});
           if (!chosen) throw std::runtime_error("No installed libretro core is known for " + (content.extension().empty() ? std::string("this content") : text(content.extension())) +
             " files. Choose a libretro core for this game, or install one in RetroArch's cores folder");
           core = *chosen;
         } else if (!game.core.has_parent_path() && game.core.extension().empty()) {
           // A bare core name such as "snes9x" resolves to an installed core.
           const auto resolved = find_libretro_core(text(game.core), runner.executable);
+          if (!resolved) plan.missing_core = text(game.core);
           if (!resolved) throw std::runtime_error("The libretro core \"" + text(game.core) + "\" is not installed; choose its library file");
           core = *resolved;
         } else core = content_path(game.core, game.working_directory, false, "libretro core");
