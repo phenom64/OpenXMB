@@ -53,6 +53,15 @@ else()
   pkg_check_modules(OPENXMB_XCB REQUIRED IMPORTED_TARGET xcb xcb-render xcb-res)
   target_include_directories(openxmb_integrations PRIVATE ${X11_INCLUDE_DIR})
   target_link_libraries(openxmb_integrations PUBLIC ${X11_LIBRARIES} PkgConfig::OPENXMB_XCB ${CMAKE_DL_LIBS})
+  # Wayland: layer-shell overlay, desktop-portal screenshots and global
+  # shortcuts. libdbus-1 is dlopen'd at run time; wayland-client and xkbcommon
+  # are optional build-time dependencies (see cmake/WaylandOverlay.cmake).
+  target_sources(openxmb_integrations PRIVATE
+    "${_openxmb_integrations_root}/src/integrations/wayland_overlay.cpp"
+    "${_openxmb_integrations_root}/src/integrations/xdg_portal.cpp"
+    "${_openxmb_integrations_root}/src/integrations/portal_dbus.cpp")
+  include("${CMAKE_CURRENT_LIST_DIR}/WaylandOverlay.cmake")
+  openxmb_enable_wayland_overlay(openxmb_integrations)
 endif()
 add_executable(openxmb-integrations "${_openxmb_integrations_root}/src/integrations/cli.cpp")
 target_link_libraries(openxmb-integrations PRIVATE OpenXMB::Integrations)
@@ -81,6 +90,12 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   target_link_libraries(openxmb_overlay_tests PRIVATE OpenXMB::Integrations)
   set_target_properties(openxmb_overlay_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   add_test(NAME openxmb_overlay_tests COMMAND openxmb_overlay_tests)
+  # Pure Wayland/portal logic: scaling, key translation, portal paths and URIs.
+  add_executable(openxmb_wayland_logic_tests "${_openxmb_integrations_root}/tests/integrations/wayland_logic_tests.cpp")
+  target_include_directories(openxmb_wayland_logic_tests PRIVATE "${_openxmb_integrations_root}/src/integrations")
+  target_compile_features(openxmb_wayland_logic_tests PRIVATE cxx_std_23)
+  set_target_properties(openxmb_wayland_logic_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  add_test(NAME openxmb_wayland_logic_tests COMMAND openxmb_wayland_logic_tests)
   add_executable(openxmb_session_hotkey_tests "${_openxmb_integrations_root}/tests/integrations/session_hotkey_tests.cpp")
   target_link_libraries(openxmb_session_hotkey_tests PRIVATE OpenXMB::Integrations)
   set_target_properties(openxmb_session_hotkey_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
@@ -184,6 +199,41 @@ if(OPENXMB_BUILD_NATIVE_TESTS AND UNIX AND NOT APPLE)
     target_link_libraries(openxmb_browser_input_tests PRIVATE OpenXMB::Integrations)
     set_target_properties(openxmb_browser_input_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
     add_test(NAME openxmb_browser_input_tests COMMAND "${OPENXMB_XVFB_RUN}" -a -s "-screen 0 800x600x24" "$<TARGET_FILE:openxmb_browser_input_tests>")
+  endif()
+endif()
+
+if(OPENXMB_BUILD_NATIVE_TESTS AND UNIX AND NOT APPLE)
+  find_program(OPENXMB_BASH bash)
+  find_program(OPENXMB_DBUS_RUN_SESSION dbus-run-session)
+  if(OPENXMB_BASH AND OPENXMB_DBUS_RUN_SESSION)
+    # Screenshot and GlobalShortcuts clients against an in-process portal test
+    # double on a private session bus.
+    add_executable(openxmb_portal_tests "${_openxmb_integrations_root}/tests/integrations/portal_tests.cpp")
+    target_include_directories(openxmb_portal_tests PRIVATE "${_openxmb_integrations_root}/src/integrations")
+    target_link_libraries(openxmb_portal_tests PRIVATE OpenXMB::Integrations)
+    set_target_properties(openxmb_portal_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+    add_test(NAME openxmb_portal_tests COMMAND "${OPENXMB_DBUS_RUN_SESSION}" -- "$<TARGET_FILE:openxmb_portal_tests>")
+    set_tests_properties(openxmb_portal_tests PROPERTIES TIMEOUT 60)
+  endif()
+  find_program(OPENXMB_SWAY sway)
+  if(OPENXMB_BASH AND OPENXMB_SWAY AND TARGET openxmb_wayland_protocols)
+    # Maps a real layer surface on a headless wlroots compositor.
+    add_executable(openxmb_wayland_overlay_tests "${_openxmb_integrations_root}/tests/integrations/wayland_overlay_tests.cpp")
+    target_link_libraries(openxmb_wayland_overlay_tests PRIVATE OpenXMB::Integrations)
+    set_target_properties(openxmb_wayland_overlay_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+    set(_openxmb_input_test_env)
+    if(TARGET PkgConfig::OPENXMB_XKBCOMMON)
+      # Real keyboard/pointer events injected through wlroots virtual-input protocols.
+      add_executable(openxmb_wayland_input_tests "${_openxmb_integrations_root}/tests/integrations/wayland_input_tests.cpp")
+      openxmb_add_wayland_test_protocols(openxmb_wayland_input_tests)
+      target_link_libraries(openxmb_wayland_input_tests PRIVATE OpenXMB::Integrations PkgConfig::OPENXMB_WAYLAND_CLIENT PkgConfig::OPENXMB_XKBCOMMON)
+      set_target_properties(openxmb_wayland_input_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+      set(_openxmb_input_test_env "OPENXMB_WAYLAND_INPUT_TEST_BINARY=$<TARGET_FILE:openxmb_wayland_input_tests>")
+    endif()
+    add_test(NAME openxmb_wayland_overlay_tests COMMAND "${CMAKE_COMMAND}" -E env
+      "OPENXMB_WAYLAND_TEST_BINARY=$<TARGET_FILE:openxmb_wayland_overlay_tests>" "OPENXMB_SWAY=${OPENXMB_SWAY}" ${_openxmb_input_test_env}
+      "${OPENXMB_BASH}" "${_openxmb_integrations_root}/tests/integrations/run_wayland_overlay_tests.sh")
+    set_tests_properties(openxmb_wayland_overlay_tests PROPERTIES TIMEOUT 60)
   endif()
 endif()
 

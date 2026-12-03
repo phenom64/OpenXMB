@@ -1,6 +1,7 @@
 #pragma once
 #include "openxmb/integrations/desktop.hpp"
 #include <memory>
+#include <string>
 
 namespace openxmb::integrations {
 // UI-thread-owned passive shortcut listener. It reports input only and never
@@ -18,6 +19,9 @@ public:
   // Consumes at most 256 native events per call. Held/autorepeat presses do
   // not repeat; genuine rapid press/release pairs retain their separate edges.
   [[nodiscard]] unsigned take_presses();
+  // Wayland binds the shortcut asynchronously through xdg-desktop-portal
+  // GlobalShortcuts. Returns, once, why that binding failed or was refused.
+  [[nodiscard]] std::string take_error();
 private:
   struct Impl;
   std::unique_ptr<Impl> impl_;

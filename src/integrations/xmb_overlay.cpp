@@ -1,4 +1,5 @@
 #include "openxmb/integrations/xmb_overlay.hpp"
+#include "overlay_backend.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -280,7 +281,10 @@ struct XmbOverlay::Impl {
   std::thread::id owner{};xcb_window_t window{};xcb_colormap_t colormap{};xcb_gcontext_t gc{};
   std::vector<std::uint8_t> pixels;bool has_frame{},passive{},display_dirty{};std::array<bool,256> held{};
   std::uint16_t root_width{},root_height{};
+  // Wayland sessions use the layer-shell backend instead of the X11 window.
+  std::unique_ptr<detail::OverlayBackend> backend;
   bool on_owner()const{return owner==std::this_thread::get_id();}
+  bool backend_on_owner()const{return backend&&owner==std::this_thread::get_id();}
   void emit(OverlayInput input)noexcept{if(callback)try{callback(input);}catch(...) {}}
   // Empty on success.
   std::string upload(){
@@ -349,11 +353,17 @@ Result XmbOverlay::prepare(OverlayBounds bounds,OverlayCallback callback,Overlay
   if(auto allocated=make_surface(bounds.width,bounds.height,impl_->surface);!allocated){impl_->release();return allocated;}
   (void)conversion_table();return {true,{}};
 #elif defined(__linux__)
-  if(impl_->window&&!impl_->on_owner())return {false,"The overlay must be prepared on its owning UI thread."};
-  if(!x11_detail::x11_session())return {false,"Transparent overlays require a native X11 session; Wayland needs compositor-specific support."};
+  if((impl_->window||impl_->backend)&&!impl_->on_owner())return {false,"The overlay must be prepared on its owning UI thread."};
   const auto row=static_cast<std::size_t>(bounds.width)*4;
+  if(!x11_detail::x11_session()) {
+    if(!frame_bytes(bounds.width,bounds.height,row,frame_limit))return {false,"The overlay size is invalid or exceeds the supported memory limit."};
+    impl_->release();impl_->backend.reset();
+    Result error;auto backend=detail::make_wayland_overlay(bounds,std::move(callback),passive,error);
+    if(!backend)return error.message.empty()?Result{false,"Transparent overlays on Wayland need a compositor with wlr-layer-shell."}:error;
+    impl_->backend=std::move(backend);impl_->owner=std::this_thread::get_id();impl_->bounds=bounds;impl_->stats={};(void)conversion_table();return {true,{}};
+  }
   if(!frame_bytes(bounds.width,bounds.height,row,frame_limit))return {false,"The overlay size is invalid or exceeds the supported memory limit."};
-  impl_->release();impl_->x=std::make_unique<x11_detail::Connection>();auto& x=*impl_->x;
+  impl_->backend.reset();impl_->release();impl_->x=std::make_unique<x11_detail::Connection>();auto& x=*impl_->x;
   if(!x||!x.compositor()){impl_->release();return {false,"An active X11 compositing manager is required for transparent overlays."};}
   if(!passive&&!overlay_detectable_repeat(x)){impl_->release();return {false,"This X11 server cannot report reliable overlay press/release edges; use the normal XMB window."};}
   const auto active=x.property(x.screen->root,"_NET_ACTIVE_WINDOW",XCB_ATOM_WINDOW,1);
@@ -418,6 +428,7 @@ Result XmbOverlay::resize(OverlayBounds bounds) {
   if(auto allocated=make_surface(bounds.width,bounds.height,impl_->surface);!allocated)return allocated;
   impl_->bounds=bounds;impl_->monitor=monitor_of(bounds);impl_->has_frame=false;return {true,{}};
 #elif defined(__linux__)
+  if(impl_->backend)return impl_->backend_on_owner()?impl_->backend->resize(bounds):Result{false,"The overlay is not prepared on this UI thread."};
   if(!impl_->window||!impl_->on_owner())return {false,"The overlay is not prepared on this UI thread."};
   auto& x=*impl_->x;
   const std::uint32_t values[]{static_cast<std::uint32_t>(bounds.x),static_cast<std::uint32_t>(bounds.y),bounds.width,bounds.height};
@@ -444,6 +455,7 @@ Result XmbOverlay::present(std::span<const std::uint8_t> bgra,unsigned width,uns
     return windows_failure("Windows could not keep the overlay above the application (SetWindowPos)");
   const auto end=std::chrono::steady_clock::now();++impl_->stats.frames;impl_->stats.conversion_ns+=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(ready-begin).count());impl_->stats.present_ns+=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(end-ready).count());impl_->has_frame=true;return {true,{}};
 #elif defined(__linux__)
+  if(impl_->backend)return impl_->backend_on_owner()?impl_->backend->present(bgra,width,height,stride):Result{false,"The overlay is not prepared on this UI thread."};
   if(!impl_->window||!impl_->on_owner())return {false,"The overlay is not prepared on this UI thread."};
   auto& x=*impl_->x;impl_->pump();
   if(!x.compositor())return {false,"The X11 compositing manager is no longer available."};
@@ -476,6 +488,7 @@ Result XmbOverlay::show(bool activate,const std::optional<SessionWindowTarget>& 
   return {true,{}};
 #elif defined(__linux__)
   (void)foreground_session;
+  if(impl_->backend)return impl_->backend_on_owner()?impl_->backend->show(activate):Result{false,"The overlay is not prepared on this UI thread."};
   if(!impl_->window||!impl_->on_owner())return {false,"The overlay is not prepared on this UI thread."};
   if(!impl_->has_frame)return {false,"The overlay needs a rendered frame before it can be shown."};
   if(activate&&impl_->passive)return {false,"A passive notification host cannot take focus."};
@@ -498,6 +511,7 @@ bool XmbOverlay::display_changed()const{
   const auto current=monitor_rect(MonitorFromWindow(impl_->window,MONITOR_DEFAULTTONEAREST));
   return current&&!EqualRect(&*current,&impl_->monitor);
 #elif defined(__linux__)
+  if(impl_->backend)return impl_->backend_on_owner()&&impl_->backend->display_changed();
   if(!impl_->window||!impl_->on_owner())return false;impl_->pump();return impl_->display_dirty;
 #elif defined(__APPLE__)
   return impl_->backend&&impl_->backend->display_changed();
@@ -509,6 +523,7 @@ void XmbOverlay::hide(){
 #ifdef _WIN32
   if(impl_->window&&impl_->on_owner())ShowWindow(impl_->window,SW_HIDE);
 #elif defined(__linux__)
+  if(impl_->backend){if(impl_->backend_on_owner())impl_->backend->hide();return;}
   if(impl_->window&&impl_->on_owner()){xcb_unmap_window(impl_->x->c,impl_->window);xcb_flush(impl_->x->c);impl_->held.fill(false);}
 #elif defined(__APPLE__)
   if(impl_->backend)impl_->backend->hide();
@@ -518,6 +533,7 @@ bool XmbOverlay::visible()const{
 #ifdef _WIN32
   return impl_->window&&IsWindowVisible(impl_->window);
 #elif defined(__linux__)
+  if(impl_->backend)return impl_->backend_on_owner()&&impl_->backend->visible();
   if(!impl_->on_owner())return false;impl_->pump();return impl_->mapped();
 #elif defined(__APPLE__)
   return impl_->backend&&impl_->backend->visible();
@@ -529,6 +545,7 @@ bool XmbOverlay::focused()const{
 #ifdef _WIN32
   return impl_->window&&GetForegroundWindow()==impl_->window;
 #elif defined(__linux__)
+  if(impl_->backend)return impl_->backend_on_owner()&&impl_->backend->focused();
   if(!impl_->window||!impl_->on_owner())return false;impl_->pump();x11_detail::Reply<xcb_get_input_focus_reply_t> focus{xcb_get_input_focus_reply(impl_->x->c,xcb_get_input_focus(impl_->x->c),nullptr)};return impl_->mapped()&&focus&&focus->focus==impl_->window;
 #elif defined(__APPLE__)
   return impl_->backend&&impl_->backend->focused();
@@ -540,6 +557,7 @@ std::uintptr_t XmbOverlay::native_handle()const{
 #ifdef _WIN32
   return reinterpret_cast<std::uintptr_t>(impl_->window);
 #elif defined(__linux__)
+  if(impl_->backend)return impl_->backend->native_handle();
   return impl_->window;
 #elif defined(__APPLE__)
   return impl_->backend?impl_->backend->native_handle():0;
@@ -547,5 +565,10 @@ std::uintptr_t XmbOverlay::native_handle()const{
   return 0;
 #endif
 }
-OverlayStats XmbOverlay::stats()const{return impl_->stats;}
+OverlayStats XmbOverlay::stats()const{
+#ifdef __linux__
+  if(impl_->backend)return impl_->backend->stats();
+#endif
+  return impl_->stats;
+}
 } // namespace openxmb::integrations
