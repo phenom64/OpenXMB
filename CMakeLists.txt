@@ -705,6 +705,13 @@ include(cmake/Integrations.cmake)
 if(ENABLE_BROWSER AND WIN32)
   include(cmake/OpenXMBBrowserWindows.cmake)
 endif()
+if(ENABLE_BROWSER AND OPENXMB_BUILD_NATIVE_TESTS)
+  # Pure logic shared by every embedded-browser backend (header only).
+  add_executable(openxmb_browser_freeze_tests tests/integrations/browser_freeze_tests.cpp)
+  target_compile_features(openxmb_browser_freeze_tests PRIVATE cxx_std_23)
+  set_target_properties(openxmb_browser_freeze_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  add_test(NAME openxmb_browser_freeze_tests COMMAND openxmb_browser_freeze_tests)
+endif()
 target_link_libraries(XMS PRIVATE OpenXMB::MusicCore OpenXMB::Integrations OpenXMB::DesktopCore)
 target_sources(XMS PRIVATE src/programs/library_manager.cpp)
 target_sources(XMS PUBLIC FILE_SET CXX_MODULES FILES

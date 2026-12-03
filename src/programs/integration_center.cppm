@@ -3,12 +3,16 @@ module;
 
 #include "openxmb/integrations/desktop.hpp"
 #include "openxmb/integrations/disc.hpp"
+#include "openxmb/photos/photo_library.hpp"
+#include "../integrations/browser_freeze.hpp"
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
 #include <functional>
+#include <cstring>
+#include <future>
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -37,6 +41,7 @@ public:
 
     integration_center(std::string section, auroreengine::resource_loader& loader)
         : section_(std::move(section)), preferences_(openxmb::integrations::load_preferences()) {
+        loader_=&loader;
         if (section_ == "disc") section_ = "discs";
         if (section_ == "libretro" || section_ == "games") section_ = "emulation";
         if (section_ != "browser" && section_ != "emulation" && section_ != "discs" && section_ != "system") section_ = "browser";
@@ -52,6 +57,10 @@ public:
     }
     ~integration_center() override {
         if(shell_&&section_=="browser") shell_->set_blur_background(previous_blur_);
+        // A started upload and any frame still sampling the snapshot must finish
+        // before the texture is destroyed.
+        if(snapshot_upload_.valid()) snapshot_upload_.wait();
+        if(snapshot_texture_) try {shell_?shell_->get_window()->waitIdle():loader_->waitIdle();} catch(...) {}
         if (background_input_) sdl::SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0");
         if (browser_.dedicated_window && browser_.process_id > 0)
             static_cast<void>(openxmb::integrations::close_browser(browser_));
@@ -70,9 +79,12 @@ public:
             const auto opened=openxmb::integrations::open_browser(preferences_.browser_url,browser_);message_=opened.message;
             browser_settings_signature_.clear();browser_clear_token_.clear();
             browser_edit_token_=0;
+            browser_freeze_={};freeze_open_={};snapshot_ready_=false;
+            snapshot_loaded_token_=snapshot_requested_token_=snapshot_failed_token_=0;
             if(opened&&browser_.dedicated_window) {sdl::SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS","1");background_input_=true;browser_controlling_=true;}
         }
-        if(browser_.embedded_view&&now-page_updated_>std::chrono::milliseconds(200)) {
+        if(browser_.embedded_view) update_snapshot(shell);
+        if(browser_.embedded_view&&now-page_updated_>std::chrono::milliseconds(browser_freeze_.capturing()?16:200)) {
             page_=openxmb::integrations::browser_page(browser_);page_updated_=now;
             sync_browser_settings();
             if(!page_.error.empty()) message_=page_.error;
@@ -81,6 +93,7 @@ public:
             if(page_.options_requested&&!browser_editing_&&!browser_options_open_) toggle_browser_options();
             if(page_.edit_requested&&page_.edit_token!=browser_edit_token_&&!browser_editing_&&!browser_options_open_) browser_editable();
         }
+        if(browser_.embedded_view) service_freeze(now);
         const auto elapsed = std::clamp(std::chrono::duration<double>(now - input_updated_).count(), 0.0, 0.1);
         input_updated_ = now;
         if (browser_controlling_) {
@@ -115,6 +128,8 @@ public:
         return result::success;
     }
     result on_event(const app::event& event) override {
+        // The page is being captured for the overlay that is about to open.
+        if(browser_freeze_.capturing()) return result::success;
         // A remapped Options action owns the event before any raw key/button
         // handling. Tab must open the shell menu rather than advance page focus.
         if(section_=="browser"&&event.action==action::options&&!browser_editing_) return on_action(action::options);
@@ -248,6 +263,10 @@ public:
         shell_ = shell;
         if(section_=="browser") {
             app::xmb_canvas c(renderer);
+            // The native surface is hidden while an overlay is open; draw the
+            // still image of the page where it was so the page stays visible.
+            if(snapshot_ready_&&snapshot_texture_&&snapshot_texture_->loaded.load(std::memory_order_acquire)&&browser_freeze_.showing(std::chrono::steady_clock::now()))
+                c.image(*snapshot_texture_,414,76,1094,928);
             c.rect(0,0,1920,74,{0,0,0,0.22F});c.rect(0,74,1920,2,{1,1,1,0.42F});
             c.rect(0,1004,1920,76,{1,1,1,0.12F});c.rect(0,1004,1920,2,{1,1,1,0.5F});
             browser_icons_.draw(c,"theme/icon_browser",53,38,42,0.85F);
@@ -309,8 +328,7 @@ private:
             dismiss_browser_edit_request();
             static_cast<void>(openxmb::integrations::browser_view_command(browser_,"menu"));
 #else
-            static_cast<void>(openxmb::integrations::browser_view_command(browser_,"hide"));
-            static_cast<void>(openxmb::integrations::browser_input(browser_,{openxmb::integrations::BrowserControl::return_to_shell}));
+            with_frozen_page({});
 #endif
         }
     }
@@ -336,13 +354,14 @@ private:
         } else if(option==4||option==6) browser_text(option==4);
         else if(option==5) {
             browser_editing_=true;browser_controlling_=false;
-            static_cast<void>(browser_view_command(browser_,"hide"));
-            shell_->emplace_overlay<app::text_entry_overlay>("Internet Search",std::string{},[this](std::string query) {
-                const auto url=browser_address_url(query,browser_preference("browser.search","DuckDuckGo"));
-                const auto sent=browser_view_command(browser_,"navigate",url);message_=sent.message;
-                if(!sent) static_cast<void>(browser_view_command(browser_,"show"));
-                browser_editing_=false;browser_controlling_=true;
-            },[this] {static_cast<void>(browser_view_command(browser_,"show"));browser_editing_=false;browser_controlling_=true;});
+            with_frozen_page([this] {
+                shell_->emplace_overlay<app::text_entry_overlay>("Internet Search",std::string{},[this](std::string query) {
+                    const auto url=browser_address_url(query,browser_preference("browser.search","DuckDuckGo"));
+                    const auto sent=browser_view_command(browser_,"navigate",url);message_=sent.message;
+                    if(!sent) static_cast<void>(browser_view_command(browser_,"show"));
+                    browser_editing_=false;browser_controlling_=true;
+                },[this] {static_cast<void>(browser_view_command(browser_,"show"));browser_editing_=false;browser_controlling_=true;});
+            });
         } else if(option==7) {browser_info_=!browser_info_;}
         else if(option==8) {static_cast<void>(close_browser(browser_));return result::close;}
         return result::success;
@@ -402,13 +421,13 @@ private:
         }
         if(!shell_||browser_.process_id<=0) return;
         browser_editing_=true;browser_controlling_=false;primary_down_=false;pointer_axis_x_=pointer_axis_y_=scroll_axis_=0;
-        static_cast<void>(browser_view_command(browser_,"hide"));
-        static_cast<void>(browser_input(browser_,{BrowserControl::return_to_shell}));
-        const auto initial=page_.edit_password?std::string{}:page_.edit_value;
-        const auto title=page_.edit_password?std::string("Password"):page_.edit_label.empty()?std::string("Text"):page_.edit_label;
-        shell_->emplace_overlay<app::text_entry_overlay>(title,initial,
-            [this,token](std::string text) {finish_browser_edit(token,true,std::move(text));},
-            [this,token] {finish_browser_edit(token,false,{});});
+        auto initial=page_.edit_password?std::string{}:page_.edit_value;
+        auto title=page_.edit_password?std::string("Password"):page_.edit_label.empty()?std::string("Text"):page_.edit_label;
+        with_frozen_page([this,token,initial=std::move(initial),title=std::move(title)] {
+            shell_->emplace_overlay<app::text_entry_overlay>(title,initial,
+                [this,token](std::string text) {finish_browser_edit(token,true,std::move(text));},
+                [this,token] {finish_browser_edit(token,false,{});});
+        });
     }
     void finish_browser_edit(std::uint64_t token,bool accepted,std::string text) {
         using namespace openxmb::integrations;
@@ -416,6 +435,78 @@ private:
         message_=result.message;
         static_cast<void>(browser_view_command(browser_,"show"));
         browser_editing_=false;browser_controlling_=true;primary_down_=false;
+    }
+    // The page is a native surface that always paints above the Vulkan frame, so
+    // an overlay opened while it is visible would be covered by it. Capture the
+    // page, start drawing that still image, hide the surface, and only then
+    // open the overlay (`open` may be empty). The page stays on screen throughout.
+    void with_frozen_page(std::function<void()> open) {
+        using namespace openxmb::integrations;
+        if(!browser_.embedded_view||browser_.process_id<=0) {if(open) open();return;}
+        freeze_open_=std::move(open);
+        const auto now=std::chrono::steady_clock::now();
+        auto step=browser_freeze_.begin(page_.snapshot_token,now);
+        if(step==BrowserFreeze::Step::wait) {
+            if(browser_view_command(browser_,"freeze")) page_updated_={};
+            else {browser_freeze_.release(now);step=BrowserFreeze::Step::proceed;}
+        }
+        if(step==BrowserFreeze::Step::proceed) complete_freeze();
+    }
+    void complete_freeze() {
+        using namespace openxmb::integrations;
+        static_cast<void>(browser_view_command(browser_,"hide"));
+        static_cast<void>(browser_input(browser_,{BrowserControl::return_to_shell}));
+        auto open=std::move(freeze_open_);freeze_open_={};
+        if(open) open();
+    }
+    void service_freeze(std::chrono::steady_clock::time_point now) {
+        using Step=openxmb::integrations::BrowserFreeze::Step;
+        if(browser_freeze_.capturing()) {
+            const bool newer=page_.snapshot_token!=browser_freeze_.token();
+            const bool settled=newer&&(!page_.snapshot_ok||snapshot_loaded_token_==page_.snapshot_token||snapshot_failed_token_==page_.snapshot_token);
+            if(browser_freeze_.poll(page_.snapshot_token,settled,now)==Step::proceed) complete_freeze();
+        } else if(browser_freeze_.frozen()&&!browser_editing_&&!browser_options_open_&&!freeze_open_) {
+            // Whoever closed the overlay has asked the surface to show again.
+            browser_freeze_.release(now);
+        }
+    }
+    // Decode and upload each new page snapshot; the previous one is kept until
+    // the new one is ready so a stale image is never mistaken for a fresh one.
+    void update_snapshot(app::shell* shell) {
+        namespace photos=openxmb::photos;
+        if(snapshot_decode_.valid()&&snapshot_decode_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+            try {
+                auto decoded=snapshot_decode_.get();
+                if(decoded.bitmap.width<=0||decoded.bitmap.height<=0) throw std::runtime_error("empty snapshot");
+                auto pixels=std::make_shared<photos::Bitmap>(std::move(decoded.bitmap));
+                snapshot_incoming_=std::make_shared<auroreengine::texture>(loader_->getDevice(),loader_->getAllocator(),pixels->width,pixels->height);
+                snapshot_incoming_token_=decoded.token;
+                snapshot_upload_=loader_->loadTexture(snapshot_incoming_.get(),auroreengine::LoaderFunction{
+                    [pixels](std::uint8_t* destination,std::size_t capacity) {
+                        if(pixels->rgba.size()>capacity) throw std::runtime_error("Snapshot exceeds texture upload limit");
+                        std::memcpy(destination,pixels->rgba.data(),pixels->rgba.size());
+                    }});
+            } catch(const std::exception&) {snapshot_failed_token_=snapshot_requested_token_;}
+        }
+        if(snapshot_upload_.valid()&&snapshot_upload_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+            try {
+                snapshot_upload_.get();
+                if(snapshot_incoming_&&snapshot_incoming_->loaded.load(std::memory_order_acquire)) {
+                    if(snapshot_texture_) shell->get_window()->waitIdle();
+                    snapshot_texture_=std::move(snapshot_incoming_);
+                    snapshot_loaded_token_=snapshot_incoming_token_;snapshot_ready_=true;
+                } else snapshot_failed_token_=snapshot_incoming_token_;
+            } catch(const std::exception&) {snapshot_failed_token_=snapshot_incoming_token_;}
+            snapshot_incoming_.reset();
+        }
+        if(page_.snapshot_ok&&page_.snapshot_token!=0&&page_.snapshot_token!=snapshot_requested_token_&&
+           !snapshot_decode_.valid()&&!snapshot_upload_.valid()) {
+            const auto path=openxmb::integrations::browser_snapshot_path(browser_);
+            const auto token=snapshot_requested_token_=page_.snapshot_token;
+            snapshot_decode_=std::async(std::launch::async,[path,token] {
+                return decoded_snapshot{token,photos::load_bitmap(path)};
+            });
+        }
     }
     void dismiss_browser_edit_request() {
         if(!page_.edit_requested) return;
@@ -429,15 +520,16 @@ private:
             if(!address&&page_.edit_requested) {browser_editable();return;}
             if(address) dismiss_browser_edit_request();
             browser_editing_=true;browser_controlling_=false;
-            static_cast<void>(browser_view_command(browser_,"hide"));
-            static_cast<void>(browser_input(browser_,{BrowserControl::return_to_shell}));
-            shell_->emplace_overlay<app::text_entry_overlay>(address?"Address":"Text",address?(page_.url.empty()?preferences_.browser_url:page_.url):std::string{},
-                [this,address](std::string value) {
-                    if(address) value=browser_address_url(value,browser_preference("browser.search","duckduckgo"));
-                    const auto result=openxmb::integrations::browser_view_command(browser_,address?"navigate":"text",value);message_=result.message;
-                    if(address&&result) preferences_.browser_url=value;
-                    if(!result) static_cast<void>(openxmb::integrations::browser_view_command(browser_,"show"));browser_editing_=false;browser_controlling_=true;
-                },[this] {static_cast<void>(openxmb::integrations::browser_view_command(browser_,"show"));browser_editing_=false;browser_controlling_=true;});
+            auto initial=address?(page_.url.empty()?preferences_.browser_url:page_.url):std::string{};
+            with_frozen_page([this,address,initial=std::move(initial)] {
+                shell_->emplace_overlay<app::text_entry_overlay>(address?"Address":"Text",initial,
+                    [this,address](std::string value) {
+                        if(address) value=browser_address_url(value,browser_preference("browser.search","duckduckgo"));
+                        const auto result=openxmb::integrations::browser_view_command(browser_,address?"navigate":"text",value);message_=result.message;
+                        if(address&&result) preferences_.browser_url=value;
+                        if(!result) static_cast<void>(openxmb::integrations::browser_view_command(browser_,"show"));browser_editing_=false;browser_controlling_=true;
+                    },[this] {static_cast<void>(openxmb::integrations::browser_view_command(browser_,"show"));browser_editing_=false;browser_controlling_=true;});
+            });
             return;
         }
         const auto returned = browser_input(browser_, {BrowserControl::return_to_shell});
@@ -494,6 +586,15 @@ private:
     std::uint64_t browser_edit_token_{};
     app::media_icons browser_icons_;
     std::string browser_settings_signature_,browser_clear_token_;
+    struct decoded_snapshot {std::uint64_t token{};openxmb::photos::Bitmap bitmap;};
+    auroreengine::resource_loader* loader_{};
+    openxmb::integrations::BrowserFreeze browser_freeze_;
+    std::function<void()> freeze_open_;
+    std::shared_ptr<auroreengine::texture> snapshot_texture_,snapshot_incoming_;
+    std::future<decoded_snapshot> snapshot_decode_;
+    std::future<void> snapshot_upload_;
+    std::uint64_t snapshot_loaded_token_{},snapshot_requested_token_{},snapshot_failed_token_{},snapshot_incoming_token_{};
+    bool snapshot_ready_{};
     openxmb::integrations::BrowserPage page_;
     std::chrono::steady_clock::time_point page_updated_{};
     double pointer_x_{0.5}, pointer_y_{0.5}, pointer_axis_x_{}, pointer_axis_y_{}, scroll_axis_{};

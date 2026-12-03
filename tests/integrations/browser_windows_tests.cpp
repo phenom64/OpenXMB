@@ -3,6 +3,7 @@
 #include <gdiplus.h>
 #include "openxmb/integrations/desktop.hpp"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -96,6 +97,24 @@ int main(int argc,char** argv) {
     command("hide");command("return");
     wait([&] {return !IsWindowVisible(child);},"hide and queued shell return");
     command("show");wait([&] {return IsWindowVisible(child);},"show child again");
+    {
+      // The shell draws a still image of the page behind the on-screen keyboard
+      // because this native surface would otherwise cover it. The capture must
+      // leave the live page visible (the shell hides it once the image is up).
+      const auto before=browser_page(session).snapshot_token;
+      command("freeze");
+      wait([&] {const auto page=browser_page(session);return page.snapshot_token>before&&page.snapshot_ok;},"freeze captures the visible page");
+      require(IsWindowVisible(child),"freeze hid the page before the shell had drawn its still image");
+      std::ifstream image(browser_snapshot_path(session),std::ios::binary);
+      unsigned char header[24]{};image.read(reinterpret_cast<char*>(header),sizeof(header));
+      const unsigned char signature[8]{0x89,'P','N','G',0x0d,0x0a,0x1a,0x0a};
+      require(image&&std::equal(std::begin(signature),std::end(signature),header),"page snapshot is not a PNG");
+      const auto be32=[&](int at) {return (header[at]<<24)|(header[at+1]<<16)|(header[at+2]<<8)|header[at+3];};
+      RECT bounds{};GetWindowRect(child,&bounds);
+      require(be32(16)==bounds.right-bounds.left&&be32(20)==bounds.bottom-bounds.top,"page snapshot does not match the page area");
+      command("hide");wait([&] {return !IsWindowVisible(child);},"page hides after the still image is shown");
+      command("show");wait([&] {return IsWindowVisible(child);},"page shows again after the keyboard closes");
+    }
     command("text","Unicode \xe2\x9c\x93 \"quote\"");
     wait([&] {return browser_page(session).title=="Typed:Unicode \xe2\x9c\x93 \"quote\"";},"UTF-8 text reaches DOM");
     command("navigate",origin+"/second");wait([&] {return browser_page(session).title=="Second page"&&browser_page(session).back;},"navigation/title/history state");

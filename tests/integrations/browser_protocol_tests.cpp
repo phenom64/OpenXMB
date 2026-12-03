@@ -45,6 +45,15 @@ int main() {
     require(page.back && page.forward && page.ready && page.error == "Runtime test error", "browser capability/error state lost");
     std::ofstream(session.state_file)<<R"({"edit_token":7,"edit_requested":true,"edit_password":true,"edit_value":"must not be returned","edit_label":"Password"})";
     require(browser_page(session).edit_token==7&&browser_page(session).edit_value.empty(),"password request not redacted by shell state reader");
+    // The shell asks for a still image of the page before hiding its surface so
+    // the on-screen keyboard can overlay a visible page.
+    require(bool(browser_view_command(session,"freeze")),"freeze command rejected");
+    require(read_command().at("command")=="freeze","freeze command not written");
+    require(browser_snapshot_path(session)==root/"page-snapshot.png","snapshot path is not beside the page state");
+    std::ofstream(session.state_file)<<R"({"snapshot_token":3,"snapshot_ok":true})";
+    require(browser_page(session).snapshot_token==3&&browser_page(session).snapshot_ok,"snapshot state not decoded");
+    std::ofstream(session.state_file)<<R"({"snapshot_token":4,"snapshot_ok":false})";
+    require(browser_page(session).snapshot_token==4&&!browser_page(session).snapshot_ok,"failed snapshot state not decoded");
 #ifdef _WIN32
     require(bool(browser_view_command(session, "configure", R"({"zoom":125,"downloads":""})")), "browser configuration command rejected");
     require(bool(browser_view_command(session, "clear_site_data")), "site-data command rejected");
