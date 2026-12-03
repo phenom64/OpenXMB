@@ -303,13 +303,17 @@ BrowserPage browser_page(const BrowserSession& session) {
     page.edit_password=state.value("edit_password",false);page.edit_multiline=state.value("edit_multiline",false);
     page.edit_label=state.value("edit_label",std::string{});
     if(!page.edit_password) page.edit_value=state.value("edit_value",std::string{});
+    page.snapshot_token=state.value("snapshot_token",std::uint64_t{});page.snapshot_ok=state.value("snapshot_ok",false);
   }catch(...) {}
   return page;
+}
+std::filesystem::path browser_snapshot_path(const BrowserSession& session) {
+  return session.state_file.empty()?std::filesystem::path{}:session.state_file.parent_path()/"page-snapshot.png";
 }
 Result browser_view_command(BrowserSession& session,std::string_view command,std::string_view value) {
   if(!session.embedded_view) return {false,"An embedded browser view is not available"};
   if(command=="navigate") {const auto result=validate_browser_url(value);if(!result) return result;}
-  else if(command!="hide"&&command!="show"&&command!="back"&&command!="forward"&&command!="reload"&&command!="text"
+  else if(command!="hide"&&command!="show"&&command!="freeze"&&command!="back"&&command!="forward"&&command!="reload"&&command!="text"
 #ifdef _WIN32
     &&command!="close"&&command!="input"&&command!="address"&&command!="return"&&command!="configure"&&command!="clear_site_data"&&command!="menu"&&command!="edit"
 #endif

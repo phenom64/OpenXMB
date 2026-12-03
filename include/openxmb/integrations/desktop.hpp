@@ -96,7 +96,12 @@ struct BrowserPage {
   std::uint64_t edit_token{};
   bool edit_requested{},edit_password{},edit_multiline{};
   std::string edit_value,edit_label;
+  // The "freeze" command captures the page to browser_snapshot_path(). The
+  // token changes after every attempt; snapshot_ok says whether it succeeded.
+  std::uint64_t snapshot_token{};
+  bool snapshot_ok{};
 };
+[[nodiscard]] std::filesystem::path browser_snapshot_path(const BrowserSession& session);
 [[nodiscard]] BrowserPage browser_page(const BrowserSession& session);
 [[nodiscard]] Result browser_view_command(BrowserSession& session,std::string_view command,std::string_view value={});
 enum class BrowserControl {
