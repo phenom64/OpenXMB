@@ -25,6 +25,7 @@ module;
 #include "media_motion.hpp"
 #include "openxmb/xmb/background.hpp"
 #include "openxmb/desktop/library.hpp"
+#include <iterator>
 #include "openxmb/themes/library.hpp"
 #include "openxmb/xmb/settings_actions.hpp"
 #include "openxmb/xmb/settings_controller.hpp"
@@ -773,6 +774,8 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
         std::vector<openxmb::desktop::Game> games;
         try { games = openxmb::desktop::Library{}.games(); }
         catch(const std::exception& error) { spdlog::warn("Could not load games: {}",error.what()); }
+        // A disc in the drive appears first in the Game column, as on the PS3.
+        { auto discs=xmb->inserted_discs(); games.insert(games.begin(),std::make_move_iterator(discs.begin()),std::make_move_iterator(discs.end())); }
         auto games_menu=make_simple<menu::games_menu>("Game",preferred_icon(asset_directory,"xmb_icon_005.png","icon_category_game.png"),loader,xmb,loader,std::move(games),std::move(rows));
         session_menu(2,std::move(games_menu),"Quit Game",asset_directory/"icons/actions/quit_session.png",
             [host=xmb] {host->quit_session();return result::success;});

@@ -64,6 +64,8 @@ module;
 #include "../localization/font_selection.hpp"
 #include "openxmb/integrations/desktop.hpp"
 #include "openxmb/desktop/library.hpp"
+#include "openxmb/desktop/discs.hpp"
+#include "openxmb/integrations/disc.hpp"
 #include "openxmb/desktop/session.hpp"
 #include "openxmb/desktop/rpcs3_session.hpp"
 #include "openxmb/desktop/trophy_watch.hpp"
@@ -217,6 +219,11 @@ namespace app
         std::string discovery_profile;
         std::string discovery_runner_path;
         bool discovery_started = false;
+        // Game discs currently in an optical drive. Probing a drive can block
+        // while it spins up, so it is polled off the UI thread.
+        std::future<std::vector<openxmb::desktop::InsertedDisc>> disc_scan;
+        std::vector<openxmb::desktop::InsertedDisc> discs;
+        std::chrono::steady_clock::time_point disc_scan_at{};
         bool toggle_requested{}, shell_is_session_xmb{}, launched_minimized{}, close_library_pending{}, screenshot_requested{};
         struct LaunchHandoff {
             std::string session;
@@ -2062,8 +2069,11 @@ namespace app
             games->shell_is_session_xmb=false;
             if(games->presentation) games->presentation->stop();
             games->highlighted.reset();
-            try { library.mark_played(game.id); }
-            catch(const std::exception& error) { spdlog::warn("Game started, but library history could not be saved: {}",error.what()); }
+            // Inserted discs are transient entries; the session journal keeps their history.
+            if(!openxmb::desktop::is_inserted_disc_game(game)) {
+                try { library.mark_played(game.id); }
+                catch(const std::exception& error) { spdlog::warn("Game started, but library history could not be saved: {}",error.what()); }
+            }
             games->launched_minimized=false;
             games->launch_handoff=game_state::LaunchHandoff{launched.session_id,
                 config::CONFIG.preference("games.launch","Minimise")=="Minimise",false,std::chrono::steady_clock::now()};
@@ -2072,6 +2082,29 @@ namespace app
             emplace_overlay<app::message_overlay>("Cannot start game",error.what(),std::vector<std::string>{"OK"});
             return result::success;
         }
+    }
+
+    std::vector<openxmb::desktop::Game> shell::inserted_discs() const {
+        std::vector<openxmb::desktop::Game> result;
+        for(const auto& disc:games->discs) result.push_back(disc.game);
+        return result;
+    }
+
+    void shell::eject_game_disc(const openxmb::desktop::Game& game) {
+        const auto found=std::ranges::find_if(games->discs,[&](const auto& disc) {return disc.game.id==game.id;});
+        if(found==games->discs.end()) {
+            emplace_overlay<app::message_overlay>("Eject","The disc is no longer in the drive.",std::vector<std::string>{"OK"});
+            return;
+        }
+        // The medium may be the running game's own data; never pull it away.
+        if(const auto active=games->sessions.active_session(); active && active->descriptor.identity==game.id) {
+            emplace_overlay<app::message_overlay>("Eject","Quit the game before ejecting its disc.",std::vector<std::string>{"OK"});
+            return;
+        }
+        const auto target=found->volume.root.empty()?found->volume.device:found->volume.root;
+        const auto ejected=openxmb::integrations::eject_disc(target);
+        if(!ejected) emplace_overlay<app::message_overlay>("Eject",ejected.message,std::vector<std::string>{"OK"});
+        else games->disc_scan_at={};
     }
 
     void shell::show_game_information(const openxmb::desktop::Game& game) {
@@ -2851,6 +2884,21 @@ namespace app
             games->presentation->tick(win);
         }
         if(!fixed_components_loaded || setup_requested || config::CONFIG.initialSetupRequired) return;
+        if(!win->config.headless) {
+            if(games->disc_scan.valid() && games->disc_scan.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
+                try {
+                    auto found=games->disc_scan.get();
+                    const auto same=found.size()==games->discs.size() && std::equal(found.begin(),found.end(),games->discs.begin(),[](const auto& a,const auto& b) {
+                        return a.game.id==b.game.id && a.game.content==b.game.content && a.volume.root==b.volume.root;
+                    });
+                    if(!same) {games->discs=std::move(found);queue_menu_reload();}
+                } catch(const std::exception& error) { spdlog::warn("Optical drive scan: {}",error.what()); }
+            }
+            if(!games->disc_scan.valid() && std::chrono::steady_clock::now()-games->disc_scan_at>=std::chrono::seconds(3)) {
+                games->disc_scan_at=std::chrono::steady_clock::now();
+                games->disc_scan=std::async(std::launch::async,[] {return openxmb::desktop::discover_inserted_game_discs();});
+            }
+        }
         const auto configured_runner=config::CONFIG.preference("runner.rpcs3.path");
         if(!games->discovery.valid() && configured_runner!=games->discovery_runner_path)games->discovery_started=false;
         if(games->discovery.valid() && games->discovery.wait_for(std::chrono::seconds(0))==std::future_status::ready) {

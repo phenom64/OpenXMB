@@ -1,5 +1,6 @@
 module;
 #include "openxmb/desktop/library.hpp"
+#include "openxmb/desktop/discs.hpp"
 #include "../localization/shell_locale.hpp"
 #include <algorithm>
 #include <chrono>
@@ -187,6 +188,15 @@ public:
     if(input==action::ok) return host_->launch_game(*game_);
     if(input!=action::options) return result::unsupported;
     const auto game=game_;const auto root=origin_root_;const auto profile=origin_profile_;auto* host=host_;
+    if(desktop::is_inserted_disc_game(*game)) {
+      // A disc is not a library entry: it has no favourite or artwork choice.
+      host->emplace_overlay<app::choice_overlay>(std::vector<std::string>{tr("Start"),tr("Information"),tr("Eject")},0,[game,host](unsigned int index) {
+        if(index==0) static_cast<void>(host->launch_game(*game));
+        else if(index==1) host->show_game_information(*game);
+        else if(index==2) host->eject_game_disc(*game);
+      });
+      return result::success;
+    }
     std::vector<std::string> options{tr("Launch"),tr("Information"),tr("Artwork"),tr(game->favorite?"Remove from Favourites":"Add to Favourites")};
     if(game->runner=="steam")options.push_back(tr("Launch Settings"));
     host->emplace_overlay<app::choice_overlay>(std::move(options),0,[game,root,profile,host](unsigned int index) {

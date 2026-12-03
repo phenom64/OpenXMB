@@ -109,6 +109,9 @@ namespace app
             void highlight_game(std::shared_ptr<const openxmb::desktop::Game> game);
             const texture* game_preview_icon(std::string_view identity) const;
             result launch_game(const openxmb::desktop::Game& game);
+            // Game discs currently inserted (transient; not part of the library).
+            std::vector<openxmb::desktop::Game> inserted_discs() const;
+            void eject_game_disc(const openxmb::desktop::Game& game);
             result launch_application(std::string identity,std::string title,const std::vector<std::string>& argv,const std::filesystem::path& cwd,std::string runner,openxmb::desktop::TrackingQuality tracking);
             void open_youtube();
             void show_youtube_information();

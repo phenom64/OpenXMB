@@ -17,6 +17,7 @@
  */
 
 #include "openxmb/desktop/library.hpp"
+#include "openxmb/desktop/discs.hpp"
 #include "openxmb/desktop/runners.hpp"
 #ifndef OPENXMB_VERSION_STRING
 #define OPENXMB_VERSION_STRING "development"
@@ -483,6 +484,10 @@ std::map<std::string, std::string> read_param_sfo(const fs::path &path) {
     throw std::runtime_error("PARAM.SFO is missing, truncated, or too large");
   std::ifstream input(path, std::ios::binary);
   const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(input)), {});
+  return parse_param_sfo(bytes);
+}
+std::map<std::string, std::string> parse_param_sfo(std::span<const unsigned char> bytes) {
+  if (bytes.size() > 1024 * 1024) throw std::runtime_error("PARAM.SFO is missing, truncated, or too large");
   if (bytes.size() < 20 || std::memcmp(bytes.data(), "\0PSF", 4) != 0) throw std::runtime_error("PARAM.SFO has an invalid header");
   const auto bounds = [&](std::size_t offset, std::size_t size) {
     if (offset > bytes.size() || size > bytes.size() - offset) throw std::runtime_error("PARAM.SFO entry is outside the file");
@@ -800,6 +805,12 @@ GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, Game
           for (auto *media : {&found.icon, &found.background, &found.preview, &found.music, &found.cover, &found.logo, &found.working_directory, &found.core})
             if (!media->empty() && media->is_relative()) *media = path.parent_path() / *media;
           if(found.runner!="steam" && !found.content.empty() && found.content.is_relative()) found.content=path.parent_path()/found.content;
+        } else if (const auto extension = lower(path.extension().string()); (extension == ".iso" || extension == ".cue") && it->is_regular_file()) {
+          // PS1/PS2/PS3/PSP disc images become runner entries, identified from
+          // their own SYSTEM.CNF or PARAM.SFO rather than from the file name.
+          const auto identity = identify_disc_image(path);
+          if (!identity) continue;
+          found = disc_image_game(path, *identity, default_data_root() / "disc-media");
         } else if (path.extension() == ".desktop") found = desktop_file(path);
         else if (executable_file(*it)) { found.title = path.stem().string(); found.executable = path; found.working_directory = path.parent_path(); }
         else continue;

@@ -261,7 +261,7 @@ void library_manager::refresh() {
       if(!value.empty()&&std::ranges::find(names,value)==names.end())throw std::runtime_error("Choose a supported runner.");g.runner=std::move(value);
     });});
     add(game.runner=="steam"?"Steam app ID":"Game content",game.content.string(),[this,game] {game_field("Game content or Steam app ID",game.content.string(),[](auto& g,const auto& value) {g.content=fs::u8path(value);});});
-    if(game.runner=="retroarch")add("Libretro core",game.core.string(),[this,game] {game_field("Libretro core path",game.core.string(),[](auto& g,const auto& value) {g.core=fs::u8path(value);});});
+    if(game.runner=="retroarch")add("Libretro core",game.core.string(),[this,game] {game_field("Libretro core path or name (empty chooses an installed core by file type)",game.core.string(),[](auto& g,const auto& value) {g.core=fs::u8path(value);});});
     add("Executable", game.executable.string(), [this, game] { game_field("Executable path or command", game.executable.string(), [](auto &g, auto v) { g.executable = std::move(v); }); });
     add("Launch arguments", desktop::format_arguments(game.arguments), [this, game] { game_field("Arguments (quote values containing spaces)", desktop::format_arguments(game.arguments), [](auto &g, auto v) { g.arguments = desktop::parse_arguments(v); }); });
     add("Working directory", game.working_directory.string(), [this, game] { game_field("Working directory", game.working_directory.string(), [](auto &g, auto v) { g.working_directory = std::move(v); }); });

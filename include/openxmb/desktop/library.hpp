@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -86,6 +87,8 @@ std::filesystem::path default_data_root();
 std::vector<std::string> parse_arguments(const std::string &text);
 std::string format_arguments(const std::vector<std::string> &arguments);
 std::map<std::string, std::string> read_param_sfo(const std::filesystem::path &path);
+// Same bounded parser for bytes already read, for example from inside a disc image.
+std::map<std::string, std::string> parse_param_sfo(std::span<const unsigned char> bytes);
 std::optional<std::filesystem::path> rpcs3_executable(const std::filesystem::path& selected_executable = {});
 std::vector<std::filesystem::path> rpcs3_game_roots(const std::filesystem::path& selected_executable = {});
 Game import_rpcs3_game(const std::filesystem::path &directory,const std::filesystem::path& selected_executable = {});
