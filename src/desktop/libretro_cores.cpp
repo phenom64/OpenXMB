@@ -75,10 +75,7 @@ std::string libretro_core_url(std::string_view name, const CoreTarget& target) {
   else return {};
   return "https://buildbot.libretro.com/nightly/" + folder + "/latest/" + file + ".zip";
 }
-std::string libretro_core_info_url(std::string_view name) {
-  const auto base = libretro_core_base_name(name);
-  return base.empty() ? std::string{} : "https://buildbot.libretro.com/assets/frontend/info/" + base + std::string(suffix) + ".info";
-}
+std::string libretro_core_info_archive_url() { return "https://buildbot.libretro.com/assets/frontend/info.zip"; }
 std::string libretro_core_display_name(std::string_view info) {
   std::size_t at = 0;
   while (at < info.size()) {
@@ -125,6 +122,23 @@ std::vector<std::string> installed_libretro_core_names(const fs::path& directory
   return names;
 }
 namespace detail {
+std::map<std::string, std::string> read_zip_entries(std::string_view bytes, const std::set<std::string>& names) {
+  std::map<std::string, std::string> found;
+  if (!bytes.starts_with("PK\x03\x04")) return found;
+  auto* ar = archive_read_new(); if (!ar) return found;
+  struct Guard { archive* a; ~Guard() { archive_read_free(a); } } guard{ar};
+  archive_read_support_format_zip(ar);
+  if (archive_read_open_memory(ar, bytes.data(), bytes.size()) != ARCHIVE_OK) return found;
+  archive_entry* entry{}; unsigned entries{};
+  while (archive_read_next_header(ar, &entry) == ARCHIVE_OK && ++entries <= 4096) {
+    const char* raw = archive_entry_pathname(entry);
+    if (!raw || !names.contains(raw) || found.contains(raw) || archive_entry_filetype(entry) != AE_IFREG || !archive_entry_size_is_set(entry) || archive_entry_size(entry) <= 0 || static_cast<std::uint64_t>(archive_entry_size(entry)) > max_info) continue;
+    std::string text(static_cast<std::size_t>(archive_entry_size(entry)), '\0');
+    const auto n = archive_read_data(ar, text.data(), text.size());
+    if (n == static_cast<la_ssize_t>(text.size())) found.emplace(raw, std::move(text));
+  }
+  return found;
+}
 bool looks_like_native_library(std::string_view h, CorePlatform platform) {
   if (platform == CorePlatform::windows) return h.starts_with("MZ");
   if (platform == CorePlatform::gnu_linux) return h.starts_with("\x7f" "ELF");
@@ -191,19 +205,7 @@ CoreInstallResult install_libretro_core(const fs::path& directory, std::string_v
     fs::rename(staged, destination, ec);
     if (ec) throw std::runtime_error("Cannot replace the installed core; it may be in use. The previous version was kept.");
     result.path = destination;
-    // The info file only supplies a display name; its absence is harmless.
     result.title = libretro_core_title(destination);
-    if (const auto info_url = libretro_core_info_url(name); !info_url.empty()) {
-      try {
-        HttpRequest info; info.url = info_url; info.max_bytes = max_info; info.timeout_seconds = 20; info.max_redirects = 3;
-        const auto text = transport(info);
-        if (text.success && text.status == 200 && !libretro_core_display_name(text.body).empty()) {
-          auto sidecar = destination; sidecar.replace_extension(".info");
-          const auto temp = sidecar.string() + ".tmp"; write_file(temp, text.body); fs::rename(temp, sidecar, ec);
-          result.title = libretro_core_title(destination);
-        }
-      } catch (...) {}
-    }
     if (progress) try { static_cast<void>(progress("Ready", 0, 0)); } catch (...) {}
     return result;
   } catch (const std::exception& error) { result.path.clear(); result.error = error.what(); }
@@ -221,6 +223,24 @@ CoreBatchResult install_libretro_cores(const fs::path& directory, const std::vec
     if (one.error == "The download was canceled.") { batch.cancelled = true; batch.failed.push_back(std::move(one)); break; }
     batch.failed.push_back(std::move(one));
   }
+  if (!batch.done.empty() && transport) try {
+    // Display names only; any failure here leaves the installs untouched.
+    std::set<std::string> wanted;
+    for (const auto& core : batch.done) wanted.insert(core.path.stem().string() + ".info");
+    HttpRequest request; request.url = libretro_core_info_archive_url(); request.max_bytes = 4u * 1024 * 1024; request.timeout_seconds = 30; request.max_redirects = 3;
+    const auto response = transport(request);
+    if (response.success && response.status == 200) {
+      const auto infos = detail::read_zip_entries(response.body, wanted);
+      for (auto& core : batch.done) {
+        const auto found = infos.find(core.path.stem().string() + ".info");
+        if (found == infos.end() || libretro_core_display_name(found->second).empty()) continue;
+        auto sidecar = core.path; sidecar.replace_extension(".info");
+        const auto temp = sidecar.string() + ".tmp"; std::error_code ec;
+        write_file(temp, found->second); fs::rename(temp, sidecar, ec);
+        if (!ec) core.title = libretro_core_title(core.path);
+      }
+    }
+  } catch (...) {}
   return batch;
 }
 } // namespace openxmb::desktop

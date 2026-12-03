@@ -3,7 +3,9 @@
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,7 +23,8 @@ struct CoreTarget { CorePlatform platform{}; CoreArch arch{CoreArch::unknown}; }
 // Official libretro buildbot nightly archive and per-core info file. Empty when
 // the name is invalid or the buildbot publishes nothing for this target.
 [[nodiscard]] std::string libretro_core_url(std::string_view name, const CoreTarget& target);
-[[nodiscard]] std::string libretro_core_info_url(std::string_view name);
+// Archive of every core's .info file; per-core info files are not published on the buildbot.
+[[nodiscard]] std::string libretro_core_info_archive_url();
 // display_name from the text of a .info file; empty when absent or unsuitable.
 [[nodiscard]] std::string libretro_core_display_name(std::string_view info_text);
 // Human name of an installed core from the .info file beside it, else a tidied
@@ -43,6 +46,8 @@ using CoreProgress = std::function<bool(std::string_view stage, std::uint64_t do
 // copy is kept (as <file>.previous) until the new one has replaced it.
 [[nodiscard]] CoreInstallResult install_libretro_core(const std::filesystem::path& directory, std::string_view name,
     const CoreTarget& target, const HttpTransport& transport, const CoreProgress& progress = {});
+// Installs several cores in order; one failure does not stop the rest. Afterwards
+// the info archive is fetched once (best effort) to give each core its display name.
 struct CoreBatchResult { std::vector<CoreInstallResult> done, failed; bool cancelled{}; };
 [[nodiscard]] CoreBatchResult install_libretro_cores(const std::filesystem::path& directory, const std::vector<std::string>& names,
     const CoreTarget& target, const HttpTransport& transport, const CoreProgress& progress = {});
@@ -50,6 +55,8 @@ namespace detail {
 // Extracts the only permitted entry of a core archive to `destination`; throws
 // std::runtime_error with a user-facing message for anything else.
 void extract_libretro_core_archive(std::string_view bytes, std::string_view expected_file_name, const std::filesystem::path& destination);
+// Reads the named top-level entries (each at most 64 KiB) of a zip, ignoring all others.
+[[nodiscard]] std::map<std::string, std::string> read_zip_entries(std::string_view bytes, const std::set<std::string>& names);
 [[nodiscard]] bool looks_like_native_library(std::string_view header, CorePlatform platform);
 } // namespace detail
 } // namespace openxmb::desktop

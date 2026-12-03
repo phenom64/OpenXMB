@@ -40,7 +40,10 @@ void pure_functions() {
   require(libretro_core_url("mgba", {CorePlatform::macos, CoreArch::x86_64}) == root + "apple/osx/x86_64/latest/mgba_libretro.dylib.zip", "macOS Intel URL");
   require(libretro_core_url("mgba", {CorePlatform::macos, CoreArch::arm64}) == root + "apple/osx/arm64/latest/mgba_libretro.dylib.zip", "macOS Apple silicon URL");
   require(libretro_core_url("mgba", {CorePlatform::windows, CoreArch::arm64}).empty() && libretro_core_url("mgba", {CorePlatform::gnu_linux, CoreArch::unknown}).empty() && libretro_core_url("../mgba", {CorePlatform::windows, CoreArch::x86_64}).empty(), "unsupported targets and unsafe names must not produce URLs");
-  require(libretro_core_info_url("Snes9x") == "https://buildbot.libretro.com/assets/frontend/info/snes9x_libretro.info" && libretro_core_info_url("a/b").empty(), "info URL");
+  require(libretro_core_info_archive_url() == "https://buildbot.libretro.com/assets/frontend/info.zip", "info archive URL");
+  const auto infos = detail::read_zip_entries(zip_of({{"a_libretro.info", "display_name = \"A\"\n"}, {"b_libretro.info", "x"}}), {"a_libretro.info", "missing.info"});
+  require(infos.size() == 1 && infos.at("a_libretro.info").find("\"A\"") != std::string::npos, "info archive entries are read by exact name only");
+  require(detail::read_zip_entries("garbage", {"a"}).empty(), "garbage info archive");
   require(libretro_core_display_name("authors = \"x\"\ndisplay_name = \"Nintendo - SNES / SFC (Snes9x - Current)\"\r\ncorename = \"Snes9x\"\n") == "Nintendo - SNES / SFC (Snes9x - Current)", "display_name parsing");
   require(libretro_core_display_name("display_name = unquoted\n").empty() && libretro_core_display_name("").empty() && libretro_core_display_name("display_name = \"\"\n").empty() && libretro_core_display_name("display_name = \"a\x01 b\"\n").empty(), "malformed display names must be ignored");
   require(!recommended_libretro_core("a.sfc").value_or("").empty() && recommended_libretro_core("A.GBA") == "mgba" && recommended_libretro_core("a.nes") == "fceumm" && recommended_libretro_core("a.n64") == "mupen64plus_next", "recommended cores follow the matching table");
@@ -79,11 +82,10 @@ void installs(const fs::path& root) {
   const auto url = libretro_core_url("mgba", stub_target);
   require(!url.empty(), "host target must be supported by the buildbot for this test");
   routes[url] = {true, 200, zip_of({{file, library_bytes(platform, "v1")}}), {}};
-  routes[libretro_core_info_url("mgba")] = {true, 200, "display_name = \"Nintendo - Game Boy Advance (mGBA)\"\n", {}};
   std::vector<std::string> stages;
   const auto first = install_libretro_core(dir, "mgba", stub_target, transport, [&](std::string_view stage, std::uint64_t, std::uint64_t) { stages.emplace_back(stage); return true; });
   require(bool(first) && first.path == dir / file && slurp(first.path) == library_bytes(platform, "v1"), "first install failed");
-  require(first.title == "Nintendo - Game Boy Advance (mGBA)" && libretro_core_title(first.path) == first.title, "display name from the info file");
+  require(first.title == "mgba" && libretro_core_title(first.path) == "mgba", "without an info file the title is the tidied core name");
   require(stages == std::vector<std::string>{"Downloading", "Verifying", "Installing", "Ready"}, "progress stages");
   require(!fs::exists(dir / (file + ".previous")), "no previous copy on a first install");
   require(installed_libretro_core_names(dir, platform) == std::vector<std::string>{"mgba"}, "installed names");
@@ -116,8 +118,12 @@ void installs(const fs::path& root) {
   // Batch: one failure does not stop the others; cancel stops the batch.
   const auto other = libretro_core_url("snes9x", stub_target);
   routes[other] = {true, 200, zip_of({{libretro_core_file_name("snes9x", platform), library_bytes(platform, "s")}}), {}};
+  routes[libretro_core_info_archive_url()] = {true, 200, zip_of({{"mgba_libretro.info", "display_name = \"Nintendo - Game Boy Advance (mGBA)\"\n"}, {"unrelated_libretro.info", "display_name = \"Other\"\n"}}), {}};
   const auto batch = install_libretro_cores(dir, {"nope", "snes9x", "mgba"}, stub_target, transport);
   require(batch.done.size() == 2 && batch.failed.size() == 1 && !batch.cancelled && batch.failed.front().name == "nope", "batch install");
+  require(batch.done[1].title == "Nintendo - Game Boy Advance (mGBA)" && batch.done[0].title == "snes9x" && libretro_core_title(dir / file) == batch.done[1].title, "display names come from one info archive fetch");
+  routes[libretro_core_info_archive_url()] = {true, 500, {}, {}};
+  require(install_libretro_cores(dir, {"mgba"}, stub_target, transport).done.size() == 1, "a failing info download must not fail the install");
   const auto cancelled = install_libretro_cores(dir, {"mgba", "snes9x"}, stub_target, transport, [](std::string_view, std::uint64_t, std::uint64_t) { return false; });
   require(cancelled.cancelled && cancelled.done.empty() && cancelled.failed.size() == 1, "batch cancel stops after the first core");
   require((installed_libretro_core_names(dir, platform) == std::vector<std::string>{"mgba", "snes9x"}), "installed names after batch");

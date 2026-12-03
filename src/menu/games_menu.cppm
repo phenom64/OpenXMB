@@ -206,6 +206,8 @@ public:
       // A bare name ("snes9x") or no choice at all can be downloaded; an explicit library path cannot.
       if(game->core.empty())core_name=desktop::recommended_libretro_core(game->content).value_or(std::string{});
       else if(!game->core.has_parent_path()&&game->core.extension().empty())core_name=game->core.string();
+      // Nothing to offer when a matching core is already installed.
+      if(!core_name.empty()&&desktop::find_libretro_core(core_name))core_name.clear();
       if(!core_name.empty())options.push_back(tr("Download Core"));
       options.push_back(tr("Update Cores"));
     }
