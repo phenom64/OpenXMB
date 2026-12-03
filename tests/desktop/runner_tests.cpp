@@ -206,9 +206,10 @@ void libretro_cores(const fs::path& root) {
   const auto named = plan_game_launch(game, options);
   require(bool(named) && named.arguments[3] == text(fs::weakly_canonical(*find_libretro_core("mgba"))), "a bare core name must resolve to the installed core library");
   game.core = "not-installed";
-  const auto missing = plan_game_launch(game, options); require(!missing && missing.message.find("not installed") != std::string::npos, "an unknown bare core name must be reported");
+  const auto missing = plan_game_launch(game, options); require(!missing && missing.message.find("not installed") != std::string::npos, "an unknown bare core name must be reported"); require(missing.missing_core == "not-installed", "a missing named core must be offered for download");
   game.core.clear(); game.content = root / "Game.n64"; file(game.content);
-  const auto none = plan_game_launch(game, options); require(!none && none.message.find(".n64") != std::string::npos, "unmatched content must name the extension it cannot run");
+  const auto none = plan_game_launch(game, options); require(!none && none.message.find(".n64") != std::string::npos, "unmatched content must name the extension it cannot run"); require(none.missing_core == "mupen64plus_next", "missing core for known content must name the recommended core");
+  game.content = root / "Game.iso"; file(game.content); require(plan_game_launch(game, options).missing_core.empty(), "ambiguous content must not offer a download");
 }
 }
 int main() {

@@ -37,9 +37,15 @@ struct RunnerDescriptor {
 // preference order; nullopt for ambiguous or unknown content types.
 [[nodiscard]] std::optional<std::filesystem::path> suggest_libretro_core(const std::filesystem::path& content,
     const std::filesystem::path& retroarch_executable = {});
+// Core names (without the _libretro suffix) that run content with this file
+// extension, in preference order; empty for ambiguous or unknown content.
+[[nodiscard]] std::vector<std::string> libretro_core_candidates(const std::filesystem::path& content);
+// The core OpenXMB offers to download for this content: the first candidate.
+[[nodiscard]] std::optional<std::string> recommended_libretro_core(const std::filesystem::path& content);
 struct LaunchPlan {
   bool success{};
   std::string runner, message;
+  std::string missing_core; // Core name to offer for download when launch failed for lack of one.
   std::vector<std::string> arguments; // Includes executable as argv[0].
   std::filesystem::path working_directory;
   TrackingQuality tracking{TrackingQuality::unknown};
