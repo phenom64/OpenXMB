@@ -259,7 +259,17 @@ OwnedProcessLaunch launch_owned_process(const std::vector<std::string>& argument
   const DWORD creation_flags=CREATE_NEW_PROCESS_GROUP|(environment.empty()?0:CREATE_UNICODE_ENVIRONMENT)|(selected.list?EXTENDED_STARTUPINFO_PRESENT:0);
   if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, selected.list!=nullptr, creation_flags, environment.empty()?nullptr:environment.data(),
       working_directory.empty() ? nullptr : working_directory.c_str(), &startup.StartupInfo, &native_process))
-    return {{}, "Unable to launch program (Windows error " + std::to_string(GetLastError()) + ")"};
+  {
+    const DWORD failure = GetLastError();
+    const std::string& program = arguments.front();
+    switch (failure) {
+    case ERROR_FILE_NOT_FOUND: case ERROR_PATH_NOT_FOUND: return {{}, "Cannot start " + program + ": the program or its working folder was not found"};
+    case ERROR_ACCESS_DENIED: return {{}, "Cannot start " + program + ": access was denied (check antivirus or file permissions)"};
+    case ERROR_BAD_EXE_FORMAT: return {{}, "Cannot start " + program + ": it is not a valid program for this version of Windows"};
+    case ERROR_ELEVATION_REQUIRED: return {{}, "Cannot start " + program + ": it requires administrator rights. Run it manually once or change its compatibility settings"};
+    default: return {{}, "Unable to launch " + program + " (Windows error " + std::to_string(failure) + ")"};
+    }
+  }
   CloseHandle(native_process.hThread); state->handle = native_process.hProcess; state->pid = native_process.dwProcessId;
   FILETIME created{},exited{},kernel{},user{};
   if(GetProcessTimes(state->handle,&created,&exited,&kernel,&user))state->creation=(std::uint64_t(created.dwHighDateTime)<<32)|created.dwLowDateTime;
@@ -281,7 +291,7 @@ OwnedProcessLaunch launch_owned_process(const std::vector<std::string>& argument
   pid_t pid{};
   if (!error) error = posix_spawnp(&pid, argv.front(), &actions, &attributes, argv.data(), environment.empty()?environ:environment.data());
   posix_spawnattr_destroy(&attributes); posix_spawn_file_actions_destroy(&actions);
-  if (error) return {{}, std::strerror(error)};
+  if (error) return {{}, "Cannot start " + arguments.front() + ": " + std::strerror(error) + (working_directory.empty() ? "" : " (working folder " + working_directory.string() + ")")};
   state->pid = pid;
 #ifdef __linux__
   state->creation=linux_detail::process_creation(pid).value_or(0);
