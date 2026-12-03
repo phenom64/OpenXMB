@@ -87,6 +87,19 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   if(WIN32 OR APPLE)
     add_test(NAME openxmb_session_hotkey_tests COMMAND openxmb_session_hotkey_tests)
   endif()
+  if(APPLE)
+    # Copies itself into fixture installation roots; window cases need a
+    # window-server session and are skipped (with a message) without one.
+    set(_openxmb_macos_observed_test "${_openxmb_integrations_root}/tests/integrations/macos_observed_process_tests.mm")
+    add_executable(openxmb_macos_observed_process_tests "${_openxmb_macos_observed_test}")
+    set_source_files_properties("${_openxmb_macos_observed_test}" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_include_directories(openxmb_macos_observed_process_tests PRIVATE "${_openxmb_integrations_root}/src/integrations")
+    target_link_libraries(openxmb_macos_observed_process_tests PRIVATE OpenXMB::Integrations "-framework AppKit")
+    set_target_properties(openxmb_macos_observed_process_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF
+      OBJCXX_STANDARD 23 OBJCXX_STANDARD_REQUIRED ON)
+    add_test(NAME openxmb_macos_observed_process_tests COMMAND openxmb_macos_observed_process_tests)
+    set_tests_properties(openxmb_macos_observed_process_tests PROPERTIES TIMEOUT 180)
+  endif()
   if(WIN32)
     add_executable(openxmb_focus_handoff_test_helper
       "${_openxmb_integrations_root}/tests/integrations/focus_handoff_test_helper.cpp")

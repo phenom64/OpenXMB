@@ -54,6 +54,7 @@ std::optional<std::uint64_t> process_creation(std::int64_t pid) {
   OverlayCallback callback;
 }
 - (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent*)event { (void)event; return YES; }
 - (BOOL)isFlipped { return YES; }
 - (void)emit:(OverlayInput)input { if(callback) { try { callback(input); } catch(...) {} } }
 static unsigned oxmb_modifiers(NSEventModifierFlags flags) {
@@ -64,10 +65,22 @@ static unsigned oxmb_modifiers(NSEventModifierFlags flags) {
   if(flags&NSEventModifierFlagCommand)value|=8u;
   return value;
 }
-- (void)keyDown:(NSEvent*)event {
+// Command key equivalents reach the key window before keyDown and, when it
+// declines them, OpenXMB's main menu (whose Quit item would end the shell).
+// The overlay owns every Command chord while it is key.
+- (BOOL)performKeyEquivalent:(NSEvent*)event {
+  if(event.type!=NSEventTypeKeyDown||!(event.modifierFlags&NSEventModifierFlagCommand))return [super performKeyEquivalent:event];
   // Command-Q and Command-W close the overlay, matching Alt+F4 on Windows.
+  if(event.keyCode==kVK_ANSI_Q||event.keyCode==kVK_ANSI_W){[self emit:OverlayInput{OverlayInputKind::close}];return YES;}
+  // AppKit sends no keyUp for a Command chord; report a complete press.
+  const unsigned modifiers=oxmb_modifiers(event.modifierFlags);
+  [self emit:OverlayInput{OverlayInputKind::key_down,event.keyCode,event.keyCode,modifiers,0,0,static_cast<bool>(event.ARepeat)}];
+  [self emit:OverlayInput{OverlayInputKind::key_up,event.keyCode,event.keyCode,modifiers,0,0,false}];
+  return YES;
+}
+- (void)keyDown:(NSEvent*)event {
   if((event.modifierFlags&NSEventModifierFlagCommand)&&(event.keyCode==kVK_ANSI_Q||event.keyCode==kVK_ANSI_W)) {[self emit:OverlayInput{OverlayInputKind::close}];return;}
-  [self emit:OverlayInput{OverlayInputKind::key_down,event.keyCode,event.keyCode,oxmb_modifiers(event.modifierFlags),0,0,static_cast<bool>(event.isARepeat)}];
+  [self emit:OverlayInput{OverlayInputKind::key_down,event.keyCode,event.keyCode,oxmb_modifiers(event.modifierFlags),0,0,static_cast<bool>(event.ARepeat)}];
 }
 - (void)keyUp:(NSEvent*)event { [self emit:OverlayInput{OverlayInputKind::key_up,event.keyCode,event.keyCode,oxmb_modifiers(event.modifierFlags),0,0,false}]; }
 - (OverlayInput)pointer:(NSEvent*)event kind:(OverlayInputKind)kind button:(unsigned)button {
@@ -85,7 +98,7 @@ static unsigned oxmb_modifiers(NSEventModifierFlags flags) {
 @end
 
 @interface OXMBOverlayDelegate : NSObject <NSWindowDelegate>
-@property(nonatomic, assign) OXMBOverlayView* view;
+@property(nonatomic, weak) OXMBOverlayView* view;
 @end
 @implementation OXMBOverlayDelegate
 - (void)windowDidResignKey:(NSNotification*)notification { (void)notification; [self.view emit:OverlayInput{OverlayInputKind::focus_lost}]; }

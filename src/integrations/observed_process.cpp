@@ -20,6 +20,11 @@
 #include <limits>
 #include <thread>
 #endif
+#ifdef __APPLE__
+#include "macos_observed_process.hpp"
+#include <limits>
+#include <thread>
+#endif
 
 namespace openxmb::integrations {
 namespace fs=std::filesystem;
@@ -35,6 +40,11 @@ struct ObservedProcess::State {
 #ifdef __linux__
   // The retained pidfd, not the PID number, is the process identity.
   linux_observer::Fd pidfd;std::string display;
+#endif
+#ifdef __APPLE__
+  // The retained kqueue EVFILT_PROC registration, not the PID number, is the
+  // process identity.
+  macos_observer::Fd pin;
 #endif
 };
 #ifdef __linux__
@@ -89,6 +99,20 @@ ProcessObservation ObservedProcess::observe()const {
       break;
     }
   }
+#elif defined(__APPLE__)
+  if(state_->observation.state==ProcessState::running) {
+    switch(macos_observer::pin_state(state_->pin.get())) {
+    case macos_observer::PinState::exited:
+      // A non-child exit status belongs to the parent; never invent one.
+      state_->observation={ProcessState::exited,std::nullopt,"The observed game exited; the exit status of a non-child process is unavailable."};break;
+    case macos_observer::PinState::failed:
+      state_->observation={ProcessState::unknown,{},"The observed game identity is unavailable."};break;
+    case macos_observer::PinState::running:
+      if(const auto token=macos_detail::process_creation(state_->pid);token&&*token!=state_->creation)
+        state_->observation={ProcessState::unknown,{},"The observed game identity changed."};
+      break;
+    }
+  }
 #else
   state_->observation={ProcessState::unknown,{},"Provider process observation is unavailable on this platform."};
 #endif
@@ -113,6 +137,9 @@ Result ObservedProcess::request_close()const {
   return {sent,sent?"Window close requested; the game may prompt or remain running.":"Windows could not request game closure."};
 #elif defined(__linux__)
   return close_x11_window(*this,*target);
+#elif defined(__APPLE__)
+  if(observe().state!=ProcessState::running)return {false,"The observed game window changed."};
+  return macos_detail::request_application_quit(*target);
 #else
   return {false,"Provider game closure is unavailable on this platform."};
 #endif
@@ -300,6 +327,67 @@ struct ExecutableObservation::Impl {
     }
     return result;
   }
+#elif defined(__APPLE__)
+  // The observer retains a kqueue process pin for the candidate it returns; a
+  // PID number is never rebound after association.
+  struct Candidate {std::shared_ptr<ObservedProcess::State> state;bool windowed{};};
+  std::uint64_t since{},candidate_creation{};std::int64_t candidate_pid{-1};Clock::time_point candidate_at{};
+  std::shared_ptr<ObservedProcess::State> inspect(std::int64_t pid,bool probe_window,bool& windowed) {
+    using namespace macos_observer;
+    windowed=false;
+    int path_error{};
+    const auto image=image_path(pid,path_error);
+    if(!image) {
+      // A same-user process whose image the kernel will not report is
+      // explicitly unsupported in exact mode rather than invisible.
+      if(!directory&&path_error!=ESRCH&&name_matches(pid,executable.filename().string())&&same_user(pid))
+        error="A matching process is protected or inaccessible; protected games are unsupported.";
+      return {};
+    }
+    const fs::path path(*image);
+    if(directory?!(within(executable,path)&&!helper_image(executable,path)):path!=executable)return {};
+    if(!same_user(pid))return {};
+    const auto start=macos_detail::process_creation(pid);
+    if(!start)return {};
+    int pin_error{};auto pin=pin_process(pid,pin_error);
+    if(!pin){if(pin_error!=ESRCH)error="macOS kqueue process pinning is unavailable; game observation fails closed.";return {};}
+    // Both reads bracket the pin, so it refers to the process that was inspected.
+    const auto again=image_path(pid,path_error);const auto after=macos_detail::process_creation(pid);
+    if(!again||*again!=*image||!after||*after!=*start||pin_state(pin.get())!=PinState::running)return {};
+    auto state=std::make_shared<ObservedProcess::State>();
+    state->pid=pid;state->creation=*start;state->pin=std::move(pin);
+    if(probe_window) {
+      const auto window=find_session_window(pid);
+      windowed=window&&window->process_creation==*start&&validate_session_window(*window);
+    }
+    if(pin_state(state->pin.get())!=PinState::running)return {};
+    return state;
+  }
+  std::vector<Candidate> scan(std::stop_token stop,bool baseline) {
+    std::vector<Candidate> result;
+    if(stop.stop_requested()){error="Game process discovery was stopped.";return result;}
+    const auto self=static_cast<std::int64_t>(::getpid());
+    // Exact mode counts every matching process; directory mode only windowed
+    // ones, so a windowless background process of the install cannot block.
+    const bool probe=directory||!baseline;const std::size_t wanted=baseline?1:2;std::size_t matches=0;
+    const auto status=macos_observer::enumerate_processes(stop,Clock::now()+std::chrono::milliseconds(500),[&](std::int64_t pid) {
+      if(pid==self||pid==excluded)return true;
+      bool windowed{};auto state=inspect(pid,probe,windowed);
+      if(!error.empty())return false;
+      if(!state)return true;
+      if(++matches>16){error="Too many processes match this game; observation is ambiguous.";return false;}
+      if(directory&&!windowed)return true;
+      result.push_back({std::move(state),windowed});
+      return result.size()<wanted;
+    });
+    if(error.empty()) switch(status) {
+    case macos_observer::Enumeration::stopped:error="Game process discovery was stopped.";break;
+    case macos_observer::Enumeration::limit:error="The process enumeration exceeds its time or entry limit.";break;
+    case macos_observer::Enumeration::failed:error="macOS process enumeration is unavailable.";break;
+    case macos_observer::Enumeration::complete:break;
+    }
+    return result;
+  }
 #endif
 };
 ExecutableObservation::ExecutableObservation(const fs::path& target,bool installation_directory):impl_(std::make_unique<Impl>()) {
@@ -346,6 +434,32 @@ ExecutableObservation::ExecutableObservation(const fs::path& target,bool install
   else if(!baseline.empty()){p.failed=ExecutableMatchState::rejected;p.error="A matching game was already running before this launch; it was not adopted.";}
   for(const auto limit=Clock::now()+std::chrono::milliseconds(100);p.since!=std::numeric_limits<std::uint64_t>::max()&&linux_observer::boot_ticks().value_or(0)<=p.since;std::this_thread::sleep_for(std::chrono::milliseconds(1)))
     if(Clock::now()>limit){p.since=std::numeric_limits<std::uint64_t>::max();break;}
+#elif defined(__APPLE__)
+  if(!target.is_absolute()||target.native().size()>PATH_MAX||target.native().find('\0')!=std::string::npos)throw std::runtime_error("Choose a full executable or installation path for Steam game observation.");
+  std::error_code error;p.executable=fs::canonical(target,error);
+  if(error)throw std::runtime_error("The selected Steam observation path is unavailable.");
+  // An application bundle is its own installation root: the game is the
+  // windowed, non-helper image inside it.
+  if(!p.directory&&macos_observer::lower(p.executable.extension().string())==".app"&&fs::is_directory(p.executable,error))p.directory=true;
+  if(p.directory) {
+    if(!fs::is_directory(p.executable,error)||error||!macos_observer::safe_root(p.executable))throw std::runtime_error("Choose a specific local game installation directory or application bundle, not a home, system, volume, shared or Steam library root.");
+  } else {
+    struct stat info{};
+    if(::stat(p.executable.c_str(),&info)||!S_ISREG(info.st_mode)||::access(p.executable.c_str(),X_OK))throw std::runtime_error("Choose an existing native macOS game executable or application bundle for observation.");
+  }
+  int pin_error{};
+  if(!macos_observer::pin_process(::getpid(),pin_error)||!macos_detail::process_creation(::getpid())||!macos_observer::now_microseconds()) {
+    p.failed=ExecutableMatchState::unavailable;p.error="Game observation requires kqueue process pinning and readable process identity.";return;
+  }
+  // Start times are microseconds. Anything that starts at or before this
+  // instant predates the launch; the launch is only released once the clock
+  // has moved on, so a genuinely new game always starts later.
+  p.since=macos_observer::now_microseconds().value_or(std::numeric_limits<std::uint64_t>::max());
+  const auto baseline=p.scan({},true);
+  if(!p.error.empty())p.failed=ExecutableMatchState::unavailable;
+  else if(!baseline.empty()){p.failed=ExecutableMatchState::rejected;p.error="A matching game was already running before this launch; it was not adopted.";}
+  for(const auto limit=Clock::now()+std::chrono::milliseconds(100);p.since!=std::numeric_limits<std::uint64_t>::max()&&macos_observer::now_microseconds().value_or(0)<=p.since;std::this_thread::sleep_for(std::chrono::microseconds(50)))
+    if(Clock::now()>limit){p.since=std::numeric_limits<std::uint64_t>::max();break;}
 #else
   (void)target;p.failed=ExecutableMatchState::unavailable;p.error="Steam game process observation is unavailable on this platform.";
 #endif
@@ -368,9 +482,10 @@ ExecutableMatch ExecutableObservation::poll(std::stop_token stop) {
   if(candidate->pid!=p.candidate_pid||candidate->creation!=p.candidate_creation){p.candidate_pid=candidate->pid;p.candidate_creation=candidate->creation;p.candidate_at=Clock::now();return {};}
   if(Clock::now()-p.candidate_at<std::chrono::milliseconds(200))return {};
   p.matched=std::shared_ptr<ObservedProcess>(new ObservedProcess(candidate));return {ExecutableMatchState::matched,p.matched,{}};
-#elif defined(__linux__)
-  // Discovery ends at association. The retained pidfd stays through exit; a
-  // later instance or a reused PID never triggers rediscovery.
+#elif defined(__linux__)||defined(__APPLE__)
+  // Discovery ends at association. The retained pidfd (Linux) or kqueue pin
+  // (macOS) stays through exit; a later instance or a reused PID never
+  // triggers rediscovery.
   if(p.matched)return {ExecutableMatchState::matched,p.matched,{}};
   const auto found=p.scan(stop,false);
   if(!p.error.empty()){p.failed=ExecutableMatchState::unavailable;return {p.failed,{},p.error};}

@@ -17,6 +17,10 @@
 #include <sys/sysmacros.h>
 #include <unistd.h>
 #endif
+#ifdef __APPLE__
+#include <string_view>
+#include <sys/mount.h>
+#endif
 #ifdef _WIN32
 #define NOMINMAX
 #include <windows.h>
@@ -95,7 +99,15 @@ DiscInfo probe_disc(const std::filesystem::path& path) {
     } else if (const auto bdmv = case_child(path, "BDMV"); !bdmv.empty()) {
       info.kind = DiscKind::blu_ray;
       info.representative_stream = largest_stream(case_child(bdmv, "STREAM"), ".m2ts");
-    } else info.kind = DiscKind::data;
+    }
+#ifdef __APPLE__
+    // macOS mounts an audio CD through cddafs as one AIFF file per track.
+    else if (struct statfs volume{}; statfs(path.c_str(), &volume) == 0 && std::string_view(volume.f_fstypename) == "cddafs") {
+      info.kind = DiscKind::audio_cd;
+      info.representative_stream = largest_stream(path, ".aiff");
+    }
+#endif
+    else info.kind = DiscKind::data;
   }
 #ifdef __linux__
   else if (std::filesystem::is_block_file(path, error)) {
@@ -246,6 +258,14 @@ Result eject_disc(const std::filesystem::path& target) {
 }
 ProcessResult play_disc(const DiscInfo& disc) {
   if (disc.kind == DiscKind::absent) return {false, -1, "No disc is present"};
+#ifdef __APPLE__
+  // cddafs already exposes the tracks as files; players take the volume as a
+  // folder playlist instead of a raw cdda device.
+  if (disc.kind == DiscKind::audio_cd) {
+    if (auto player = find_executable("mpv")) return launch_process({player->string(), "--force-window=yes", disc.path.string()});
+    if (auto player = find_executable("vlc")) return launch_process({player->string(), disc.path.string()});
+  }
+#endif
   if (auto player = find_executable("mpv")) {
     const auto device_option = disc.kind == DiscKind::blu_ray ? "--bluray-device=" : "--dvd-device=";
     const auto uri = disc.kind == DiscKind::audio_cd ? "cdda://" : disc.kind == DiscKind::blu_ray ? "bd://" : "dvd://";
