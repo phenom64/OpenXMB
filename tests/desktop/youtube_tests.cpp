@@ -81,7 +81,7 @@ void cross_platform_layouts(const fs::path& root) {
 #endif
   if(links){if(!extracts(mac_archive,YoutubePlatform::macos,YoutubeArch::x64,stage,&error))throw std::runtime_error("macOS bundle: "+error);
     require(fs::is_symlink(stage/"VacuumTube.app/Contents/Frameworks/E.framework/E")&&fs::read_symlink(stage/"VacuumTube.app/Contents/Frameworks/E.framework/Versions/Current")=="A","macOS framework links");}
-  for(const auto* hostile:{"../../../outside","/etc/passwd","Versions/../../escape","./A","A//B"})
+  for(const auto* hostile:{"../../../outside","/etc/passwd","Versions/../../escape","./A","A//B","A/"})
     require(!extracts(build_archive(false,{bundle[0],{"VacuumTube.app/Contents/x",AE_IFLNK,0755,{},hostile}}),YoutubePlatform::macos,YoutubeArch::x64,stage),"hostile macOS link target accepted");
   require(!extracts(build_archive(false,{{"VacuumTube.app/Contents/MacOS/Other",AE_IFREG,0755,"x"}}),YoutubePlatform::macos,YoutubeArch::x64,stage),"macOS bundle without the executable accepted");
   fs::remove_all(stage);
