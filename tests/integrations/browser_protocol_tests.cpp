@@ -54,7 +54,7 @@ int main() {
     require(browser_page(session).snapshot_token==3&&browser_page(session).snapshot_ok,"snapshot state not decoded");
     std::ofstream(session.state_file)<<R"({"snapshot_token":4,"snapshot_ok":false})";
     require(browser_page(session).snapshot_token==4&&!browser_page(session).snapshot_ok,"failed snapshot state not decoded");
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
     require(bool(browser_view_command(session, "configure", R"({"zoom":125,"downloads":""})")), "browser configuration command rejected");
     require(bool(browser_view_command(session, "clear_site_data")), "site-data command rejected");
     message=read_command();

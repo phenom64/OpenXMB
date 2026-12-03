@@ -3,6 +3,12 @@ module;
 
 #include "openxmb/integrations/desktop.hpp"
 #include "openxmb/integrations/disc.hpp"
+// The Windows (WebView2) and macOS (WKWebView) helpers implement the full
+// command set: configuration, site-data clearing, shell menu suspension and
+// page text-field editing. The Linux helper implements the basic subset.
+#if defined(_WIN32) || defined(__APPLE__)
+#define OPENXMB_RICH_BROWSER 1
+#endif
 #include "openxmb/photos/photo_library.hpp"
 #include "../integrations/browser_freeze.hpp"
 #include <algorithm>
@@ -324,7 +330,7 @@ private:
         browser_options_open_=true;browser_option_=0;browser_controlling_=false;
         pointer_axis_x_=pointer_axis_y_=scroll_axis_=0;
         if(browser_.embedded_view) {
-#ifdef _WIN32
+#ifdef OPENXMB_RICH_BROWSER
             dismiss_browser_edit_request();
             static_cast<void>(openxmb::integrations::browser_view_command(browser_,"menu"));
 #else
@@ -343,7 +349,7 @@ private:
         if(selected!=action::ok) return result::success;
         using namespace openxmb::integrations;
         const auto option=browser_option_;
-#ifdef _WIN32
+#ifdef OPENXMB_RICH_BROWSER
         if((option==0&&!page_.back)||(option==1&&!page_.forward)) return result::success;
 #endif
         close_browser_options(option!=4&&option!=5&&option!=6);
@@ -387,7 +393,7 @@ private:
         return found==values.end()?fallback:found->second;
     }
     void sync_browser_settings() {
-#ifdef _WIN32
+#ifdef OPENXMB_RICH_BROWSER
         const auto zoom=browser_preference("browser.zoom","1.0");
         const auto downloads=browser_preference("browser.downloads");
         const auto options_key=browser_preference("key.options","43");
