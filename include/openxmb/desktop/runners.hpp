@@ -4,6 +4,7 @@
 #include "openxmb/desktop/session.hpp"
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -27,6 +28,15 @@ struct RunnerDescriptor {
 // Returns all seven supported runners, including actionable missing entries.
 // Probes local files only, never starts an emulator, installs or downloads.
 [[nodiscard]] std::vector<RunnerDescriptor> discover_runners(const RunnerDiscoveryOptions& options = {});
+// Installed libretro core whose file name is `name` (with or without the
+// _libretro suffix), searched in OPENXMB_CORE_DIR, OpenXMB's data and the
+// RetroArch installation's cores folders. Probes files only.
+[[nodiscard]] std::optional<std::filesystem::path> find_libretro_core(const std::string& name,
+    const std::filesystem::path& retroarch_executable = {});
+// Best installed core for unambiguous content (.sfc, .gba, .n64, ...) in
+// preference order; nullopt for ambiguous or unknown content types.
+[[nodiscard]] std::optional<std::filesystem::path> suggest_libretro_core(const std::filesystem::path& content,
+    const std::filesystem::path& retroarch_executable = {});
 struct LaunchPlan {
   bool success{};
   std::string runner, message;

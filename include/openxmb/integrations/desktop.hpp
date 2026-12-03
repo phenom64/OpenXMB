@@ -127,7 +127,14 @@ struct Preferences {
 [[nodiscard]] Preferences load_preferences(const std::filesystem::path& directory = {});
 [[nodiscard]] Result save_preferences(const Preferences& preferences,
                                       const std::filesystem::path& directory = {});
-[[nodiscard]] std::vector<std::filesystem::path> discover_libretro_cores();
+// Directories searched for libretro cores, in priority order: OPENXMB_CORE_DIR
+// (PATH-style list), OpenXMB's own data, the selected RetroArch's cores folder
+// and each platform's usual RetroArch/distribution locations.
+[[nodiscard]] std::vector<std::filesystem::path> libretro_core_directories(
+    const std::filesystem::path& retroarch_executable = {});
+// Loadable cores for this platform only, de-duplicated across directories.
+[[nodiscard]] std::vector<std::filesystem::path> discover_libretro_cores(
+    const std::filesystem::path& retroarch_executable = {});
 [[nodiscard]] ProcessResult launch_libretro(const std::filesystem::path& core,
                                            const std::filesystem::path& content = {});
 

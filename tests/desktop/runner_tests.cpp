@@ -1,4 +1,5 @@
 #include "openxmb/desktop/runners.hpp"
+#include "openxmb/integrations/desktop.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cstdlib>
@@ -27,12 +28,12 @@ RunnerDiscoveryOptions isolated() { RunnerDiscoveryOptions result; result.search
 struct Environment {
 #ifdef _WIN32
   std::map<std::wstring,std::optional<std::wstring>> saved;
-  Environment(){for(const auto* name:{L"USERPROFILE",L"HOME",L"ProgramFiles",L"ProgramFiles(x86)",L"LOCALAPPDATA",L"PATH",L"RPCS3_EXECUTABLE",L"PCSX2_EXECUTABLE",L"STEAM_EXECUTABLE",L"RETROARCH_EXECUTABLE",L"DOLPHIN_EXECUTABLE",L"DUCKSTATION_EXECUTABLE",L"PPSSPP_EXECUTABLE"}){const auto* value=_wgetenv(name);saved[name]=value?std::optional<std::wstring>(value):std::nullopt;_wputenv_s(name,L"");}}
+  Environment(){for(const auto* name:{L"USERPROFILE",L"HOME",L"ProgramFiles",L"ProgramFiles(x86)",L"LOCALAPPDATA",L"SystemDrive",L"PATH",L"RPCS3_EXECUTABLE",L"PCSX2_EXECUTABLE",L"STEAM_EXECUTABLE",L"RETROARCH_EXECUTABLE",L"DOLPHIN_EXECUTABLE",L"DUCKSTATION_EXECUTABLE",L"PPSSPP_EXECUTABLE"}){const auto* value=_wgetenv(name);saved[name]=value?std::optional<std::wstring>(value):std::nullopt;_wputenv_s(name,L"");}}
   ~Environment(){for(const auto& [name,value]:saved)_wputenv_s(name.c_str(),value?value->c_str():L"");}
   void set(const char* key,const fs::path& path){const std::string name(key);const std::wstring wide(name.begin(),name.end());_wputenv_s(wide.c_str(),path.c_str());}
 #else
   std::map<std::string,std::optional<std::string>> saved;
-  Environment(){for(const auto* name:{"USERPROFILE","HOME","ProgramFiles","ProgramFiles(x86)","LOCALAPPDATA","PATH","RPCS3_EXECUTABLE","PCSX2_EXECUTABLE","STEAM_EXECUTABLE","RETROARCH_EXECUTABLE","DOLPHIN_EXECUTABLE","DUCKSTATION_EXECUTABLE","PPSSPP_EXECUTABLE"}){const auto* value=std::getenv(name);saved[name]=value?std::optional<std::string>(value):std::nullopt;unsetenv(name);}}
+  Environment(){for(const auto* name:{"USERPROFILE","HOME","ProgramFiles","ProgramFiles(x86)","LOCALAPPDATA","SystemDrive","PATH","RPCS3_EXECUTABLE","PCSX2_EXECUTABLE","STEAM_EXECUTABLE","RETROARCH_EXECUTABLE","DOLPHIN_EXECUTABLE","DUCKSTATION_EXECUTABLE","PPSSPP_EXECUTABLE"}){const auto* value=std::getenv(name);saved[name]=value?std::optional<std::string>(value):std::nullopt;unsetenv(name);}}
   ~Environment(){for(const auto& [name,value]:saved)if(value)setenv(name.c_str(),value->c_str(),1);else unsetenv(name.c_str());}
   void set(const char* key,const fs::path& path){setenv(key,path.c_str(),1);}
 #endif
@@ -161,9 +162,57 @@ void plans(const fs::path& root) {
   options.executable_overrides["rpcs3"] = root / "missing"; require(!plan_game_launch(game, options), "missing executable override must produce an error");
   require(!fs::exists(root / "injected"), "planning executed content or shell text");
 }
+void libretro_cores(const fs::path& root) {
+#ifdef _WIN32
+  const char* extension = ".dll";
+#elif defined(__APPLE__)
+  const char* extension = ".dylib";
+#else
+  const char* extension = ".so";
+#endif
+  const auto cores = root / "cores";
+  for (const char* name : {"snes9x_libretro", "mgba_libretro", "gambatte_libretro", "Fceumm_Libretro"}) file(cores / (std::string(name) + extension));
+  file(cores / "unrelated.txt"); file(cores / (std::string("snes9x_libretro") + (std::string(extension) == ".so" ? ".dll" : ".so")));
+  const auto previous = std::getenv("OPENXMB_CORE_DIR"); const std::string saved = previous ? previous : std::string();
+#ifdef _WIN32
+  _putenv_s("OPENXMB_CORE_DIR", cores.string().c_str());
+#else
+  setenv("OPENXMB_CORE_DIR", cores.c_str(), 1);
+#endif
+  struct Restore { std::string value; bool had; ~Restore() {
+#ifdef _WIN32
+    _putenv_s("OPENXMB_CORE_DIR", had ? value.c_str() : "");
+#else
+    if (had) setenv("OPENXMB_CORE_DIR", value.c_str(), 1); else unsetenv("OPENXMB_CORE_DIR");
+#endif
+  } } restore{saved, previous != nullptr};
+  const auto discovered = openxmb::integrations::discover_libretro_cores();
+  require(std::ranges::count_if(discovered, [&](const auto& core) { return core.parent_path() == cores; }) == 4, "only this platform's loadable cores may be discovered");
+  require(std::ranges::none_of(discovered, [](const auto& core) { return core.extension() == ".txt"; }), "non-library files were discovered as cores");
+  require(find_libretro_core("snes9x") && find_libretro_core("SNES9X_libretro") && find_libretro_core("fceumm"), "core lookup must accept bare names, the _libretro suffix and any case");
+  require(!find_libretro_core("missing"), "an absent core was found");
+  const auto sfc = suggest_libretro_core("Game.SFC"); require(sfc && sfc->stem() == "snes9x_libretro", "SNES content did not select the installed SNES core");
+  require(suggest_libretro_core("a.gba")->stem() == "mgba_libretro" && suggest_libretro_core("a.gb")->stem() == "gambatte_libretro", "Game Boy family content selected the wrong core");
+  require(suggest_libretro_core("a.nes")->stem() == "Fceumm_Libretro", "NES content did not select an installed core");
+  require(!suggest_libretro_core("a.n64") && !suggest_libretro_core("a.iso") && !suggest_libretro_core("a.cue") && !suggest_libretro_core("noextension"), "uninstalled or ambiguous content types must not be guessed");
+
+  auto options = isolated();
+  const auto retroarch = root / "retroarch fixture.exe"; file(retroarch, true); options.executable_overrides["retroarch"] = retroarch;
+  const auto rom = root / "Game.sfc"; file(rom);
+  Game game; game.runner = "retroarch"; game.content = rom;
+  const auto automatic = plan_game_launch(game, options);
+  require(bool(automatic) && automatic.arguments == std::vector<std::string>{text(retroarch), "-f", "-L", text(fs::weakly_canonical(*find_libretro_core("snes9x"))), text(rom)}, "RetroArch launch without a chosen core must select the matching installed core");
+  game.core = "mgba"; game.content = root / "Game.gba"; file(game.content);
+  const auto named = plan_game_launch(game, options);
+  require(bool(named) && named.arguments[3] == text(fs::weakly_canonical(*find_libretro_core("mgba"))), "a bare core name must resolve to the installed core library");
+  game.core = "not-installed";
+  const auto missing = plan_game_launch(game, options); require(!missing && missing.message.find("not installed") != std::string::npos, "an unknown bare core name must be reported");
+  game.core.clear(); game.content = root / "Game.n64"; file(game.content);
+  const auto none = plan_game_launch(game, options); require(!none && none.message.find(".n64") != std::string::npos, "unmatched content must name the extension it cannot run");
+}
 }
 int main() {
   const auto root = fs::weakly_canonical(fs::temp_directory_path()) / ("openxmb-runners-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-  try { conventional_rpcS3(root/"conventional");discovery(root / "discovery"); plans(root / "plans"); fs::remove_all(root); std::cout << "Runner discovery and literal launch-plan checks passed\n"; }
+  try { conventional_rpcS3(root/"conventional");discovery(root / "discovery"); plans(root / "plans"); libretro_cores(root / "cores"); fs::remove_all(root); std::cout << "Runner discovery and literal launch-plan checks passed\n"; }
   catch (const std::exception& error) { fs::remove_all(root); std::cerr << error.what() << '\n'; return 1; }
 }
