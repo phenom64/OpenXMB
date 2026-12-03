@@ -763,9 +763,14 @@ GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, Game
   GameDiscovery result;
   std::size_t examined=0;
   std::set<std::string> seen;
+  // Directory order is file-system defined (APFS differs from NTFS/ext4): a
+  // manifest describing the same game always replaces an earlier bare entry.
+  std::map<std::string,std::size_t> positions;
   const auto accept=[&](Game value,bool manifest=false) {
     const auto identity=game_identity(value);
-    if(seen.insert(identity).second)result.push_back({std::move(value),manifest});
+    if(seen.insert(identity).second){positions[identity]=result.size();result.push_back({std::move(value),manifest});return;}
+    if(const auto at=positions.find(identity);manifest&&at!=positions.end()&&!result[at->second].refresh_metadata)
+      result[at->second]={std::move(value),true};
   };
   if(options.registered_rpcs3) for (const auto &path : rpcs3_registered_paths(options.rpcs3_executable)) {
     if (++examined > 10000) throw std::runtime_error("Game scan exceeded 10000 entries; choose narrower roots");
