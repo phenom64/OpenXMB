@@ -240,10 +240,38 @@ void matching(const fs::path& root) {
   const auto ambiguous = client.match({"doom"}, secret);
   require(!ambiguous && ambiguous.message.find("Several") != std::string::npos, "ambiguous title was guessed");
   require(!client.match({"???"}, secret), "empty match key was searched");
+  require(steamgriddb_match_title("Batman: Arkham Asylum \xE2\x80\x93 Game of the Year Edition") == "batman arkham asylum game of the year edition", "en dash separates words");
+  require(steamgriddb_match_title("\xE2\x80\x98Splosion Man\xC2\xA0(R)") == "splosion man", "left quote, no-break space and (R) normalisation");
+  require(!steam.retry_later && !ambiguous.retry_later && !client.match({"Unknown", 99}, secret).retry_later, "definitive answers must not request a retry");
+  no_secret(root);
+}
+// Automatic artwork distinguishes "no answer yet" from "no match": rate
+// limits, server errors, rejected keys and offline transports must ask the
+// caller to back off rather than recording the game as permanently attempted.
+void transient_failures(const fs::path& root) {
+  std::uint64_t now = 1'800'000'000; long status = 429; bool offline = false; unsigned calls = 0;
+  HttpTransport transport = [&](const HttpRequest&) -> HttpResponse { ++calls; if (offline) return {false, 0, {}, "The HTTPS request failed."}; return {false, status, {}, {}}; };
+  SteamGridDB client(root, transport, [&] { return now; });
+  for (const long code : {429L, 500L, 503L, 401L, 403L}) {
+    status = code;
+    const auto match = client.match({"Transient " + std::to_string(code)}, secret);
+    require(!match && match.retry_later, "transient search failure was reported as a definitive miss");
+    const auto steam = client.match({"Steam " + std::to_string(code), 1234u + static_cast<std::uint32_t>(code)}, secret);
+    require(!steam && steam.retry_later, "transient Steam ID failure was reported as a definitive miss");
+    const auto assets = client.assets(77 + static_cast<std::uint64_t>(code), SteamGridDBRole::logo, secret);
+    require(!assets && assets.retry_later, "transient asset failure was reported as a definitive miss");
+  }
+  status = 429; const auto before = calls;
+  require(client.match({"Transient 429"}, secret).retry_later && calls == before, "a remembered 429 must still ask the caller to back off without a request");
+  offline = true;
+  require(client.match({"Offline title"}, secret).retry_later, "offline lookup was reported as a definitive miss");
+  offline = false; status = 404;
+  const auto missing = client.match({"Absent", 4321}, secret);
+  require(!missing && !missing.retry_later, "HTTP 404 is a definitive answer");
   no_secret(root);
 }
 int main() {
   const auto root = fs::weakly_canonical(fs::temp_directory_path()) / ("openxmb-sgdb-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-  try { provider(root / "provider"); failures(root / "failures"); image_formats(root / "formats"); roles_and_bounds(root / "bounds"); pagination(root / "pagination"); matching(root / "matching"); fs::remove_all(root); std::cout << "SteamGridDB selection, cache and native-priority checks passed\n"; }
+  try { provider(root / "provider"); failures(root / "failures"); image_formats(root / "formats"); roles_and_bounds(root / "bounds"); pagination(root / "pagination"); matching(root / "matching"); transient_failures(root / "transient"); fs::remove_all(root); std::cout << "SteamGridDB selection, cache and native-priority checks passed\n"; }
   catch (const std::exception& error) { fs::remove_all(root); std::cerr << error.what() << '\n'; return 1; }
 }
