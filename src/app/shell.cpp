@@ -3429,6 +3429,14 @@ namespace app
         if(background_only) {
             return;
         }
+        // Option lists opened by Triangle close on Triangle (PS3 options menu).
+        struct options_menu_marker {
+            std::vector<std::unique_ptr<app::component>>& list; std::size_t first; bool active;
+            ~options_menu_marker() {
+                if(active) for(auto i=first;i<list.size();++i)
+                    if(auto* panel=dynamic_cast<app::choice_overlay*>(list[i].get()))panel->set_close_on_options(true);
+            }
+        } options_marker{overlays,overlays.size(),event.action==action::options};
 
         for(int i=static_cast<int>(overlays.size())-1; i >= 0; i--) {
             auto& e = overlays[i];

@@ -64,6 +64,11 @@ choice_overlay::choice_overlay(std::vector<std::string> choices, unsigned int se
 
 result choice_overlay::on_action(action action) {
     switch(action) {
+        case action::options:
+            if(!close_on_options) {
+                return result::success | result::error_rumble;
+            }
+            [[fallthrough]];
         case action::cancel:
             if(cancel_callback) {
                 cancel_callback();
