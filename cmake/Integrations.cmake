@@ -35,7 +35,18 @@ if(WIN32)
     message(WARNING "Windows Graphics Capture is disabled: screenshots use conservative visible-screen sampling and may be unavailable with other overlays.")
   endif()
 elseif(APPLE)
-  target_link_libraries(openxmb_integrations PUBLIC "-framework ApplicationServices")
+  # Objective-C++ adapters: NSPanel overlay, Carbon shortcut, CGWindowList
+  # identity and ScreenCaptureKit capture (deployment target 15.0).
+  enable_language(OBJCXX)
+  set(_openxmb_macos_sources
+    "${_openxmb_integrations_root}/src/integrations/macos_overlay.mm"
+    "${_openxmb_integrations_root}/src/integrations/macos_session_window.mm")
+  target_sources(openxmb_integrations PRIVATE ${_openxmb_macos_sources})
+  set_source_files_properties(${_openxmb_macos_sources} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  set_target_properties(openxmb_integrations PROPERTIES OBJCXX_STANDARD 23 OBJCXX_STANDARD_REQUIRED ON)
+  target_link_libraries(openxmb_integrations PUBLIC "-framework ApplicationServices" "-framework AppKit"
+    "-framework QuartzCore" "-framework CoreGraphics" "-framework ImageIO" "-framework Carbon"
+    "-framework ScreenCaptureKit" "-framework UniformTypeIdentifiers")
 else()
   find_package(X11 REQUIRED)
   find_package(PkgConfig REQUIRED)

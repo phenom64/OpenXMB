@@ -46,7 +46,7 @@ module;
 #include <ctime>
 #include <SDL2/SDL.h>
 #undef main
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
 #include <SDL2/SDL_syswm.h>
 #endif
 #ifdef _WIN32
@@ -2223,7 +2223,9 @@ namespace app
             if(GetMonitorInfoW(monitor,&info))
                 return openxmb::integrations::OverlayBounds{info.rcMonitor.left,info.rcMonitor.top,
                     static_cast<unsigned>(info.rcMonitor.right-info.rcMonitor.left),static_cast<unsigned>(info.rcMonitor.bottom-info.rcMonitor.top)};
-#elif defined(__linux__)
+#elif defined(__linux__) || defined(__APPLE__)
+            // X11 root pixels and macOS global top-left points both match
+            // SDL display bounds.
             if(const auto client=openxmb::integrations::session_window_bounds(target)) {
                 const auto center_x=client->x+static_cast<int>(client->width/2),center_y=client->y+static_cast<int>(client->height/2);
                 for(int display=0;display<SDL_GetNumVideoDisplays();++display) {
@@ -2333,11 +2335,17 @@ namespace app
             }
         }
 #endif
-#ifdef __linux__
+#if defined(__linux__) || defined(__APPLE__)
         if(!win->config.headless && !games->shell_handle) {
             SDL_SysWMinfo info{};SDL_VERSION(&info.version);
+#ifdef __APPLE__
+            // NSWindow*, used to compare the shell with the session window.
+            if(SDL_GetWindowWMInfo(win->win.get(),&info)&&info.subsystem==SDL_SYSWM_COCOA)
+                games->shell_handle=reinterpret_cast<std::uintptr_t>(info.info.cocoa.window);
+#else
             if(SDL_GetWindowWMInfo(win->win.get(),&info)&&info.subsystem==SDL_SYSWM_X11)
                 games->shell_handle=static_cast<std::uintptr_t>(info.info.x11.window);
+#endif
         }
         const auto chord=active&&!win->config.headless?config::CONFIG.preference("session.hotkey","Ctrl+Shift+F1"):std::string{};
         if(chord!=games->hotkey_setting) {
@@ -2356,7 +2364,7 @@ namespace app
         // Keep the shell covering startup. Launch success identifies a process,
         // not a mapped, focused window. Only hand off to the session's validated
         // window, and minimise after its client actually covers the shell.
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
         if(games->launch_handoff&&!win->config.headless) {
             const auto now=std::chrono::steady_clock::now();
             auto& handoff=*games->launch_handoff;
@@ -2464,6 +2472,8 @@ namespace app
                         case VK_CAPITAL:code=SDLK_CAPSLOCK;break;
                         default:break;
                     }
+#elif defined(__APPLE__)
+                    code=macos_overlay_key(input.virtual_key);
 #elif defined(__linux__)
                     code=x11_overlay_key(input.virtual_key);
 #endif
@@ -2473,6 +2483,8 @@ namespace app
                         if(input.modifiers&MOD_CONTROL)key.mod|=KMOD_CTRL;
                         if(input.modifiers&MOD_SHIFT)key.mod|=KMOD_SHIFT;
                         if(input.modifiers&MOD_ALT)key.mod|=KMOD_ALT;
+#elif defined(__APPLE__)
+                        key.mod=macos_overlay_modifiers(input.modifiers);
 #elif defined(__linux__)
                         key.mod=x11_overlay_modifiers(input.modifiers);
 #endif

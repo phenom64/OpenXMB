@@ -52,6 +52,17 @@ int main()try{
   require(bool(hotkey.configure(3)),"F3 registration failed");fixture.chord(true);fixture.tap(XK_F3);require(drain(hotkey)==1,"F3 delivery failed");fixture.chord(false);
   setenv("XDG_SESSION_TYPE","wayland",1);require(!hotkey.configure(3),"Wayland silently registered an Xwayland shortcut");unsetenv("XDG_SESSION_TYPE");setenv("WAYLAND_DISPLAY","isolated-wayland-marker",1);require(!hotkey.configure(3),"Wayland environment silently registered an Xwayland shortcut");unsetenv("WAYLAND_DISPLAY");conflict.stop();fixture.unchanged();
   std::cout<<"Isolated X11 passive hotkey delivery, hold/rapid edges, locks, conflict, teardown and unchanged focus/input policy passed\n";
+#elif defined(__APPLE__)
+  // Carbon hot keys need a window-server session; headless runners may refuse
+  // registration, which must then fail closed with a message.
+  require(!hotkey.configure(0)&&!hotkey.configure(5),"invalid function-key number accepted");
+  if(const auto configured=hotkey.configure(1);configured){
+    require(hotkey.take_presses()==0,"a fresh registration reported presses");
+    require(bool(hotkey.configure(2)),"reconfigure to F2 failed");
+    SessionHotkey other;require(bool(other.configure(1)),"reconfigure did not release the F1 registration");other.stop();
+    hotkey.stop();require(hotkey.take_presses()==0,"stopped listener reported presses");
+    std::cout<<"macOS Carbon hotkey registration, reconfigure and release passed\n";
+  } else {require(!configured.message.empty(),"refused registration had no message");std::cout<<"macOS hotkey unavailable here: "<<configured.message<<"\n";}
 #else
   require(!hotkey.configure(1)&&hotkey.take_presses()==0,"unsupported platform reported a working X11 listener");hotkey.stop();std::cout<<"Unsupported-platform hotkey fallback passed\n";
 #endif

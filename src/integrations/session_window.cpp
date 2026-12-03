@@ -350,7 +350,8 @@ SessionCaptureResult capture_session_window(const SessionWindowTarget& target,co
   return write_png(destination,rgba,before->width,before->height,cancellation)?SessionCaptureResult{CaptureState::saved,"Visible X11 session window captured."}:SessionCaptureResult{CaptureState::unavailable,cancellation.stop_requested()?"Screenshot capture cancelled.":"Could not encode or publish the PNG screenshot; libpng16 and a writable destination are required."};
 }
 }
-#else
+#elif !defined(__APPLE__)
+// macOS: macos_session_window.mm.
 namespace openxmb::integrations {
 std::optional<SessionWindowTarget> find_session_window(std::int64_t) { return {}; }
 std::optional<SessionWindowBounds> session_window_bounds(const SessionWindowTarget&) {return {};}

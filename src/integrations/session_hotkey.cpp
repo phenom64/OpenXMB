@@ -5,6 +5,9 @@
 #include <xcb/xcbext.h>
 #include <X11/extensions/XKBproto.h>
 #endif
+#ifdef __APPLE__
+#include "macos_support.hpp"
+#endif
 namespace openxmb::integrations {
 struct SessionHotkey::Impl {
   std::thread::id owner{std::this_thread::get_id()};
@@ -15,6 +18,9 @@ struct SessionHotkey::Impl {
     if(x&&*x&&key)(void)x->check(xcb_ungrab_key_checked(x->c,key,x->screen->root,XCB_MOD_MASK_ANY));
     x.reset();key=0;held=false;
   }
+#elif defined(__APPLE__)
+  std::unique_ptr<macos_detail::Hotkey> hotkey;
+  void release()noexcept{hotkey.reset();}
 #else
   void release()noexcept{}
 #endif
@@ -73,6 +79,10 @@ Result SessionHotkey::configure(unsigned key){
     if(!subset)break;
   }
   return {true,"X11 session shortcut registered."};
+#elif defined(__APPLE__)
+  Result error{true,{}};
+  impl_->hotkey=macos_detail::make_hotkey(key,error);
+  return impl_->hotkey?Result{true,"macOS session shortcut registered."}:error;
 #else
   return {false,"Global session shortcut is unavailable on this platform."};
 #endif
@@ -91,6 +101,8 @@ unsigned SessionHotkey::take_presses(){
     else if(!impl_->held){impl_->held=true;++presses;}
   }
   return presses;
+#elif defined(__APPLE__)
+  return impl_->hotkey?impl_->hotkey->take_presses():0;
 #else
   return 0;
 #endif

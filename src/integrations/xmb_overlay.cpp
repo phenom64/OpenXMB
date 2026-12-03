@@ -7,6 +7,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#ifdef __APPLE__
+#include "overlay_backend.hpp"
+#endif
 #ifdef __linux__
 #include "x11_support.hpp"
 #include <xcb/render.h>
@@ -320,6 +323,9 @@ struct XmbOverlay::Impl {
   void release()noexcept{callback={};if(x){if(gc)xcb_free_gc(x->c,gc);if(window)xcb_destroy_window(x->c,window);if(colormap)xcb_free_colormap(x->c,colormap);xcb_flush(x->c);}x.reset();window=colormap=gc=0;pixels.clear();held.fill(false);has_frame=false;passive=false;display_dirty=false;root_width=root_height=0;owner={};}
   ~Impl(){release();}
 };
+#elif defined(__APPLE__)
+// The NSPanel host lives in macos_overlay.mm behind detail::OverlayBackend.
+struct XmbOverlay::Impl { std::unique_ptr<detail::OverlayBackend> backend; OverlayStats stats{}; };
 #else
 struct XmbOverlay::Impl { OverlayStats stats{}; };
 #endif
@@ -393,6 +399,11 @@ Result XmbOverlay::prepare(OverlayBounds bounds,OverlayCallback callback,Overlay
     if(!x.property(impl_->window,"WM_PROTOCOLS",XCB_ATOM_ATOM,protocols)||!x.property(impl_->window,"_NET_WM_WINDOW_TYPE",XCB_ATOM_ATOM,type)||!x.property(impl_->window,"_NET_WM_STATE",XCB_ATOM_ATOM,state)||!x.property(impl_->window,"_NET_WM_PID",XCB_ATOM_CARDINAL,pid)){impl_->release();return {false,"X11 could not configure the overlay window."};}
   }
   impl_->bounds=bounds;impl_->callback=std::move(callback);impl_->owner=std::this_thread::get_id();impl_->stats={};impl_->pixels.resize(row*bounds.height);(void)conversion_table();return {true,{}};
+#elif defined(__APPLE__)
+  if(!frame_bytes(bounds.width,bounds.height,static_cast<std::size_t>(bounds.width)*4,frame_limit))return {false,"The overlay size is invalid or exceeds the supported memory limit."};
+  impl_->backend.reset();impl_->stats={};Result error{true,{}};
+  impl_->backend=detail::make_macos_overlay(bounds,std::move(callback),passive,error);
+  return impl_->backend?Result{true,{}}:error;
 #else
   (void)bounds;(void)passive;return {false,"Transparent overlay is unavailable on this platform."};
 #endif
@@ -413,6 +424,9 @@ Result XmbOverlay::resize(OverlayBounds bounds) {
   if(auto failure=x11_failure(x,xcb_configure_window_checked(x.c,impl_->window,XCB_CONFIG_WINDOW_X|XCB_CONFIG_WINDOW_Y|XCB_CONFIG_WINDOW_WIDTH|XCB_CONFIG_WINDOW_HEIGHT,values));!failure.empty())
     return {false,"X11 could not resize the overlay"+failure+"."};
   impl_->pixels.resize(row*bounds.height);impl_->bounds=bounds;impl_->has_frame=false;impl_->display_dirty=false;return {true,{}};
+#elif defined(__APPLE__)
+  if(!impl_->backend)return {false,"The overlay is not prepared."};
+  return impl_->backend->resize(bounds);
 #else
   return {false,"Transparent overlay is unavailable on this platform."};
 #endif
@@ -440,6 +454,9 @@ Result XmbOverlay::present(std::span<const std::uint8_t> bgra,unsigned width,uns
   if(auto failure=impl_->upload();!failure.empty())return {false,"X11 could not present the transparent overlay"+failure+"."};
   if(impl_->passive&&impl_->mapped())impl_->raise();
   xcb_flush(x.c);const auto end=std::chrono::steady_clock::now();++impl_->stats.frames;impl_->stats.conversion_ns+=std::chrono::duration_cast<std::chrono::nanoseconds>(ready-begin).count();impl_->stats.present_ns+=std::chrono::duration_cast<std::chrono::nanoseconds>(end-ready).count();impl_->has_frame=true;return {true,{}};
+#elif defined(__APPLE__)
+  if(!impl_->backend)return {false,"The overlay is not prepared."};
+  auto presented=impl_->backend->present(bgra,width,height,stride);if(presented)impl_->stats=impl_->backend->stats();return presented;
 #else
   (void)bgra;(void)width;(void)height;(void)stride;return {false,"Transparent overlay is unavailable on this platform."};
 #endif
@@ -467,6 +484,10 @@ Result XmbOverlay::show(bool activate,const std::optional<SessionWindowTarget>& 
   if(activate&&!x.activate(impl_->window)){hide();return {false,"The window manager could not receive the _NET_ACTIVE_WINDOW request."};}
   for(unsigned tries=0;tries<20;++tries){impl_->pump();x11_detail::Reply<xcb_get_input_focus_reply_t> focus{xcb_get_input_focus_reply(x.c,xcb_get_input_focus(x.c),nullptr)};if(impl_->mapped()&&(!activate||(focus&&focus->focus==impl_->window&&x.active(impl_->window)))){if(impl_->passive)impl_->raise();if(auto failure=impl_->upload();!failure.empty()){hide();return {false,"The X11 overlay frame could not be restored after mapping"+failure+"."};}return {true,{}};}std::this_thread::sleep_for(std::chrono::milliseconds(5));}
   hide();return {false,activate?"The X11 window manager did not grant overlay focus within 100 ms of the _NET_ACTIVE_WINDOW request.":"The X11 overlay was not viewable within 100 ms of mapping."};
+#elif defined(__APPLE__)
+  (void)foreground_session;
+  if(!impl_->backend)return {false,"The overlay is not prepared."};
+  return impl_->backend->show(activate);
 #else
   (void)activate;(void)foreground_session;return {false,"Transparent overlay is unavailable on this platform."};
 #endif
@@ -478,6 +499,8 @@ bool XmbOverlay::display_changed()const{
   return current&&!EqualRect(&*current,&impl_->monitor);
 #elif defined(__linux__)
   if(!impl_->window||!impl_->on_owner())return false;impl_->pump();return impl_->display_dirty;
+#elif defined(__APPLE__)
+  return impl_->backend&&impl_->backend->display_changed();
 #else
   return false;
 #endif
@@ -487,6 +510,8 @@ void XmbOverlay::hide(){
   if(impl_->window&&impl_->on_owner())ShowWindow(impl_->window,SW_HIDE);
 #elif defined(__linux__)
   if(impl_->window&&impl_->on_owner()){xcb_unmap_window(impl_->x->c,impl_->window);xcb_flush(impl_->x->c);impl_->held.fill(false);}
+#elif defined(__APPLE__)
+  if(impl_->backend)impl_->backend->hide();
 #endif
 }
 bool XmbOverlay::visible()const{
@@ -494,6 +519,8 @@ bool XmbOverlay::visible()const{
   return impl_->window&&IsWindowVisible(impl_->window);
 #elif defined(__linux__)
   if(!impl_->on_owner())return false;impl_->pump();return impl_->mapped();
+#elif defined(__APPLE__)
+  return impl_->backend&&impl_->backend->visible();
 #else
   return false;
 #endif
@@ -503,6 +530,8 @@ bool XmbOverlay::focused()const{
   return impl_->window&&GetForegroundWindow()==impl_->window;
 #elif defined(__linux__)
   if(!impl_->window||!impl_->on_owner())return false;impl_->pump();x11_detail::Reply<xcb_get_input_focus_reply_t> focus{xcb_get_input_focus_reply(impl_->x->c,xcb_get_input_focus(impl_->x->c),nullptr)};return impl_->mapped()&&focus&&focus->focus==impl_->window;
+#elif defined(__APPLE__)
+  return impl_->backend&&impl_->backend->focused();
 #else
   return false;
 #endif
@@ -512,6 +541,8 @@ std::uintptr_t XmbOverlay::native_handle()const{
   return reinterpret_cast<std::uintptr_t>(impl_->window);
 #elif defined(__linux__)
   return impl_->window;
+#elif defined(__APPLE__)
+  return impl_->backend?impl_->backend->native_handle():0;
 #else
   return 0;
 #endif

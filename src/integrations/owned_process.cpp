@@ -11,6 +11,9 @@
 #ifdef __linux__
 #include "linux_process_identity.hpp"
 #endif
+#ifdef __APPLE__
+#include "macos_support.hpp"
+#endif
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -35,7 +38,7 @@ struct OwnedProcess::State {
   std::uint64_t creation{};
   ~State() { if (handle) CloseHandle(handle); }
 #endif
-#ifdef __linux__
+#if defined(__linux__)||defined(__APPLE__)
   std::uint64_t creation{};
 #endif
   void refresh() {
@@ -169,7 +172,7 @@ std::int64_t OwnedProcess::id() const noexcept { return state_->pid; }
 ProcessObservation OwnedProcess::observe() const {
   std::lock_guard lock(state_->mutex); state_->refresh();
   auto observation=state_->observation;
-#if defined(_WIN32) || defined(__linux__)
+#if defined(_WIN32) || defined(__linux__) || defined(__APPLE__)
   observation.process_creation=state_->creation;
 #endif
   return observation;
@@ -282,6 +285,8 @@ OwnedProcessLaunch launch_owned_process(const std::vector<std::string>& argument
   state->pid = pid;
 #ifdef __linux__
   state->creation=linux_detail::process_creation(pid).value_or(0);
+#elif defined(__APPLE__)
+  state->creation=macos_detail::process_creation(pid).value_or(0);
 #endif
 #endif
   auto process = std::shared_ptr<OwnedProcess>(new OwnedProcess(state));
