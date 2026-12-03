@@ -5,6 +5,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <Carbon/Carbon.h>
 #include <libproc.h>
+#include <sys/proc.h>
 #include <sys/proc_info.h>
 #include <unistd.h>
 #include <algorithm>

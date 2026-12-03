@@ -561,11 +561,11 @@ fs::path make_cache(const fs::path &original) {
 // Bytes, modification time and shape of every entry below root (fixtures only).
 std::map<fs::path, std::string> tree(const fs::path &root) {
   std::map<fs::path, std::string> result;
-  result["."] = "D" + std::to_string(fs::last_write_time(root).time_since_epoch().count());
+  result["."] = "D" + std::to_string(static_cast<long long>(fs::last_write_time(root).time_since_epoch().count()));
   for (const auto &entry : fs::recursive_directory_iterator(root)) {
     const auto relative = entry.path().lexically_relative(root);
     // Enumeration timestamps of directories are lazily refreshed on NTFS; read the real ones.
-    const auto time = std::to_string(fs::last_write_time(entry.path()).time_since_epoch().count());
+    const auto time = std::to_string(static_cast<long long>(fs::last_write_time(entry.path()).time_since_epoch().count()));
     result[relative] = entry.is_directory() ? "D" + time : "F" + time + read(entry.path());
   }
   return result;
