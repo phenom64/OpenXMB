@@ -5448,3 +5448,60 @@ msgstr "पूर्वाह्न"
 
 msgid "PM"
 msgstr "अपराह्न"
+
+msgid "Libretro Cores"
+msgstr "libretro कोर"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "libretro बिल्डबॉट से डाउनलोड हो रहा है"
+
+msgid "Preparing"
+msgstr "तैयारी हो रही है"
+
+msgid "Downloading"
+msgstr "डाउनलोड हो रहा है"
+
+msgid "Verifying"
+msgstr "जाँच हो रही है"
+
+msgid "Installing"
+msgstr "इंस्टॉल हो रहा है"
+
+msgid "{} is ready."
+msgstr "{} तैयार है।"
+
+msgid "Choose the game again to start it."
+msgstr "गेम शुरू करने के लिए उसे दोबारा चुनें।"
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "डाउनलोड पूरा नहीं हो सका। इंस्टॉल किए गए कोर सुरक्षित हैं।"
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "libretro बिल्डबॉट पर इस सिस्टम पर इस गेम के लिए कोई डाउनलोड योग्य कोर नहीं है। RetroArch में कोई कोर इंस्टॉल करें या गेम की सेटिंग में चुनें।"
+
+msgid "Download Core"
+msgstr "कोर डाउनलोड करें"
+
+msgid "Not Now"
+msgstr "अभी नहीं"
+
+msgid "Download"
+msgstr "डाउनलोड करें"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "{} को आधिकारिक libretro बिल्डबॉट से OpenXMB के अपने कोर फ़ोल्डर में डाउनलोड करें? बिल्डबॉट की फ़ाइलें हस्ताक्षरित नहीं होतीं। RetroArch से इंस्टॉल किए गए कोर नहीं बदलेंगे।"
+
+msgid "Update Cores"
+msgstr "कोर अपडेट करें"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB ने अभी तक कोई कोर डाउनलोड नहीं किया है। जिस गेम को कोर चाहिए, उस पर \"कोर डाउनलोड करें\" चुनें।"
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "OpenXMB द्वारा पहले डाउनलोड किए गए कोर को उनके नवीनतम संस्करणों पर ताज़ा करें।"
+
+msgid "No download is available for this core on this system."
+msgstr "इस सिस्टम पर इस कोर के लिए कोई डाउनलोड उपलब्ध नहीं है।"
+
+msgid "The core download failed."
+msgstr "कोर डाउनलोड विफल रहा।"

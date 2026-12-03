@@ -5450,3 +5450,60 @@ msgstr "AM"
 
 msgid "PM"
 msgstr "PM"
+
+msgid "Libretro Cores"
+msgstr "Libretro-Cores"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "Download vom libretro-Buildbot"
+
+msgid "Preparing"
+msgstr "Vorbereiten"
+
+msgid "Downloading"
+msgstr "Wird heruntergeladen"
+
+msgid "Verifying"
+msgstr "Überprüfen"
+
+msgid "Installing"
+msgstr "Installieren"
+
+msgid "{} is ready."
+msgstr "{} ist bereit."
+
+msgid "Choose the game again to start it."
+msgstr "Wähle das Spiel erneut aus, um es zu starten."
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "Der Download konnte nicht abgeschlossen werden. Installierte Cores bleiben erhalten."
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "Der libretro-Buildbot hat für dieses Spiel auf diesem System keinen herunterladbaren Core. Installiere einen Core in RetroArch oder wähle einen in den Spieleinstellungen."
+
+msgid "Download Core"
+msgstr "Core herunterladen"
+
+msgid "Not Now"
+msgstr "Nicht jetzt"
+
+msgid "Download"
+msgstr "Herunterladen"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "{} vom offiziellen libretro-Buildbot in den eigenen Core-Ordner von OpenXMB herunterladen? Buildbot-Dateien sind nicht signiert. Mit RetroArch installierte Cores bleiben unverändert."
+
+msgid "Update Cores"
+msgstr "Cores aktualisieren"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB hat noch keine Cores heruntergeladen. Wähle „Core herunterladen“ bei einem Spiel, das einen benötigt."
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "Die zuvor von OpenXMB heruntergeladenen Cores auf den neuesten Stand bringen."
+
+msgid "No download is available for this core on this system."
+msgstr "Für diesen Core ist auf diesem System kein Download verfügbar."
+
+msgid "The core download failed."
+msgstr "Der Core-Download ist fehlgeschlagen."

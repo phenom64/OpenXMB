@@ -5448,3 +5448,60 @@ msgstr "AM"
 
 msgid "PM"
 msgstr "PM"
+
+msgid "Libretro Cores"
+msgstr "Cores libretro"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "Téléchargement depuis le buildbot libretro"
+
+msgid "Preparing"
+msgstr "Préparation"
+
+msgid "Downloading"
+msgstr "Téléchargement"
+
+msgid "Verifying"
+msgstr "Vérification"
+
+msgid "Installing"
+msgstr "Installation"
+
+msgid "{} is ready."
+msgstr "{} est prêt."
+
+msgid "Choose the game again to start it."
+msgstr "Choisissez à nouveau le jeu pour le lancer."
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "Le téléchargement n’a pas pu aboutir. Les cores installés ont été conservés."
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "Le buildbot libretro ne propose aucun core téléchargeable pour ce jeu sur ce système. Installez un core dans RetroArch ou choisissez-en un dans les réglages du jeu."
+
+msgid "Download Core"
+msgstr "Télécharger le core"
+
+msgid "Not Now"
+msgstr "Plus tard"
+
+msgid "Download"
+msgstr "Télécharger"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "Télécharger {} depuis le buildbot officiel libretro vers le dossier de cores propre à OpenXMB ? Les fichiers du buildbot ne sont pas signés. Les cores installés avec RetroArch ne sont pas modifiés."
+
+msgid "Update Cores"
+msgstr "Mettre à jour les cores"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB n’a encore téléchargé aucun core. Choisissez « Télécharger le core » sur un jeu qui en a besoin."
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "Actualiser les cores déjà téléchargés par OpenXMB vers leurs dernières versions."
+
+msgid "No download is available for this core on this system."
+msgstr "Aucun téléchargement n’est disponible pour ce core sur ce système."
+
+msgid "The core download failed."
+msgstr "Le téléchargement du core a échoué."

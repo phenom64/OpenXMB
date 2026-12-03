@@ -2237,8 +2237,8 @@ namespace app
         }
         std::string list;
         for(const auto& name:names)list+=(list.empty()?"":", ")+openxmb::desktop::libretro_core_base_name(name);
-        auto text=reason.empty()?std::string{}:reason+"\n\n";
-        text+="Download "+list+" from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed.";
+        auto text=reason.empty()?std::string{} : ::openxmb::localization::shell_locale::translate(reason)+"\n\n";
+        text+=std::vformat(::openxmb::localization::shell_locale::translate("Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."),std::make_format_args(list));
         emplace_overlay<app::message_overlay>("Download Core",text,std::vector<std::string>{"Not Now","Download"},[this,names=std::move(names)](unsigned index) {
             if(index)emplace_overlay<app::core_download>(names);
         });
