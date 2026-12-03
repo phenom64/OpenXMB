@@ -83,7 +83,7 @@ inline constexpr std::array<RootCategoryDefinition, 10> kRootCategories{{
      "xmb.icon.category.music"},
     {RootCategoryId::video, "root.category.video", "Video",
      "xmb.icon.category.video"},
-    {RootCategoryId::tv,"root.category.tv","TV / Video Services","xmb.icon.category.tv"},
+    {RootCategoryId::tv,"root.category.tv","TV/Video Services","xmb.icon.category.tv"},
     {RootCategoryId::game, "root.category.game", "Game",
      "xmb.icon.category.game"},
     {RootCategoryId::network, "root.category.network", "Network",

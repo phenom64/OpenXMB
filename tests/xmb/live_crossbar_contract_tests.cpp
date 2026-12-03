@@ -30,7 +30,7 @@ void test_root_order_and_assets() {
       std::string_view{"Photo"},
       std::string_view{"Music"},
       std::string_view{"Video"},
-      std::string_view{"TV / Video Services"},
+      std::string_view{"TV/Video Services"},
       std::string_view{"Game"},
       std::string_view{"Network"},
       std::string_view{"PlayStation Network"},

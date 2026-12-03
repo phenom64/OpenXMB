@@ -129,7 +129,7 @@
       }
     },
     "tv-services": {
-      "description": "TV / Video Services category (duplicate browser removed)",
+      "description": "TV/Video Services category (duplicate browser removed)",
       "pattern": "tv-services-{:05d}.png",
       "env": {
         "OPENXMB_INITIAL_CATEGORY": "tv"

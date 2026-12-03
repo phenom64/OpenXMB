@@ -760,7 +760,7 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
                 });return result::success;
             },"Watch YouTube",true));
         rows.push_back(make_simple<menu::files_menu>("Video Library",asset_directory/"icons/theme/icon_video.png",loader,xmb,config::CONFIG.videos_path(),loader,menu::files_menu_profile::video));
-        session_menu(1,panel_menu("TV / Video Services",asset_directory/"icons/theme/icon_tv.png",std::move(rows)),
+        session_menu(1,panel_menu("TV/Video Services",asset_directory/"icons/theme/icon_tv.png",std::move(rows)),
             "Quit App",asset_directory/"icons/actions/quit_session.png",
             [host=xmb] {host->quit_session();return result::success;});
     }
