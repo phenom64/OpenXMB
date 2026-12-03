@@ -5430,3 +5430,9 @@ msgstr "Appuyez sur {ok} pour saisir un nom d’utilisateur. Appuyez sur {right}
 
 msgid "Credits"
 msgstr "Crédits"
+
+msgid "AM"
+msgstr "AM"
+
+msgid "PM"
+msgstr "PM"

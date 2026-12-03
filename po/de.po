@@ -5432,3 +5432,9 @@ msgstr "Drücken Sie {ok}, um einen Benutzernamen einzugeben. Drücken Sie {righ
 
 msgid "Credits"
 msgstr "Mitwirkende"
+
+msgid "AM"
+msgstr "AM"
+
+msgid "PM"
+msgstr "PM"

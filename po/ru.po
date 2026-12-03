@@ -5176,3 +5176,9 @@ msgstr "Нажмите {ok}, чтобы ввести имя пользовате
 
 msgid "Credits"
 msgstr "Авторы"
+
+msgid "AM"
+msgstr "ДП"
+
+msgid "PM"
+msgstr "ПП"

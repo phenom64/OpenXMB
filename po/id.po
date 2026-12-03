@@ -5176,3 +5176,9 @@ msgstr "Tekan {ok} untuk memasukkan nama pengguna. Tekan {right} untuk melanjutk
 
 msgid "Credits"
 msgstr "Kredit"
+
+msgid "AM"
+msgstr "AM"
+
+msgid "PM"
+msgstr "PM"

@@ -5176,3 +5176,9 @@ msgstr "{ok}를 눌러 사용자 이름을 입력하세요. {right}을 눌러 �
 
 msgid "Credits"
 msgstr "크레딧"
+
+msgid "AM"
+msgstr "오전"
+
+msgid "PM"
+msgstr "오후"

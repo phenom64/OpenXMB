@@ -5440,3 +5440,9 @@ msgstr "Press {ok} to enter a user name. Press {right} to continue."
 
 msgid "Credits"
 msgstr "Credits"
+
+msgid "AM"
+msgstr "AM"
+
+msgid "PM"
+msgstr "PM"

@@ -5176,3 +5176,9 @@ msgstr "按下 {ok} 輸入使用者名稱。按下 {right} 繼續。"
 
 msgid "Credits"
 msgstr "製作人員"
+
+msgid "AM"
+msgstr "上午"
+
+msgid "PM"
+msgstr "下午"

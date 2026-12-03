@@ -5430,3 +5430,9 @@ msgstr "उपयोगकर्ता नाम दर्ज करने क�
 
 msgid "Credits"
 msgstr "श्रेय"
+
+msgid "AM"
+msgstr "पूर्वाह्न"
+
+msgid "PM"
+msgstr "अपराह्न"

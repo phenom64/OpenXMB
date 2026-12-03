@@ -65,9 +65,9 @@ std::size_t format_status_bar_time(const StatusBarTime &time,
                                 end);
   }
   if (success && format.twelve_hour) {
-    const char *suffix = time.hour < 12 ? " AM" : " PM";
-    for (; success && *suffix != '\0'; ++suffix) {
-      success = append_character(*suffix, cursor, end);
+    success = append_character(' ', cursor, end);
+    for (const char suffix : time.hour < 12 ? format.am : format.pm) {
+      success = success && append_character(suffix, cursor, end);
     }
   }
   if (!success || cursor > end) {

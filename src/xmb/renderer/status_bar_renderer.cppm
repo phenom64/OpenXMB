@@ -10,6 +10,7 @@ module;
 #include <ctime>
 
 #include "openxmb/xmb/status_bar.hpp"
+#include "../../localization/shell_locale.hpp"
 
 export module openxmb.xmb.status_bar_renderer;
 
@@ -236,14 +237,18 @@ void StatusBarRenderer::render(auroreengine::gui_renderer &renderer,
 
   // Date and Time Settings choose the order and clock style; the year is
   // never part of the status-bar clock.
+  const auto am_text = ::openxmb::localization::shell_locale::translate("AM");
+  const auto pm_text = ::openxmb::localization::shell_locale::translate("PM");
   const StatusBarFormat format{
       .order = status_bar_date_order(
           config::CONFIG.preference("date.format", "DD/MM/YYYY")),
       .twelve_hour =
           config::CONFIG.preference("time.format", "24-hour") == "12-hour",
       .seconds = config::CONFIG.enabled("time.seconds", false),
+      .am = am_text,
+      .pm = pm_text,
   };
-  std::array<char, 32> text_buffer{};
+  std::array<char, 64> text_buffer{};
   const auto text_size = format_status_bar_time(time, text_buffer, format);
   if (text_size == 0) {
     return;

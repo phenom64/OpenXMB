@@ -5431,3 +5431,9 @@ msgstr "Naciśnij {ok}, aby wprowadzić nazwę użytkownika. Naciśnij {right}, 
 
 msgid "Credits"
 msgstr "Twórcy"
+
+msgid "AM"
+msgstr "AM"
+
+msgid "PM"
+msgstr "PM"

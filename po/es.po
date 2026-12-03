@@ -5176,3 +5176,9 @@ msgstr "Pulsa {ok} para introducir un nombre de usuario. Pulsa {right} para cont
 
 msgid "Credits"
 msgstr "Créditos"
+
+msgid "AM"
+msgstr "a. m."
+
+msgid "PM"
+msgstr "p. m."

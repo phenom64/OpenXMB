@@ -5176,3 +5176,9 @@ msgstr "{ok}を押すとユーザー名を入力できます。{right}を押す�
 
 msgid "Credits"
 msgstr "クレジット"
+
+msgid "AM"
+msgstr "午前"
+
+msgid "PM"
+msgstr "午後"
