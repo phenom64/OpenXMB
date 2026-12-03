@@ -82,7 +82,8 @@ bool linux_sandbox_unavailable(const fs::path& exe) {
   if(::stat((exe.parent_path()/"chrome-sandbox").c_str(),&helper)==0&&helper.st_uid==0&&(helper.st_mode&S_ISUID))return false;
   const auto restricted=read_small("/proc/sys/kernel/apparmor_restrict_unprivileged_userns",16);
   const auto clone=read_small("/proc/sys/kernel/unprivileged_userns_clone",16);
-  return restricted.starts_with("1")||clone.starts_with("0");
+  const auto limit=read_small("/proc/sys/user/max_user_namespaces",32); // 0 disables them (RHEL-style hardening)
+  return restricted.starts_with("1")||clone.starts_with("0")||limit.starts_with("0");
 }
 #endif
 YoutubeApplication application(const fs::path& exe,bool managed=false,std::string version={}) {
@@ -334,13 +335,27 @@ YoutubeInstallResult install_youtube(const fs::path& root,const YoutubeRelease& 
     if(!directory(managed))throw std::runtime_error("The managed application path is not a safe directory.");
     if(created){std::ofstream owner(managed/"owner.txt",std::ios::binary);owner<<marker;owner.close();if(!owner)throw std::runtime_error("Cannot initialize the managed application directory.");}
     if(read_small(managed/"owner.txt")!=marker)throw std::runtime_error("The managed application directory is not owned by OpenXMB.");
-    make_directory(versions);const auto destination=versions/fs::path(release.tag);if(fs::exists(destination,ec)||ec)throw std::runtime_error("This version is already present; the existing installation was preserved.");
+    make_directory(versions);const auto destination=versions/fs::path(release.tag);
+    if(occupied(destination)) {
+      // A folder the pointer does not select (or whose application is gone) is
+      // left by an install interrupted between promotion and the pointer swap.
+      // Refusing it would block this version forever, so it is replaced.
+      if(const auto active=managed_exe(root,release.platform,release.arch);active&&active->second==release.tag)throw std::runtime_error("This version is already installed; the existing installation was preserved.");
+      discard_promoted(destination,versions,release.tag);
+      if(occupied(destination))throw std::runtime_error("This version is already present; the existing installation was preserved.");
+    }
+    const auto previous=read_small(managed/"current.txt");
     static std::atomic<std::uint64_t> serial{};for(unsigned i=0;i<100;++i){stage=managed/("stage-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())+"-"+std::to_string(++serial));if(fs::create_directory(stage,ec)){own_stage=true;break;}if(ec)throw std::runtime_error("Cannot create an installation staging directory.");}
     if(!own_stage)throw std::runtime_error("Cannot create an installation staging directory.");
     notify(progress,"Extracting");detail::extract_youtube_archive(response.body,release.platform,release.arch,stage);
     notify(progress,"Installing");fs::rename(stage,destination,ec);if(ec)throw std::runtime_error("Cannot promote the staged application.");own_stage=false;promoted=destination;own_promoted=true;
     write_pointer(managed,release.tag);
     own_promoted=false;
+    // Keep the new version and the one it replaces (it may still be running);
+    // older managed versions would otherwise accumulate on every update.
+    {std::error_code walk;std::vector<std::string> stale;
+     for(fs::directory_iterator it(versions,walk),end;!walk&&it!=end;it.increment(walk)){const auto name=it->path().filename().string();if(name!=release.tag&&name!=previous&&tag_valid(name))stale.push_back(name);}
+     for(const auto& name:stale)discard_promoted(versions/name,versions,name);}
     try { if(progress) (void)progress("Ready",0,0); } catch(...) {}
     return {destination/managed_relative(release.platform,release.arch),{}};
   } catch(const std::exception& error){if(own_stage)discard_stage(stage,managed_root);if(own_promoted)discard_promoted(promoted,versions_root,release.tag);return {{},error.what()};}catch(...){if(own_stage)discard_stage(stage,managed_root);if(own_promoted)discard_promoted(promoted,versions_root,release.tag);return {{},"YouTube setup failed."};}

@@ -154,6 +154,16 @@ int main(int argc,char** argv){
   failure=install_youtube(root,replacement,fake,[&](std::string_view stage,std::uint64_t,std::uint64_t){if(stage=="Installing")promoted=true;return true;});
   require(SetFileAttributesW(pointer.c_str(),FILE_ATTRIBUTE_NORMAL)!=0,"cannot restore test pointer attributes");
   require(!failure&&promoted&&bool(detect_youtube(options))&&!fs::exists(pointer.parent_path()/"versions"/"v2.0.8"),"failed pointer promotion did not preserve and roll back");
+  // A version folder left by an install interrupted before the pointer swap
+  // must not block that version forever; the selected version is never replaced.
+  const auto versions=pointer.parent_path()/"versions";
+  fs::create_directories(versions/"v2.0.9"/"partial");std::ofstream(versions/"v2.0.9"/"partial"/"junk")<<"interrupted";
+  const auto resumed=try_archive(archive,"v2.0.9");
+  require(bool(resumed)&&detect_youtube(options).value->version=="v2.0.9"&&!fs::exists(versions/"v2.0.9"/"partial"),"orphaned version folder blocked reinstallation");
+  const auto again=try_archive(archive,"v2.0.9");
+  require(!again&&again.error.find("already installed")!=std::string::npos&&detect_youtube(options).value->version=="v2.0.9","the installed version was replaced");
+  // Updates keep the new and the replaced (possibly running) version only.
+  require(bool(try_archive(archive,"v2.1.0"))&&fs::exists(versions/"v2.1.0")&&fs::exists(versions/"v2.0.9")&&!fs::exists(versions/"v2.0.1")&&fs::exists(unrelated),"older managed versions were not pruned, or the previous one was removed");
 #endif
   fs::remove_all(root);std::cout<<"YouTube backend fixtures passed\n";return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<'\n';fs::remove_all(root);return 1;}}
