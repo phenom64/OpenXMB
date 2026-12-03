@@ -190,6 +190,23 @@ std::string browser_address_url(std::string_view text,std::string_view search_en
     engine=="bing"?"https://www.bing.com/search?q=":"https://duckduckgo.com/?q=";
   return base+encoded;
 }
+// Windows and macOS helpers share one command protocol: a queue of commands that
+// is acknowledged through the helper's published command_sequence.
+#if defined(_WIN32) || defined(__APPLE__)
+#define OPENXMB_BROWSER_COMMAND_QUEUE 1
+static nlohmann::json read_browser_ipc(const std::filesystem::path& path) {
+#ifdef _WIN32
+  return detail::read_browser_json(path);
+#else
+  std::error_code error;
+  const auto bytes=std::filesystem::file_size(path,error);
+  if(error||bytes>262144) return nullptr;
+  std::ifstream file(path,std::ios::binary);
+  if(!file) return nullptr;
+  return nlohmann::json::parse(file,nullptr,false);
+#endif
+}
+#endif
 Result open_browser(std::string_view url, BrowserSession& session, const std::filesystem::path& profile_directory) {
   if (const auto valid = validate_browser_url(url); !valid) return valid;
   if (session.process_id > 0 && session.dedicated_window && !process_exit_status(session.process_id))
@@ -227,7 +244,9 @@ Result open_browser(std::string_view url, BrowserSession& session, const std::fi
     return {true,"Opening embedded browser"};
   }
 #endif
-#if !defined(_WIN32) && !defined(__APPLE__)
+#ifndef _WIN32
+  // Linux: WebKitGTK child of the shell's X11 window. macOS: WKWebView panel
+  // that follows the shell window (return_window is the shell's process id).
   if(return_window&&!std::getenv("OPENXMB_BROWSER")) {
     if(auto helper=find_executable((executable_path().parent_path()/"openxmb-web").string())) {
       args={helper->string(),std::string(url),std::to_string(return_window),profile.string(),state_file.string()};
@@ -314,7 +333,7 @@ Result browser_view_command(BrowserSession& session,std::string_view command,std
   if(!session.embedded_view) return {false,"An embedded browser view is not available"};
   if(command=="navigate") {const auto result=validate_browser_url(value);if(!result) return result;}
   else if(command!="hide"&&command!="show"&&command!="freeze"&&command!="back"&&command!="forward"&&command!="reload"&&command!="text"
-#ifdef _WIN32
+#ifdef OPENXMB_BROWSER_COMMAND_QUEUE
     &&command!="close"&&command!="input"&&command!="address"&&command!="return"&&command!="configure"&&command!="clear_site_data"&&command!="menu"&&command!="edit"
 #endif
     ) return {false,"Unknown browser command"};
@@ -322,15 +341,15 @@ Result browser_view_command(BrowserSession& session,std::string_view command,std
   static std::atomic<std::int64_t> sequence{};
   nlohmann::json message{{"sequence",++sequence},{"command",command},{"value",value}};
   const auto destination=session.state_file.parent_path()/"page-command.json";auto temporary=destination;temporary+=".tmp";
-#ifdef _WIN32
+#ifdef OPENXMB_BROWSER_COMMAND_QUEUE
   // Preserve commands issued between helper timer ticks (e.g. hide then return,
   // or pointer then click). The latest envelope remains Linux-protocol compatible.
   nlohmann::json commands=nlohmann::json::array();
   try {
     std::int64_t acknowledged{};
-    const auto state=detail::read_browser_json(session.state_file);
+    const auto state=read_browser_ipc(session.state_file);
     if(state.is_object()) acknowledged=state.value("command_sequence",std::int64_t{});
-    const auto previous=detail::read_browser_json(destination);
+    const auto previous=read_browser_ipc(destination);
     if(previous.is_object()) {
       for(const auto& pending:previous.value("commands",nlohmann::json::array()))
         if(pending.value("sequence",std::int64_t{})>acknowledged) commands.push_back(pending);
