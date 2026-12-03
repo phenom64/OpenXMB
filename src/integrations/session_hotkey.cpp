@@ -2,6 +2,7 @@
 #include <thread>
 #ifdef __linux__
 #include "x11_support.hpp"
+#include "xdg_portal.hpp"
 #include <xcb/xcbext.h>
 #include <X11/extensions/XKBproto.h>
 #endif
@@ -14,7 +15,10 @@ struct SessionHotkey::Impl {
 #ifdef __linux__
   std::unique_ptr<x11_detail::Connection> x;
   xcb_keycode_t key{};bool held{};
+  // Wayland sessions bind the shortcut through the desktop portal instead.
+  portal::GlobalShortcut portal;bool portal_active{};
   void release()noexcept {
+    portal.stop();portal_active=false;
     if(x&&*x&&key)(void)x->check(xcb_ungrab_key_checked(x->c,key,x->screen->root,XCB_MOD_MASK_ANY));
     x.reset();key=0;held=false;
   }
@@ -56,6 +60,12 @@ Result SessionHotkey::configure(unsigned key){
   impl_->release();
   if(key<1||key>4)return {false,"Choose a session shortcut from Ctrl+Shift+F1 through Ctrl+Shift+F4."};
 #ifdef __linux__
+  if(!x11_detail::x11_session()) {
+    // Wayland offers no passive key grab; xdg-desktop-portal GlobalShortcuts is
+    // the sanctioned route and binds asynchronously (see take_error()).
+    const auto requested=impl_->portal.start("openxmb-session-xmb","Open the in-game XMB","CTRL+SHIFT+F"+std::to_string(key));
+    impl_->portal_active=bool(requested);return requested;
+  }
   auto connection=std::make_unique<x11_detail::Connection>();
   if(!*connection)return {false,"Global session shortcuts require a native X11 session; Wayland/Xwayland are unavailable."};
   auto& x=*connection;
@@ -91,6 +101,7 @@ void SessionHotkey::stop()noexcept{if(impl_&&impl_->on_owner())impl_->release();
 unsigned SessionHotkey::take_presses(){
   if(!impl_->on_owner())return 0;
 #ifdef __linux__
+  if(impl_->portal_active)return impl_->portal.take_activations();
   if(!impl_->x||!*impl_->x){impl_->release();return 0;}
   unsigned presses{};
   for(unsigned count=0;count<256;++count){x11_detail::Reply<xcb_generic_event_t> event{xcb_poll_for_event(impl_->x->c)};if(!event)break;
@@ -106,5 +117,11 @@ unsigned SessionHotkey::take_presses(){
 #else
   return 0;
 #endif
+}
+std::string SessionHotkey::take_error(){
+#ifdef __linux__
+  if(impl_->on_owner()&&impl_->portal_active)return impl_->portal.take_error();
+#endif
+  return {};
 }
 }
