@@ -8,8 +8,16 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #include <unistd.h>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
+#include <thread>
+#include <vector>
 
 namespace openxmb::integrations {
 namespace {
@@ -17,7 +25,7 @@ namespace {
 constexpr double minimum_side=96;
 struct WindowFacts { std::uint32_t number{}; std::int64_t pid{}; CGRect bounds{}; bool onscreen{}; double alpha{1}; long layer{}; };
 
-template<class T> T number(NSDictionary* info,const void* key,T fallback) {
+template<class T> T number(NSDictionary* info,CFStringRef key,T fallback) {
   NSNumber* value=info[(__bridge NSString*)key];
   return [value isKindOfClass:NSNumber.class]?static_cast<T>(value.longLongValue):fallback;
 }
@@ -67,6 +75,26 @@ std::optional<CGRect> own_bounds(std::uintptr_t own_window) {
   if(const auto facts=lookup(static_cast<std::uint32_t>(window.windowNumber));facts&&facts->onscreen)return facts->bounds;
   return std::nullopt;
 }
+// ScreenCaptureKit delivers completions on its own queue. A worker thread
+// blocks; the main thread keeps its run loop turning so a completion that
+// AppKit routes through it cannot deadlock.
+bool wait_for_completion(dispatch_semaphore_t semaphore,double seconds) {
+  if(!NSThread.isMainThread)return dispatch_semaphore_wait(semaphore,dispatch_time(DISPATCH_TIME_NOW,static_cast<std::int64_t>(seconds*NSEC_PER_SEC)))==0;
+  const auto deadline=std::chrono::steady_clock::now()+std::chrono::duration<double>(seconds);
+  while(dispatch_semaphore_wait(semaphore,DISPATCH_TIME_NOW)!=0) {
+    if(std::chrono::steady_clock::now()>=deadline)return false;
+    [[NSRunLoop currentRunLoop] runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+  }
+  return true;
+}
+// Completion state outlives an abandoned wait: a late handler still releases
+// what it received.
+struct Listed { std::mutex mutex; SCWindow* window; std::string failure; };
+struct Captured {
+  std::mutex mutex; CGImageRef image{}; std::string failure;
+  ~Captured(){ if(image)CGImageRelease(image); }
+};
+std::string text(NSString* value) { const char* utf8=value.UTF8String; return utf8?utf8:""; }
 } // namespace
 
 std::optional<SessionWindowTarget> find_session_window(std::int64_t pid) {
@@ -120,14 +148,28 @@ bool session_window_focused(const SessionWindowTarget& target) {
 Result focus_session_window(const SessionWindowTarget& target) {
   auto requested=request_session_window_focus(target);
   if(!requested)return requested;
-  // Activation completes asynchronously through the window server; pump the
-  // run loop briefly so the observation reflects it.
+  // Activation completes asynchronously through the window server; keep the
+  // main run loop turning briefly so the observation reflects it.
   for(int attempt=0;attempt<25;++attempt) {
     if(session_window_focused(target))return {true,"The session application is frontmost."};
-    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    if(NSThread.isMainThread)[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.02]];
+    else std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
   return {false,"macOS did not bring the session application to the front. Switch to it with Command-Tab."};
 }
+namespace macos_detail {
+Result request_application_quit(const SessionWindowTarget& target) {
+  @autoreleasepool {
+    if(!valid_target(target))return {false,"The observed game window changed."};
+    NSRunningApplication* app=application(target);
+    if(!app||app.terminated)return {false,"The observed game is no longer running."};
+    // The standard quit Apple Event: the game may prompt, save or decline.
+    // It never signals the process.
+    const BOOL sent=[app terminate];
+    return {static_cast<bool>(sent),sent?"Quit requested; the game may prompt or remain running.":"macOS could not deliver the quit request to the game."};
+  }
+}
+} // namespace macos_detail
 bool session_window_covers(const SessionWindowTarget& target,std::uintptr_t own_window) {
   @autoreleasepool {
     WindowFacts facts;if(!valid_target(target,&facts)||!facts.onscreen)return false;
@@ -148,16 +190,22 @@ SessionCaptureResult capture_session_window(const SessionWindowTarget& target,co
     }
     // ScreenCaptureKit captures the exact window, excluding every other
     // window and overlay, at its backing resolution.
-    __block SCWindow* window=nil;__block NSString* failure=nil;
+    const auto wanted_window=static_cast<CGWindowID>(target.handle);const auto wanted_pid=static_cast<pid_t>(target.pid);
+    auto listing=std::make_shared<Listed>();
     dispatch_semaphore_t listed=dispatch_semaphore_create(0);
     [SCShareableContent getShareableContentExcludingDesktopWindows:YES onScreenWindowsOnly:YES completionHandler:^(SCShareableContent* content,NSError* error) {
-      if(error)failure=error.localizedDescription;
-      for(SCWindow* candidate in content.windows)
-        if(candidate.windowID==static_cast<CGWindowID>(target.handle)&&candidate.owningApplication.processID==static_cast<pid_t>(target.pid)){window=candidate;break;}
+      {
+        std::lock_guard lock(listing->mutex);
+        if(error)listing->failure=text(error.localizedDescription);
+        for(SCWindow* candidate in content.windows)
+          if(candidate.windowID==wanted_window&&candidate.owningApplication.processID==wanted_pid){listing->window=candidate;break;}
+      }
       dispatch_semaphore_signal(listed);
     }];
-    if(dispatch_semaphore_wait(listed,dispatch_time(DISPATCH_TIME_NOW,3*NSEC_PER_SEC))!=0)return {CaptureState::unavailable,"ScreenCaptureKit did not list windows in time."};
-    if(!window)return {CaptureState::pending,failure?std::string("The game window cannot be captured: ")+failure.UTF8String:"The game window is not capturable yet."};
+    if(!wait_for_completion(listed,3))return {CaptureState::unavailable,"ScreenCaptureKit did not list windows in time."};
+    SCWindow* window=nil;std::string failure;
+    {std::lock_guard lock(listing->mutex);window=listing->window;failure=listing->failure;}
+    if(!window)return {CaptureState::pending,failure.empty()?std::string("The game window is not capturable yet."):"The game window cannot be captured: "+failure};
     if(cancellation.stop_requested())return {CaptureState::unavailable,"Screenshot capture cancelled."};
     SCContentFilter* filter=[[SCContentFilter alloc] initWithDesktopIndependentWindow:window];
     SCStreamConfiguration* configuration=[[SCStreamConfiguration alloc] init];
@@ -167,15 +215,20 @@ SessionCaptureResult capture_session_window(const SessionWindowTarget& target,co
     configuration.showsCursor=NO;configuration.ignoreShadowsSingleWindow=YES;
     configuration.colorSpaceName=kCGColorSpaceSRGB;
     if(!configuration.width||!configuration.height)return {CaptureState::pending,"The game window has no visible area yet."};
-    __block CGImageRef image=nullptr;__block NSString* capture_error=nil;
+    auto capture=std::make_shared<Captured>();
     dispatch_semaphore_t captured=dispatch_semaphore_create(0);
     [SCScreenshotManager captureImageWithFilter:filter configuration:configuration completionHandler:^(CGImageRef result,NSError* error) {
-      if(result)image=CGImageRetain(result);
-      if(error)capture_error=error.localizedDescription;
+      {
+        std::lock_guard lock(capture->mutex);
+        if(result&&!capture->image)capture->image=CGImageRetain(result);
+        if(error)capture->failure=text(error.localizedDescription);
+      }
       dispatch_semaphore_signal(captured);
     }];
-    if(dispatch_semaphore_wait(captured,dispatch_time(DISPATCH_TIME_NOW,4*NSEC_PER_SEC))!=0)return {CaptureState::unavailable,"ScreenCaptureKit did not return the screenshot in time."};
-    if(!image)return {CaptureState::unavailable,capture_error?std::string("The screenshot failed: ")+capture_error.UTF8String:"The screenshot failed."};
+    if(!wait_for_completion(captured,4))return {CaptureState::unavailable,"ScreenCaptureKit did not return the screenshot in time."};
+    CGImageRef image=nullptr;std::string capture_error;
+    {std::lock_guard lock(capture->mutex);image=capture->image?CGImageRetain(capture->image):nullptr;capture_error=capture->failure;}
+    if(!image)return {CaptureState::unavailable,capture_error.empty()?std::string("The screenshot failed."):"The screenshot failed: "+capture_error};
     struct Release {CGImageRef image;~Release(){CGImageRelease(image);}} release{image};
     if(cancellation.stop_requested())return {CaptureState::unavailable,"Screenshot capture cancelled."};
     if(!valid_target(target))return {CaptureState::unavailable,"The game window changed during capture."};
