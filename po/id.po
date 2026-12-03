@@ -5176,3 +5176,15 @@ msgstr "Tekan {ok} untuk memasukkan nama pengguna. Tekan {right} untuk melanjutk
 
 msgid "Credits"
 msgstr "Kredit"
+
+msgid "Audio CD"
+msgstr "CD Audio"
+
+msgid "Eject"
+msgstr "Keluarkan"
+
+msgid "DVD Video"
+msgstr "DVD Video"
+
+msgid "Blu-ray Disc"
+msgstr "Cakram Blu-ray"

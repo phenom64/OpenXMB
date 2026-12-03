@@ -5430,3 +5430,15 @@ msgstr "Appuyez sur {ok} pour saisir un nom d’utilisateur. Appuyez sur {right}
 
 msgid "Credits"
 msgstr "Crédits"
+
+msgid "Audio CD"
+msgstr "CD audio"
+
+msgid "Eject"
+msgstr "Éjecter"
+
+msgid "DVD Video"
+msgstr "DVD vidéo"
+
+msgid "Blu-ray Disc"
+msgstr "Disque Blu-ray"

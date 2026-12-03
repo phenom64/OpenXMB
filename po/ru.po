@@ -5176,3 +5176,15 @@ msgstr "Нажмите {ok}, чтобы ввести имя пользовате
 
 msgid "Credits"
 msgstr "Авторы"
+
+msgid "Audio CD"
+msgstr "Аудио CD"
+
+msgid "Eject"
+msgstr "Извлечь"
+
+msgid "DVD Video"
+msgstr "DVD-видео"
+
+msgid "Blu-ray Disc"
+msgstr "Диск Blu-ray"

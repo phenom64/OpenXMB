@@ -5432,3 +5432,15 @@ msgstr "Drücken Sie {ok}, um einen Benutzernamen einzugeben. Drücken Sie {righ
 
 msgid "Credits"
 msgstr "Mitwirkende"
+
+msgid "Audio CD"
+msgstr "Audio-CD"
+
+msgid "Eject"
+msgstr "Auswerfen"
+
+msgid "DVD Video"
+msgstr "DVD-Video"
+
+msgid "Blu-ray Disc"
+msgstr "Blu-ray-Disc"

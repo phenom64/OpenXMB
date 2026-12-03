@@ -5176,3 +5176,15 @@ msgstr "{ok}를 눌러 사용자 이름을 입력하세요. {right}을 눌러 �
 
 msgid "Credits"
 msgstr "크레딧"
+
+msgid "Audio CD"
+msgstr "오디오 CD"
+
+msgid "Eject"
+msgstr "꺼내기"
+
+msgid "DVD Video"
+msgstr "DVD 비디오"
+
+msgid "Blu-ray Disc"
+msgstr "블루레이 디스크"

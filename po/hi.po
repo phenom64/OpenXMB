@@ -5430,3 +5430,15 @@ msgstr "उपयोगकर्ता नाम दर्ज करने क�
 
 msgid "Credits"
 msgstr "श्रेय"
+
+msgid "Audio CD"
+msgstr "ऑडियो सीडी"
+
+msgid "Eject"
+msgstr "बाहर निकालें"
+
+msgid "DVD Video"
+msgstr "डीवीडी वीडियो"
+
+msgid "Blu-ray Disc"
+msgstr "ब्लू-रे डिस्क"

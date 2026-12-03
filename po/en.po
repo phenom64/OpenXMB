@@ -5440,3 +5440,15 @@ msgstr "Press {ok} to enter a user name. Press {right} to continue."
 
 msgid "Credits"
 msgstr "Credits"
+
+msgid "Audio CD"
+msgstr "Audio CD"
+
+msgid "Eject"
+msgstr "Eject"
+
+msgid "DVD Video"
+msgstr "DVD Video"
+
+msgid "Blu-ray Disc"
+msgstr "Blu-ray Disc"

@@ -5176,3 +5176,15 @@ msgstr "{ok}を押すとユーザー名を入力できます。{right}を押す�
 
 msgid "Credits"
 msgstr "クレジット"
+
+msgid "Audio CD"
+msgstr "オーディオCD"
+
+msgid "Eject"
+msgstr "取り出す"
+
+msgid "DVD Video"
+msgstr "DVDビデオ"
+
+msgid "Blu-ray Disc"
+msgstr "Blu-rayディスク"

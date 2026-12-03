@@ -5176,3 +5176,15 @@ msgstr "按 {ok} 输入用户名。按 {right} 继续。"
 
 msgid "Credits"
 msgstr "制作人员"
+
+msgid "Audio CD"
+msgstr "音频 CD"
+
+msgid "Eject"
+msgstr "弹出"
+
+msgid "DVD Video"
+msgstr "DVD 视频"
+
+msgid "Blu-ray Disc"
+msgstr "蓝光光盘"

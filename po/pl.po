@@ -5431,3 +5431,15 @@ msgstr "Naciśnij {ok}, aby wprowadzić nazwę użytkownika. Naciśnij {right}, 
 
 msgid "Credits"
 msgstr "Twórcy"
+
+msgid "Audio CD"
+msgstr "Płyta audio CD"
+
+msgid "Eject"
+msgstr "Wysuń"
+
+msgid "DVD Video"
+msgstr "DVD-Video"
+
+msgid "Blu-ray Disc"
+msgstr "Płyta Blu-ray"
