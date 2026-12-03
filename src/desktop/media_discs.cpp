@@ -14,8 +14,16 @@
 #include <winioctl.h>
 #include <ntddcdrm.h>
 #elif defined(__APPLE__)
+#include <IOKit/storage/IOCDMediaBSDClient.h>
+#include <IOKit/storage/IOCDTypes.h>
+#include <fcntl.h>
+#include <sys/ioctl.h>
 #include <sys/mount.h>
 #include <sys/param.h>
+#include <sys/types.h>
+#include <unistd.h>
+#include <cstddef>
+#include <cstring>
 #elif defined(__linux__)
 #include <fcntl.h>
 #include <linux/cdrom.h>
@@ -93,6 +101,44 @@ std::vector<Probe> probe_drives() {
   return probes;
 }
 #elif defined(__APPLE__)
+// Reads the full table of contents (DKIOCCDREADTOC, kCDTOCFormatTOC) of the raw
+// device behind a cddafs volume. Returns an empty table when the device cannot
+// be opened (usually permissions) or the ioctl fails.
+std::vector<TocEntry> read_toc_macos(const std::string& mounted_from) {
+  std::vector<TocEntry> toc;
+  std::string raw = mounted_from;
+  if (raw.starts_with("/dev/disk")) raw.insert(5, "r");  // /dev/disk3 -> /dev/rdisk3
+  const int fd = open(raw.c_str(), O_RDONLY | O_NONBLOCK);
+  if (fd < 0) return toc;
+  alignas(8) std::uint8_t buffer[4096];
+  std::memset(buffer, 0, sizeof buffer);
+  dk_cd_read_toc_t request;
+  std::memset(&request, 0, sizeof request);
+  request.format = kCDTOCFormatTOC;
+  request.formatAsTime = 0;
+  request.buffer = buffer;
+  request.bufferLength = sizeof buffer;
+  if (ioctl(fd, DKIOCCDREADTOC, &request) == 0) {
+    const CDTOC* header = reinterpret_cast<const CDTOC*>(buffer);
+    // Same value as CDTOCGetDescriptorCount(): the length field is big-endian
+    // and counts everything after itself (session first/last + descriptors).
+    const unsigned length = (static_cast<unsigned>(buffer[0]) << 8) | buffer[1];
+    const unsigned descriptors = length >= 2 ? (length - 2) / sizeof(CDTOCDescriptor) : 0;
+    const unsigned limit = (sizeof buffer - offsetof(CDTOC, descriptors)) / sizeof(CDTOCDescriptor);
+    for (unsigned i = 0; i < descriptors && i < limit; ++i) {
+      const CDTOCDescriptor& d = header->descriptors[i];
+      if (d.adr != 1) continue;  // only position entries carry track addresses
+      const bool lead_out = d.point == 0xA2;
+      if (!lead_out && (d.point < 1 || d.point > 99)) continue;
+      // CDConvertMSFToLBA(d.p): MSF includes the 150-frame pregap offset.
+      const long lba = ((d.p.minute * 60L + d.p.second) * 75L) + d.p.frame - 150L;
+      toc.push_back({lead_out ? toc_lead_out : d.point, (d.control & 4) != 0, static_cast<std::uint32_t>(lba < 0 ? 0 : lba)});
+    }
+  }
+  close(fd);
+  return toc;
+}
+
 std::vector<Probe> probe_drives() {
   std::vector<Probe> probes;
   struct statfs* mounts = nullptr;
@@ -105,9 +151,10 @@ std::vector<Probe> probe_drives() {
     probe.volume.device = mounts[index].f_mntfromname;
     probe.volume.label = probe.volume.root.filename().string();
     probe.listing = list_root(probe.volume.root);
-    if (type == "cddafs") {
-      // cddafs exposes each track as an AIFF file (16-bit stereo, 44.1 kHz).
-      // TODO(macOS CI): read the real table of contents with DKIOCCDREADTOC.
+    if (type == "cddafs") probe.toc = read_toc_macos(mounts[index].f_mntfromname);
+    if (type == "cddafs" && probe.toc.empty()) {
+      // Fallback when the raw device cannot be read: cddafs exposes each track
+      // as an AIFF file (16-bit stereo, 44.1 kHz), so derive durations from sizes.
       std::vector<std::pair<std::string, std::uintmax_t>> tracks;
       std::error_code error;
       for (fs::directory_iterator it(probe.volume.root, error), end; !error && it != end; it.increment(error))
