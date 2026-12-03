@@ -176,9 +176,14 @@ namespace menu {
             std::move(icon_texture),
             std::move(callback)
         );
+        // The optional compatibility pack first, then the bundled copy of the
+        // numbered firmware icon (xmb_icon_054 is Turn Off System's power
+        // symbol on the PS3), then the clean icon.
+        const auto bundled_icon = config::CONFIG.asset_directory / "icons" / compatibility_icon_name;
         const auto compatibility_icon = config::CONFIG.asset_directory /
             "compat/xmb-ui-compat/icons" / compatibility_icon_name;
-        if(!load_icon_if_present(loader, *entry, compatibility_icon)) {
+        if(!load_icon_if_present(loader, *entry, compatibility_icon) &&
+           !load_icon_if_present(loader, *entry, bundled_icon)) {
             const auto clean_icon = config::CONFIG.asset_directory / "icons" / clean_icon_name;
             spdlog::debug("Compatibility icon {} is unavailable; using clean icon {}",
                 compatibility_icon.string(), clean_icon.string());
