@@ -5442,3 +5442,9 @@ msgstr "DVD vidéo"
 
 msgid "Blu-ray Disc"
 msgstr "Disque Blu-ray"
+
+msgid "AM"
+msgstr "AM"
+
+msgid "PM"
+msgstr "PM"

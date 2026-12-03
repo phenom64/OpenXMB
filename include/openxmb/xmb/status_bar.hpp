@@ -68,6 +68,10 @@ struct StatusBarFormat {
   bool twelve_hour{};
   // OpenXMB's Show Seconds extension appends ":SS" to the minutes.
   bool seconds{};
+  // Day-period suffixes of the 12-hour clock; the renderer passes the
+  // localised pair, the defaults are the English source strings.
+  std::string_view am{"AM"};
+  std::string_view pm{"PM"};
 };
 
 // Maps the persisted Date Format preference ("DD/MM/YYYY", "MM/DD/YYYY" or

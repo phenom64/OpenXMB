@@ -854,6 +854,15 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   add_test(NAME openxmb_background_tests
     COMMAND openxmb_background_tests)
 
+  add_executable(openxmb_animation_clock_tests
+    tests/xmb/animation_clock_tests.cpp
+  )
+  target_link_libraries(openxmb_animation_clock_tests PRIVATE OpenXMB::ShellCore)
+  set_target_properties(openxmb_animation_clock_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  openxmb_configure_native_test(openxmb_animation_clock_tests)
+  add_test(NAME openxmb_animation_clock_tests
+    COMMAND openxmb_animation_clock_tests)
+
   add_executable(openxmb_status_bar_tests
     tests/xmb/status_bar_tests.cpp
   )
@@ -1485,6 +1494,9 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   add_executable(openxmb_input_timing_tests tests/xmb/input_timing_tests.cpp)
   set_target_properties(openxmb_input_timing_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   add_test(NAME openxmb_input_timing_tests COMMAND openxmb_input_timing_tests)
+  add_executable(openxmb_column_memory_tests tests/xmb/column_memory_tests.cpp)
+  set_target_properties(openxmb_column_memory_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  add_test(NAME openxmb_column_memory_tests COMMAND openxmb_column_memory_tests)
   add_executable(openxmb_overlay_keys_tests tests/xmb/overlay_keys_tests.cpp)
   target_link_libraries(openxmb_overlay_keys_tests PRIVATE SDL2::SDL2)
   target_compile_definitions(openxmb_overlay_keys_tests PRIVATE SDL_MAIN_HANDLED)

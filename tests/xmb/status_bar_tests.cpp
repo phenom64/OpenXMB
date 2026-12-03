@@ -69,6 +69,12 @@ int main() {
           "midnight is 12 AM on the 12-hour clock");
   require(with({1, 2, 12, 0, 0}, {.twelve_hour = true}) == "1/2 12:00 PM",
           "noon is 12 PM on the 12-hour clock");
+  require(with({15, 6, 13, 5, 0}, {.twelve_hour = true, .am = "a. m.", .pm = "p. m."}) ==
+              "15/6 1:05 p. m.",
+          "12-hour suffixes come from the localised pair");
+  require(with({15, 6, 9, 5, 0}, {.twelve_hour = true, .am = "åå", .pm = "pm"}) ==
+              "15/6 9:05 åå",
+          "multi-byte day-period suffixes are appended whole");
   require(with({1, 2, 3, 4, 5}, {.seconds = true}) == "1/2 3:04:05",
           "Show Seconds appends two-digit seconds");
   require(with({31, 12, 23, 59, 59},

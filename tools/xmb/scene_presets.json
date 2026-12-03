@@ -4,7 +4,7 @@
   "defaults": {
     "width": 1920,
     "height": 1080,
-    "frames": 4,
+    "frames": 60,
     "fixed_unix_seconds": 1781524800,
     "fixed_wave_seconds": 4.0,
     "background_type": "original",
@@ -138,7 +138,7 @@
     "setup-brand": {
       "description": "Initial Setup brand against the PS3 setup reference",
       "pattern": "setup-brand-{:05d}.png",
-      "frames": 4,
+      "frames": 60,
       "env": {
         "OPENXMB_SETUP_PAGE": "brand",
         "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
@@ -147,7 +147,7 @@
     "setup-company": {
       "description": "Initial Setup company against the PS3 setup reference",
       "pattern": "setup-company-{:05d}.png",
-      "frames": 4,
+      "frames": 60,
       "env": {
         "OPENXMB_SETUP_PAGE": "company",
         "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
@@ -156,7 +156,7 @@
     "setup-language": {
       "description": "Initial Setup language against the PS3 setup reference",
       "pattern": "setup-language-{:05d}.png",
-      "frames": 4,
+      "frames": 60,
       "env": {
         "OPENXMB_SETUP_PAGE": "language",
         "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
@@ -165,7 +165,7 @@
     "setup-time-zone": {
       "description": "Initial Setup time-zone against the PS3 setup reference",
       "pattern": "setup-time-zone-{:05d}.png",
-      "frames": 4,
+      "frames": 60,
       "env": {
         "OPENXMB_SETUP_PAGE": "time-zone",
         "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
@@ -174,7 +174,7 @@
     "setup-date-time": {
       "description": "Initial Setup date-time against the PS3 setup reference",
       "pattern": "setup-date-time-{:05d}.png",
-      "frames": 4,
+      "frames": 60,
       "env": {
         "OPENXMB_SETUP_PAGE": "date-time",
         "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
@@ -183,7 +183,7 @@
     "setup-name": {
       "description": "Initial Setup name against the PS3 setup reference",
       "pattern": "setup-name-{:05d}.png",
-      "frames": 4,
+      "frames": 60,
       "env": {
         "OPENXMB_SETUP_PAGE": "name",
         "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
@@ -192,7 +192,7 @@
     "setup-summary": {
       "description": "Initial Setup summary against the PS3 setup reference",
       "pattern": "setup-summary-{:05d}.png",
-      "frames": 4,
+      "frames": 60,
       "env": {
         "OPENXMB_SETUP_PAGE": "summary",
         "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
@@ -201,7 +201,7 @@
     "setup-confirmation": {
       "description": "Initial Setup confirmation against the PS3 setup reference",
       "pattern": "setup-confirmation-{:05d}.png",
-      "frames": 4,
+      "frames": 60,
       "env": {
         "OPENXMB_SETUP_PAGE": "confirmation",
         "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
@@ -210,7 +210,7 @@
     "setup-date-edit": {
       "description": "Initial Setup active date segment",
       "pattern": "setup-date-edit-{:05d}.png",
-      "frames": 4,
+      "frames": 60,
       "env": {
         "OPENXMB_SETUP_PAGE": "date-time",
         "OPENXMB_SETUP_EDIT": "1"
@@ -246,13 +246,13 @@
     "setup-language-fr": {
       "description": "French setup keeps language choices in their native names",
       "pattern": "setup-language-fr-{:05d}.png",
-      "frames": 4,
+      "frames": 60,
       "env": {"OPENXMB_SETUP_PAGE": "language", "OPENXMB_HARNESS_ACTIONS": "0:down;0:down"}
     },
     "setup-language-autonyms": {
       "description": "Mixed CJK language names with the original theme font",
       "pattern": "setup-language-autonyms-{:05d}.png",
-      "frames": 4,
+      "frames": 60,
       "env": {"OPENXMB_SETUP_PAGE": "language", "OPENXMB_HARNESS_ACTIONS": "0:down;0:down;0:down;0:down;0:down;0:down;0:down"}
     },
     "setup-date-edit-fr": {

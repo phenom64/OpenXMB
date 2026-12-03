@@ -5442,3 +5442,9 @@ msgstr "डीवीडी वीडियो"
 
 msgid "Blu-ray Disc"
 msgstr "ब्लू-रे डिस्क"
+
+msgid "AM"
+msgstr "पूर्वाह्न"
+
+msgid "PM"
+msgstr "अपराह्न"

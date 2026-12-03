@@ -5188,3 +5188,9 @@ msgstr "DVDビデオ"
 
 msgid "Blu-ray Disc"
 msgstr "Blu-rayディスク"
+
+msgid "AM"
+msgstr "午前"
+
+msgid "PM"
+msgstr "午後"

@@ -120,7 +120,7 @@ void draw_icon(auroreengine::gui_renderer &renderer,
 void draw_focused_label(auroreengine::gui_renderer &renderer,
                         const ContainedLayout &layout,
                         const SettingsRowVisual &row) {
-  const float pulse=0.8F+0.4F*std::sin(static_cast<float>(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count())*1.848F);
+  const float pulse=0.8F+0.4F*std::sin(static_cast<float>(openxmb::xmb::animation_clock_seconds())*1.848F);
   renderer.draw_text_pixels(row.label,layout.offset_x+row.label_x*layout.scale,
       layout.offset_y+(row.center_y+3.0)*layout.scale,row.label_size*layout.scale,
       {1,1,1,static_cast<float>(row.alpha)},0.72F,pulse);
