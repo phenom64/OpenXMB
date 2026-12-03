@@ -144,6 +144,14 @@ struct contained_layout {
     return 1.0 - inverse * inverse * inverse;
 }
 
+[[nodiscard]] double seconds_of(std::chrono::steady_clock::time_point value) noexcept {
+    return std::chrono::duration<double>(value.time_since_epoch()).count();
+}
+
+[[nodiscard]] double seconds_of(std::chrono::milliseconds value) noexcept {
+    return std::chrono::duration<double>(value).count();
+}
+
 [[nodiscard]] double progress(std::chrono::steady_clock::time_point now,
                               std::chrono::steady_clock::time_point started,
                               std::chrono::milliseconds duration) noexcept {
@@ -1569,8 +1577,10 @@ void main_menu::select(int index) {
         return;
     }
 
+    const auto now = std::chrono::steady_clock::now();
+    category_from = category_position(now);
     last_selected = selected;
-    last_selected_transition = std::chrono::steady_clock::now();
+    last_selected_transition = now;
     selected = index;
 
     menus[last_selected]->on_close();
@@ -1587,8 +1597,23 @@ void main_menu::select_menu_item(int index) {
         return;
     }
 
-    last_selected_menu_item = menu->get_selected_submenu();
-    last_selected_menu_item_transition = std::chrono::steady_clock::now();
+    const auto now = std::chrono::steady_clock::now();
+    const auto current = static_cast<int>(menu->get_selected_submenu());
+    const auto count = static_cast<int>(menu->get_submenus_count());
+    const bool moving = item_from_menu == menu.get() && current != last_selected_menu_item &&
+        item_from_y.size() == static_cast<std::size_t>(count) &&
+        progress(now, last_selected_menu_item_transition, transition_menu_item_duration) < 1.0;
+    std::vector<double> from(static_cast<std::size_t>(count));
+    for(int row = 0; row < count; ++row) {
+        from[static_cast<std::size_t>(row)] = moving
+            ? openxmb::xmb::sample_crossbar_tween({item_from_y[static_cast<std::size_t>(row)], item_slot_y(row, current),
+                  seconds_of(last_selected_menu_item_transition), seconds_of(transition_menu_item_duration)}, seconds_of(now))
+            : item_slot_y(row, current);
+    }
+    item_from_y = std::move(from);
+    item_from_menu = menu.get();
+    last_selected_menu_item = current;
+    last_selected_menu_item_transition = now;
     menu->select_submenu(index);
 }
 void main_menu::select_submenu_item(int index) {
@@ -1605,6 +1630,14 @@ void main_menu::select_submenu_item(int index) {
     menu->select_submenu(index);
 }
 
+
+double main_menu::category_position(time_point now) {
+    if(selected == last_selected) {
+        return static_cast<double>(selected);
+    }
+    return openxmb::xmb::sample_crossbar_tween({category_from, static_cast<double>(selected),
+        seconds_of(last_selected_transition), seconds_of(transition_duration)}, seconds_of(now));
+}
 
 double main_menu::options_panel_amount(time_point now) {
     const bool open = xmb->has_choice_overlay() && !settings_category_active();
@@ -1759,8 +1792,7 @@ void main_menu::render_crossbar(auroreengine::gui_renderer& renderer, time_point
         : progress(now, last_selected_transition, transition_duration);
     const auto category_eased = openxmb::xmb::crossbar_settle(
         category_linear, std::chrono::duration<double>(transition_duration).count());
-    const auto visual_selection = static_cast<double>(last_selected) +
-        static_cast<double>(selected - last_selected) * category_eased;
+    const auto visual_selection = category_position(now);
 
     const auto submenu_linear = progress(
         now, last_submenu_transition, transition_submenu_activate_duration);
@@ -1822,14 +1854,16 @@ void main_menu::render_crossbar(auroreengine::gui_renderer& renderer, time_point
                                       int previous_item,
                                       double transition,
                                       double x_shift,
-                                      double alpha_multiplier) {
+                                      double alpha_multiplier,
+                                      const std::vector<double>* from_y = nullptr) {
         const auto eased = openxmb::xmb::crossbar_settle(
             transition, std::chrono::duration<double>(transition_menu_item_duration).count());
         const auto count = static_cast<int>(menu.get_submenus_count());
         const auto* users = dynamic_cast<const menu::users_menu*>(&menu);
         const auto options_here = x_shift == 0.0 ? options : 0.0;
         for(int index = 0; index < count; ++index) {
-            const auto old_y = item_slot_y(index, previous_item);
+            const auto old_y = from_y != nullptr && from_y->size() == static_cast<std::size_t>(count)
+                ? (*from_y)[static_cast<std::size_t>(index)] : item_slot_y(index, previous_item);
             const auto new_y = item_slot_y(index, selected_item);
             const auto center_y = old_y + (new_y - old_y) * eased;
             if(center_y < -80.0 || center_y > logical_height + 80.0) {
@@ -1866,9 +1900,8 @@ void main_menu::render_crossbar(auroreengine::gui_renderer& renderer, time_point
     }
 
     if(selected != last_selected && category_linear < 1.0) {
-        const auto travel = static_cast<double>(selected - last_selected) * kCategorySpacing;
-        const auto old_shift = -travel * category_eased;
-        const auto new_shift = travel * (1.0 - category_eased);
+        const auto old_shift = (static_cast<double>(last_selected) - visual_selection) * kCategorySpacing;
+        const auto new_shift = (static_cast<double>(selected) - visual_selection) * kCategorySpacing;
         const auto old_alpha = std::max(0.0, 1.0 - category_eased / 0.4) * rail_alpha;
         const auto new_alpha = std::max(0.0, (category_eased - 0.5) / 0.5) * rail_alpha;
 
@@ -1888,7 +1921,7 @@ void main_menu::render_crossbar(auroreengine::gui_renderer& renderer, time_point
             ? 1.0
             : progress(now, last_selected_menu_item_transition, transition_menu_item_duration);
         render_item_rail(current, selected_item, last_selected_menu_item,
-            item_linear, 0.0, rail_alpha);
+            item_linear, 0.0, rail_alpha, item_from_menu == &current ? &item_from_y : nullptr);
         if(item_linear >= 1.0) {
             last_selected_menu_item = selected_item;
         }

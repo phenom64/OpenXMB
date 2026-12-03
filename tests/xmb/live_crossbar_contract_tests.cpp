@@ -81,6 +81,29 @@ void test_measured_geometry_and_timing() {
                "item transition is 200 ms");
 }
 
+void test_crossbar_retarget_is_continuous() {
+  // A second press 80 ms into a category move (key repeat, or a quick
+  // double tap) must continue from the drawn position, not jump.
+  CrossbarTween tween{0.0, 1.0, 10.0, kCategoryTransitionSeconds};
+  const auto before = sample_crossbar_tween(tween, 10.08);
+  require(before > 0.6 && before < 0.95, "first move is mid-flight at retarget");
+  retarget_crossbar_tween(tween, 2.0, 10.08);
+  require_near(sample_crossbar_tween(tween, 10.08), before,
+               "retarget keeps the drawn position at the retarget instant");
+  const auto step = sample_crossbar_tween(tween, 10.08 + 1.0 / 60.0) - before;
+  require(step > 0.0 && step < 0.35, "next frame advances without a jump");
+  require_near(sample_crossbar_tween(tween, 10.08 + kCategoryTransitionSeconds), 2.0,
+               "retargeted move lands on the new target");
+  // Item rows: each row coordinate retargets independently, same rule.
+  CrossbarTween row{kItemFocusY, 120.0, 20.0, kItemTransitionSeconds};
+  const auto row_before = sample_crossbar_tween(row, 20.05);
+  retarget_crossbar_tween(row, 40.0, 20.05);
+  require_near(sample_crossbar_tween(row, 20.05), row_before,
+               "row retarget keeps its drawn y");
+  require_near(sample_crossbar_tween(row, 20.05 + kItemTransitionSeconds), 40.0,
+               "row lands on its new slot");
+}
+
 void test_contained_aspects() {
   const auto four_three = make_layout_transform({1440, 1080});
   require_near(four_three.scale_x, 0.75, "4:3 contain scale");
@@ -101,6 +124,7 @@ void test_contained_aspects() {
 int main() {
   test_root_order_and_assets();
   test_measured_geometry_and_timing();
+  test_crossbar_retarget_is_continuous();
   test_contained_aspects();
   std::cout << "live crossbar contract tests passed\n";
 }

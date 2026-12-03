@@ -118,10 +118,16 @@ class main_menu : public action_receiver {
 
         int last_selected = 0;
         time_point last_selected_transition;
+        // Drawn category position when the current move began; a retarget
+        // mid-move continues from there.
+        double category_from = 0.0;
         constexpr static auto transition_duration = std::chrono::milliseconds(250);
 
         int last_selected_menu_item = 0;
         time_point last_selected_menu_item_transition;
+        // Drawn row centres of item_from_menu when its current move began.
+        std::vector<double> item_from_y;
+        const void* item_from_menu = nullptr;
         constexpr static auto transition_menu_item_duration = std::chrono::milliseconds(200);
 
         bool in_submenu = false;
@@ -156,6 +162,7 @@ class main_menu : public action_receiver {
         bool options_panel_open = false;
         time_point options_panel_changed{};
         double options_panel_amount(time_point now);
+        double category_position(time_point now);
 };
 
 }
