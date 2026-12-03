@@ -159,7 +159,9 @@ namespace app
         }
     }
     struct shell::game_state {
-        struct ArtworkResult {std::filesystem::path root,icon,cover,background,logo;std::string profile,game_id;};
+        // interrupted: cancelled before finishing; retry_later: SteamGridDB was
+        // rate limited, failing or unreachable. Neither consumes the attempt.
+        struct ArtworkResult {std::filesystem::path root,icon,cover,background,logo;std::string profile,game_id;bool interrupted{},retry_later{};};
         openxmb::desktop::SessionManager sessions;
         openxmb::desktop::Rpcs3TrophyWatch trophy_watch;
         openxmb::desktop::TrophySound trophy_sound;
@@ -247,7 +249,9 @@ namespace app
         std::chrono::steady_clock::time_point window_probe_at{};
         openxmb::desktop::AsyncJob<ArtworkResult> artwork;
         std::set<std::string> artwork_attempted;
-        std::chrono::steady_clock::time_point highlighted_at{},artwork_sweep_at{};
+        std::chrono::steady_clock::time_point highlighted_at{},artwork_sweep_at{},artwork_backoff_until{};
+        std::chrono::seconds artwork_backoff{};
+        std::string artwork_scope; // "<library root>\n<profile>\n" of the last automatic attempt
     };
     struct shell::theme_state {
         std::shared_ptr<openxmb::themes::ThemeLibrary> library;
@@ -2801,6 +2805,20 @@ namespace app
         if(games->artwork.ready()) {
             try {
                 const auto result=games->artwork.get();
+                // Space automatic requests from the end of the previous job, and
+                // back off globally when SteamGridDB is limiting or unreachable so
+                // the sweep neither hammers it nor burns every game's one attempt.
+                const auto finished=std::chrono::steady_clock::now();
+                games->artwork_sweep_at=std::max(games->artwork_sweep_at,finished+std::chrono::seconds(2));
+                if(result.interrupted || result.retry_later) {
+                    const auto root_bytes=result.root.u8string();
+                    games->artwork_attempted.erase(std::string(root_bytes.begin(),root_bytes.end())+"\n"+result.profile+"\n"+result.game_id);
+                }
+                if(result.retry_later) {
+                    games->artwork_backoff=std::clamp(games->artwork_backoff*2,std::chrono::seconds(60),std::chrono::seconds(15*60));
+                    games->artwork_backoff_until=finished+games->artwork_backoff;
+                    spdlog::info("Automatic artwork paused for {} s: SteamGridDB is rate limiting, failing or unreachable",games->artwork_backoff.count());
+                } else if(!result.interrupted) games->artwork_backoff={};
                 openxmb::desktop::Library current;
                 if(current.root()==result.root && current.active_profile().id==result.profile) {
                     auto entries=current.games();
@@ -2831,19 +2849,27 @@ namespace app
             const auto variable=config::CONFIG.preference("artwork.steamgriddb.key_env","STEAMGRIDDB_API_KEY");
             const bool valid=!variable.empty() && variable.size()<=128 && std::ranges::all_of(variable,[](unsigned char c) {return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_';});
             const auto* key=valid?std::getenv(variable.c_str()):nullptr;
-            const bool highlighted_due=games->highlighted && missing(*games->highlighted) && now-games->highlighted_at>=std::chrono::milliseconds(350);
-            const bool sweep_due=!highlighted_due && now>=games->artwork_sweep_at;
+            const bool backing_off=now<games->artwork_backoff_until;
+            // An already attempted highlighted game must not keep the scheduler
+            // busy: that reopened the library every frame and starved the sweep.
+            const bool highlighted_due=!backing_off && games->highlighted && missing(*games->highlighted) && now-games->highlighted_at>=std::chrono::milliseconds(350) &&
+                (games->artwork_scope.empty() || !games->artwork_attempted.contains(games->artwork_scope+games->highlighted->id));
+            const bool sweep_due=!backing_off && !highlighted_due && now>=games->artwork_sweep_at;
             if(key && *key && (highlighted_due || sweep_due) && games->artwork_attempted.size()<1024) {
                 openxmb::desktop::Library library;
                 const auto profile=library.active_profile().id;
                 const auto root_bytes=library.root().u8string();
-                const auto attempt_key=[&](const openxmb::desktop::Game& game) {return std::string(root_bytes.begin(),root_bytes.end())+"\n"+profile+"\n"+game.id;};
+                games->artwork_scope=std::string(root_bytes.begin(),root_bytes.end())+"\n"+profile+"\n";
+                const auto attempt_key=[&](const openxmb::desktop::Game& game) {return games->artwork_scope+game.id;};
                 std::optional<openxmb::desktop::Game> chosen;
                 if(highlighted_due && !games->artwork_attempted.contains(attempt_key(*games->highlighted)))chosen=*games->highlighted;
                 else if(sweep_due) {
                     games->artwork_sweep_at=now+std::chrono::seconds(2);
                     for(const auto& game:library.games())
                         if(missing(game) && !games->artwork_attempted.contains(attempt_key(game))) {chosen=game;break;}
+                    // Nothing left: look for newly imported games occasionally
+                    // instead of re-reading the library every two seconds.
+                    if(!chosen)games->artwork_sweep_at=now+std::chrono::seconds(30);
                 }
                 if(chosen) {
                     games->artwork_attempted.insert(attempt_key(*chosen));
@@ -2861,16 +2887,21 @@ namespace app
                         SteamGridDB provider(root/"cache/artwork"/profile,transport);
                         auto matched=provider.match({game.title,steam_id},secret);
                         // A Steam ID unknown to SteamGridDB may still have one exact title.
-                        if(!matched && steam_id && !stop.stop_requested())matched=provider.match({game.title,0},secret);
-                        if(!matched || stop.stop_requested()) {spdlog::debug("Automatic artwork for '{}': {}",game.title,matched.message);return output;}
+                        if(!matched && steam_id && !matched.retry_later && !stop.stop_requested())matched=provider.match({game.title,0},secret);
+                        if(!matched || stop.stop_requested()) {
+                            output.retry_later=matched.retry_later;output.interrupted=stop.stop_requested();
+                            spdlog::debug("Automatic artwork for '{}': {}",game.title,matched.message);return output;
+                        }
                         const auto id=matched.game.id;
                         const auto download=[&](SteamGridDBRole role) {
                             if(stop.stop_requested())return std::filesystem::path{};
                             const auto assets=provider.assets(id,role,secret);
+                            if(assets.retry_later)output.retry_later=true;
                             if(!assets || assets.assets.empty() || stop.stop_requested())return std::filesystem::path{};
                             // Official results are score-ordered; the first static,
                             // role-valid asset is the community's preferred choice.
                             const auto selected=provider.select(id,assets.assets.front().id,role,{},SteamGridDBOverride::preserve_native,secret);
+                            if(selected.retry_later)output.retry_later=true;
                             return selected?selected.path:std::filesystem::path{};
                         };
                         if(game.icon.empty() || game.cover.empty()) {
@@ -2880,7 +2911,7 @@ namespace app
                         }
                         if(game.background.empty())output.background=download(SteamGridDBRole::hero);
                         if(game.logo.empty())output.logo=download(SteamGridDBRole::logo);
-                        if(stop.stop_requested()) {output.icon.clear();output.cover.clear();output.background.clear();output.logo.clear();}
+                        if(stop.stop_requested()) {output.icon.clear();output.cover.clear();output.background.clear();output.logo.clear();output.interrupted=true;}
                         return output;
                     });
                 }
