@@ -608,8 +608,9 @@ for macOS: a non-activating panel holding a `WKWebView` that follows the shell
 window and implements the Windows command set (navigation, controller input,
 page text-field editing through the shell keyboard, snapshots, downloads, site-data
 clearing, zoom). Status: both are merged but acceptance is open. The macOS helper
-is **compiled by CI only**. The WSL build had `ENABLE_BROWSER` off, so the
-WebKitGTK snapshot path is **not compiled** there.
+is **compiled by CI only**. The WebKitGTK snapshot path is compiled by the Ubuntu
+CI job (`ENABLE_BROWSER=ON` with `libwebkit2gtk-4.1-dev`) but has not been run
+on a desktop; the local WSL build has no WebKitGTK and builds with the browser off.
 
 ### Other merged changes
 
