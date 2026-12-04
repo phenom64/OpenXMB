@@ -205,7 +205,9 @@ int main(int argc, char **argv) {
                 throw std::runtime_error("paused seek preview missing");
             player.pause(false);
             last_pts = 0;
-            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(7);
+            // The dummy SDL audio device runs at ~0.8x real time on slow CI runners,
+            // so ~5 s of playback can take well over 6 s of wall time.
+            const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
             while (player.playback_state() == openxmb::video::state::playing &&
                    std::chrono::steady_clock::now() < deadline) {
                 player.pump();
