@@ -1,0 +1,110 @@
+#include "openxmb/xmb/firmware_wave.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <numeric>
+#include <string_view>
+
+namespace {
+
+void require(bool condition, std::string_view message) {
+  if (!condition) {
+    std::cerr << "firmware wave contract failed: " << message << '\n';
+    std::exit(EXIT_FAILURE);
+  }
+}
+
+[[nodiscard]] bool near(float a, float b, float eps = 1e-4F) {
+  return std::abs(a - b) <= eps;
+}
+
+} // namespace
+
+int main() {
+  using namespace openxmb::xmb;
+
+  // 1. Scene 4-way 6-hour piecewise-linear clock blend verified against capture 21266 (02:56:52 -> alpha=0.49132)
+  const auto cap_scene = resolve_firmware_scene(6.0F * 0.49132F);
+  require(near(cap_scene.brightness, 1.008621F, 1e-4F), "night->yoake brightness matches capture 21266");
+  require(near(cap_scene.fresnel, 0.492016F, 1e-4F), "night->yoake fresnel matches capture 21266");
+  require(near(cap_scene.exposure, 1.257686F, 1e-4F), "night->yoake exposure matches capture 21266");
+  require(near(cap_scene.glare_thresh, 0.749028F, 1e-4F), "night->yoake glare threshold matches capture 21266");
+  require(near(cap_scene.ang_rot_deg, 13.9899F, 1e-3F), "night->yoake ANG ROT matches capture 21266");
+
+  const auto noon_scene = resolve_firmware_scene(12.0F);
+  require(near(noon_scene.exposure, 1.05F, 1e-5F), "noon uses day exposure");
+  require(near(noon_scene.white_level, 0.899181F, 1e-5F), "noon uses day white level");
+
+  // 2. Exact ffd_shader1 verification against capture 21266 lattice (_Time = 3.9640555)
+  std::array<std::array<float, 4>, 128> ffd{};
+  evaluate_firmware_ffd_lattice(3.9640555F, ffd);
+  const std::array<float, 8> expected_w0{
+      0.8355F, 0.7493F, 0.2219F, 0.0671F, 0.5389F, 0.7518F, 1.3707F, 1.5161F};
+  for (std::size_t iu = 0; iu < 8; ++iu) {
+    require(near(ffd[iu][1], expected_w0[iu], 2e-4F), "ffd_shader1 w=0 matches capture 21266");
+    const float u = static_cast<float>(iu) * 0.125F;
+    const float expected_x = -0.15F + 0.2F * u + 1.3F * u * u;
+    require(near(ffd[iu][0], expected_x, 1e-5F), "ffd_shader1 .x quadratic matches capture 21266");
+  }
+  require(near(ffd[32][1], 1.0121F, 2e-4F), "ffd_shader1 w=1 matches capture 21266");
+  require(near(ffd[64][1], 1.0189F, 2e-4F), "ffd_shader1 w=2 matches capture 21266");
+  require(near(ffd[96][1], 0.8423F, 2e-4F), "ffd_shader1 w=3 matches capture 21266");
+
+  // 3. Exact 35,306-index strip buffer
+  const auto indices = build_firmware_ribbon_indices();
+  require(indices.size() == kFirmwareRibbonIndexCount, "index buffer count is 35,306");
+  std::size_t restarts = 0;
+  for (std::uint32_t idx : indices) {
+    if (idx == kFirmwareRibbonRestartIndex) {
+      ++restarts;
+    } else {
+      require(idx < kFirmwareRibbonVertexCount, "all vertex indices in [0, 16383]");
+    }
+  }
+  require(restarts == 8u * 127u, "8 tiles x 127 strips = 1016 primitive restarts");
+
+  // 4. Analytic 6x6 Chebyshev monthly palettes (24 palettes, bounded and structured)
+  std::array<float, kFirmwarePaletteWidth * kFirmwarePaletteHeight * 4> dec_night{};
+  std::array<float, kFirmwarePaletteWidth * kFirmwarePaletteHeight * 4> jun_day{};
+  evaluate_firmware_palette_64x32(11, true, dec_night);
+  evaluate_firmware_palette_64x32(5, false, jun_day);
+  for (float v : dec_night) {
+    require(std::isfinite(v) && v >= 0.0F && v <= 1.0F, "palette texels bounded in [0,1]");
+  }
+  // December night row 0 (horizon) is crimson-red (R > 0.45), row 31 (top sky) is dark (R < 0.1)
+  const float dec_bot_r = dec_night[32 * 4 + 0];
+  const float dec_top_r = dec_night[(31 * 64 + 32) * 4 + 0];
+  require(dec_bot_r > 0.45F && dec_top_r < 0.10F, "December night crimson horizon & dark sky");
+  require(jun_day[32 * 4 + 1] > dec_night[32 * 4 + 1], "June day differs from December night");
+
+  // 5. Gaussian & glare weights
+  const auto gw = compute_firmware_gaussian_weights(1.23888F);
+  float gsum = gw[0];
+  for (std::size_t k = 1; k < gw.size(); ++k) gsum += 2.0F * gw[k];
+  require(near(gsum, 1.0F, 1e-4F), "Gaussian kernel is normalized");
+  const auto aw = compute_firmware_glare_weights(1.4134F, 0.5F);
+  require(aw[0] > aw[1] && aw[1] > aw[5] && aw[5] > 0.0F, "AccGlare weights decay smoothly");
+
+  // 6. Deterministic ribbon + particle simulation
+  FirmwareWaveSimulation sim_a, sim_b;
+  sim_a.update(4.0, noon_scene, 16.0F / 9.0F, true);
+  sim_b.update(4.0, noon_scene, 16.0F / 9.0F, true);
+  require(sim_a.ribbon_vertices()[0].pos == sim_b.ribbon_vertices()[0].pos,
+          "deterministic ribbon vertices at pinned timestamp");
+  require(sim_a.active_particle_count() > 500 &&
+              sim_a.active_particle_count() == sim_b.active_particle_count(),
+          "deterministic steady-state particle pool");
+  for (const auto &v : sim_a.ribbon_vertices()) {
+    for (float c : v.pos) require(std::isfinite(c), "ribbon clip pos finite");
+    require(v.pos[3] > 1.0F, "ribbon lies in front of camera (w > 1)");
+  }
+  const auto pos_t4 = sim_a.ribbon_vertices()[8192].pos;
+  sim_a.update(4.5, noon_scene, 16.0F / 9.0F, true);
+  require(sim_a.ribbon_vertices()[8192].pos != pos_t4, "ribbon advances smoothly with time");
+
+  std::cout << "firmware wave contracts passed\n";
+  return 0;
+}

@@ -1,0 +1,231 @@
+/* This file is a part of the OpenXMB desktop experience project.
+ * Copyright (C) 2025-2026 Syndromatic Ltd. All rights reserved
+ * Designed by Kavish Krishnakumar in Manchester.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+namespace openxmb::xmb {
+
+inline constexpr std::uint32_t kFirmwareRibbonGridSize = 128;
+inline constexpr std::uint32_t kFirmwareRibbonVertexCount =
+    kFirmwareRibbonGridSize * kFirmwareRibbonGridSize;
+inline constexpr std::uint32_t kFirmwareRibbonIndexCount = 35306;
+inline constexpr std::uint32_t kFirmwareRibbonRestartIndex = 0xFFFFFFFFu;
+inline constexpr std::uint32_t kFirmwareControlGridSize = 19;
+inline constexpr std::uint32_t kFirmwareMaxParticles = 2044;
+inline constexpr std::uint32_t kFirmwarePaletteWidth = 64;
+inline constexpr std::uint32_t kFirmwarePaletteHeight = 32;
+
+// Parameters interpolated across the four time-of-day scenes (night, dawn/yoake,
+// day, dusk/higure) from LINE1.mnu, BACKGROUND.mnu, and HDR.mnu.
+struct FirmwareSceneParams {
+  // Ribbon shading & geometry (LINE1.mnu)
+  float damping{0.0001F};
+  float length{0.306001F};
+  float tension{0.25F};
+  float spacing{407.658F};
+  float thinness{1.0F};
+  float brightness{0.701917F};
+  float mipmap_bias{1.86707F};
+  float fresnel{0.638971F};
+  float falloff{1.00318F};
+  float timestep{2.0F};
+  float perturbation{0.1F};
+  std::array<float, 3> pos{-8.2F, -1.08844F, -6.40287F};
+  std::array<float, 3> ang_axis{-0.994157F, 0.0867576F, 0.065364F};
+  float ang_rot_deg{18.1208F};
+  std::array<float, 3> end_amp{3.0F, 0.4F, 0.2F};
+  std::array<float, 3> ffd_scale1{5.67726F, 1.00077F, 1.0F};
+  std::array<float, 3> ffd_scale2{3.2F, 1.27579F, 2.88782F};
+  std::array<float, 3> ffd_offset{0.0F, -0.469999F, 0.0F};
+
+  // Background gradient multipliers & day/night curves (BACKGROUND.mnu)
+  std::array<float, 3> bg_colour1{1.0F, 1.0F, 1.0F};
+  std::array<float, 3> bg_colour2{1.0F, 1.0F, 1.0F};
+  std::array<float, 3> ribbon_colour3{0.847347F, 0.846155F, 0.846448F};
+  std::array<float, 3> ribbon_colour4{0.92487F, 0.922603F, 0.922933F};
+  float night_blend{0.499947F};
+  float night2day_begin{0.0F};
+  float night2day_end{5.16611F};
+  float day2night_begin{18.498F};
+  float day2night_end{20.3312F};
+  float day_spread{2.68038F};
+  float night_white_bias{0.486059F};
+
+  // HDR composite & glare (HDR.mnu)
+  float exposure{1.05F};
+  float white_level{0.899181F};
+  float glare_level{1.10245F};
+  float glare_thresh{0.738857F};
+  std::array<float, 3> gaussian_rad{1.23888F, 1.43176F, 1.55787F};
+  float glare_sum_pow{0.557478F};
+};
+
+// Uniforms for the 64x32 background colour shader (back_colours0).
+struct FirmwareBackgroundUniforms {
+  int month_curr{0};       // [0..11]
+  int month_next{1};       // [0..11]
+  float day_time{1200.0F}; // [0..2400], noon = 1200
+  float night_time{1200.0F};
+  float month_time{15.0F}; // day of month in [1..31]
+  float night_brightness{0.486059F};
+  float night_day_blend{1.0F};
+  float alpha{1.0F};
+};
+
+// GPU vertex layout for the 128x128 deformed ribbon mesh (std430 / vertex buffer).
+struct alignas(16) FirmwareRibbonVertex {
+  std::array<float, 4> pos{};  // clip-space xyzw (OpenGL convention, Y flipped in VS)
+  std::array<float, 4> nrm{};  // unnormalized clip-space cross(dP/dr, dP/dc), w = 0
+  std::array<float, 4> uv{};   // x = r/127, y = fade(r)*fade(c), z = 0, w = 0
+};
+static_assert(sizeof(FirmwareRibbonVertex) == 48);
+
+// GPU instance layout for the 2,044 particles (consumed by both passes).
+struct alignas(16) FirmwareParticleInstance {
+  std::array<float, 4> pos_alpha{}; // world xyz, w = age_alpha (0 if inactive)
+  std::array<float, 4> rot_quat{};  // unit quaternion (qx, qy, qz, qw)
+};
+static_assert(sizeof(FirmwareParticleInstance) == 32);
+
+// Resolves smooth piecewise-linear scene parameters for local_hour in [0, 24).
+[[nodiscard]] FirmwareSceneParams
+resolve_firmware_scene(float local_hour) noexcept;
+
+// Resolves back_colours0 uniforms from civil calendar date/time.
+[[nodiscard]] FirmwareBackgroundUniforms
+resolve_firmware_background_uniforms(int month_zero_based, int day_of_month,
+                                     float local_hour,
+                                     const FirmwareSceneParams &scene) noexcept;
+
+// Evaluates the analytic 6x6 Chebyshev polynomial model of the 64x32 monthly
+// day or night palette into linear RGBA32F texels (row 0 = horizon/bottom,
+// row 31 = sky/top). Zero external textures required.
+void evaluate_firmware_palette_64x32(
+    int month_zero_based, bool night,
+    std::array<float, kFirmwarePaletteWidth * kFirmwarePaletteHeight * 4> &out_rgba) noexcept;
+
+// Evaluates the exact 128x1 FFD lattice shader (ffd_shader1) for _Time = t.
+// Output layout: flat index = iw * 32 + iv * 8 + iu, 4 floats (x, y, 0, 0).
+void evaluate_firmware_ffd_lattice(
+    float ffd_time, std::array<std::array<float, 4>, 128> &out_lattice) noexcept;
+
+// Builds the exact 35,306-index strip buffer (8 column tiles, 0xFFFFFFFF restart).
+[[nodiscard]] std::vector<std::uint32_t> build_firmware_ribbon_indices();
+
+// Builds the exact 4x4 column-major MVP matrix for the ribbon (fovy = 53.0 deg,
+// near = 0.1, far = 1000.1, V = Translate(0, 0, -2), M = Translate(POS) * Rotate(ANG_ROT, ANG)).
+[[nodiscard]] std::array<float, 16>
+build_firmware_ribbon_mvp(const FirmwareSceneParams &scene,
+                          float aspect = 16.0F / 9.0F) noexcept;
+
+// Builds column-major View, Projection, and ViewProjection matrices for particles
+// (matching camera at (0, 0, +2) looking down -Z, fovy = 53.0 deg).
+void build_firmware_camera_matrices(float aspect,
+                                    std::array<float, 16> &out_view,
+                                    std::array<float, 16> &out_proj,
+                                    std::array<float, 16> &out_vp) noexcept;
+
+// Computes normalized 15-tap separable Gaussian weights (k = 0..7) for a single
+// RGB channel radius from HDR.mnu.
+[[nodiscard]] std::array<float, 8>
+compute_firmware_gaussian_weights(float radius) noexcept;
+
+// Computes the 6 mip accumulation weights (m = 0..5, 128x64 down to 4x2)
+// from HDR.mnu GLARE LEVEL and GLARE SUM POW.
+[[nodiscard]] std::array<float, 6>
+compute_firmware_glare_weights(float glare_level, float glare_sum_pow) noexcept;
+
+// Complete deterministic CPU simulation for the 19x19 spring-mass ribbon,
+// 11x7x7 tricubic B-spline FFD, 16x16 bicubic patch mesh, and 2,044 particles.
+class FirmwareWaveSimulation {
+public:
+  FirmwareWaveSimulation() noexcept;
+
+  // Advances (or deterministically seeks when seconds is pinned or jumps) the
+  // ribbon + FFD + particle simulation and populates vertices & particles.
+  void update(double seconds, const FirmwareSceneParams &scene,
+              float aspect = 16.0F / 9.0F,
+              bool simulate_particles = true) noexcept;
+
+  [[nodiscard]] const std::vector<FirmwareRibbonVertex> &
+  ribbon_vertices() const noexcept {
+    return vertices_;
+  }
+
+  [[nodiscard]] const std::vector<FirmwareParticleInstance> &
+  particles() const noexcept {
+    return particle_instances_;
+  }
+
+  [[nodiscard]] std::uint32_t active_particle_count() const noexcept {
+    return active_particles_;
+  }
+
+  void reset() noexcept;
+
+private:
+  struct ParticleState {
+    std::array<float, 3> pos{};
+    float age{-666.0F}; // -666 sentinel = inactive
+    std::array<float, 3> vel{};
+    float aging_speed{0.00285223F};
+    std::array<float, 4> rot{0.0F, 0.0F, 0.0F, 1.0F};
+  };
+
+  void reset_cloth() noexcept;
+  void step_cloth(const FirmwareSceneParams &scene, float ffd_time) noexcept;
+  void evaluate_ribbon_mesh(const FirmwareSceneParams &scene, float ffd_time,
+                            float aspect) noexcept;
+  void reset_particles() noexcept;
+  void step_particles(const FirmwareSceneParams &scene) noexcept;
+  float next_rand_neg1_to_1() noexcept;
+  float next_rand_0_to_1() noexcept;
+
+  // 19x19 spring-mass cloth state
+  std::array<std::array<float, 3>, kFirmwareControlGridSize * kFirmwareControlGridSize>
+      cloth_pos_{};
+  std::array<std::array<float, 3>, kFirmwareControlGridSize * kFirmwareControlGridSize>
+      cloth_vel_{};
+  // World-space deformed 19x19 points (for particle emission along ribbon)
+  std::array<std::array<float, 3>, kFirmwareControlGridSize * kFirmwareControlGridSize>
+      world_ctrl_{};
+
+  // Precomputed 128x19 B-spline value & derivative matrices
+  std::array<float, kFirmwareRibbonGridSize * kFirmwareControlGridSize> bspline_M_{};
+  std::array<float, kFirmwareRibbonGridSize * kFirmwareControlGridSize> bspline_D_{};
+
+  // Output ribbon vertices (allocated once in constructor)
+  std::vector<FirmwareRibbonVertex> vertices_;
+
+  // Particle simulation state (Park-Miller LCG matching particles.elf)
+  std::vector<ParticleState> particle_state_;
+  std::vector<FirmwareParticleInstance> particle_instances_;
+  std::uint32_t active_particles_{0};
+  std::uint32_t rng_state_{0x98756161u};
+  float emit_accum_{0.0F};
+
+  double last_seconds_{-1.0};
+  float sim_ffd_time_{0.0F};
+  bool initialized_{false};
+};
+
+} // namespace openxmb::xmb

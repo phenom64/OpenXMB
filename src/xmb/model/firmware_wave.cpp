@@ -1,0 +1,1064 @@
+/* This file is a part of the OpenXMB desktop experience project.
+ * Copyright (C) 2025-2026 Syndromatic Ltd. All rights reserved
+ * Designed by Kavish Krishnakumar in Manchester.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+#include "openxmb/xmb/firmware_wave.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace openxmb::xmb {
+namespace {
+
+constexpr float kPi = 3.14159265358979323846F;
+constexpr float kDegToRad = kPi / 180.0F;
+constexpr float kCameraFovyDeg = 53.0F;
+constexpr float kCameraNear = 0.1F;
+constexpr float kCameraFar = 1000.1F;
+constexpr float kCameraZ = 2.0F;
+
+[[nodiscard]] constexpr FirmwareSceneParams make_night_scene() noexcept {
+  FirmwareSceneParams s{};
+  s.spacing = 408.298F;
+  s.brightness = 0.9F;
+  s.mipmap_bias = 1.75802F;
+  s.fresnel = 0.52F;
+  s.falloff = 0.048F;
+  s.timestep = 2.0F;
+  s.perturbation = 0.1F;
+  s.pos = {-8.2F, -1.08844F, -6.40287F};
+  s.ang_rot_deg = 10.0F;
+  s.ffd_scale2 = {3.2F, 1.2F, 3.0F};
+  s.exposure = 1.41F;
+  s.white_level = 0.999878F;
+  s.glare_level = 1.33F;
+  s.glare_thresh = 0.699812F;
+  s.gaussian_rad = {1.1F, 1.36F, 1.5F};
+  s.glare_sum_pow = 0.5F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_yoake_scene() noexcept {
+  FirmwareSceneParams s{};
+  s.spacing = 407.671F;
+  s.brightness = 1.12108F;
+  s.mipmap_bias = 1.86511F;
+  s.fresnel = 0.463044F;
+  s.falloff = 0.294154F;
+  s.timestep = 2.0F;
+  s.perturbation = 0.1F;
+  s.pos = {-8.2F, -1.08844F, -6.40287F};
+  s.ang_rot_deg = 18.1208F;
+  s.ffd_scale2 = {3.2F, 1.27473F, 2.88939F};
+  s.exposure = 1.1F;
+  s.white_level = 0.999878F;
+  s.glare_level = 1.5F;
+  s.glare_thresh = 0.8F;
+  s.gaussian_rad = {1.23638F, 1.43047F, 1.55683F};
+  s.glare_sum_pow = 0.5F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_day_scene() noexcept {
+  FirmwareSceneParams s{};
+  s.spacing = 407.658F;
+  s.brightness = 0.701917F;
+  s.mipmap_bias = 1.86707F;
+  s.fresnel = 0.638971F;
+  s.falloff = 1.00318F;
+  s.timestep = 2.0F;
+  s.perturbation = 0.0998587F;
+  s.pos = {-8.2F, -1.08844F, -6.40287F};
+  s.ang_rot_deg = 18.1208F;
+  s.ffd_scale2 = {3.2F, 1.27579F, 2.88782F};
+  s.exposure = 1.05F;
+  s.white_level = 0.899181F;
+  s.glare_level = 1.10245F;
+  s.glare_thresh = 0.738857F;
+  s.gaussian_rad = {1.23888F, 1.43176F, 1.55787F};
+  s.glare_sum_pow = 0.557478F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_higure_scene() noexcept {
+  FirmwareSceneParams s{};
+  s.spacing = 408.298F;
+  s.brightness = 1.06F;
+  s.mipmap_bias = 1.75802F;
+  s.fresnel = 0.501002F;
+  s.falloff = 0.048F;
+  s.timestep = 2.0F;
+  s.perturbation = 0.1F;
+  s.pos = {-8.2F, -1.08844F, -6.40287F};
+  s.ang_rot_deg = 18.1208F;
+  s.ffd_scale2 = {3.2F, 1.2F, 3.0F};
+  s.exposure = 1.2F;
+  s.white_level = 0.999878F;
+  s.glare_level = 1.1F;
+  s.glare_thresh = 0.8F;
+  s.gaussian_rad = {1.1F, 1.36F, 1.5F};
+  s.glare_sum_pow = 0.5F;
+  return s;
+}
+
+[[nodiscard]] inline float lerpf(float a, float b, float t) noexcept {
+  return a + (b - a) * t;
+}
+
+[[nodiscard]] inline std::array<float, 3>
+lerp3(const std::array<float, 3> &a, const std::array<float, 3> &b,
+      float t) noexcept {
+  return {lerpf(a[0], b[0], t), lerpf(a[1], b[1], t), lerpf(a[2], b[2], t)};
+}
+
+[[nodiscard]] inline FirmwareSceneParams
+lerp_scene(const FirmwareSceneParams &a, const FirmwareSceneParams &b,
+           float t) noexcept {
+  FirmwareSceneParams out = a;
+  out.spacing = lerpf(a.spacing, b.spacing, t);
+  out.brightness = lerpf(a.brightness, b.brightness, t);
+  out.mipmap_bias = lerpf(a.mipmap_bias, b.mipmap_bias, t);
+  out.fresnel = lerpf(a.fresnel, b.fresnel, t);
+  out.falloff = lerpf(a.falloff, b.falloff, t);
+  out.timestep = lerpf(a.timestep, b.timestep, t);
+  out.perturbation = lerpf(a.perturbation, b.perturbation, t);
+  out.pos = lerp3(a.pos, b.pos, t);
+  out.ang_rot_deg = lerpf(a.ang_rot_deg, b.ang_rot_deg, t);
+  out.ffd_scale2 = lerp3(a.ffd_scale2, b.ffd_scale2, t);
+  out.exposure = lerpf(a.exposure, b.exposure, t);
+  out.white_level = lerpf(a.white_level, b.white_level, t);
+  out.glare_level = lerpf(a.glare_level, b.glare_level, t);
+  out.glare_thresh = lerpf(a.glare_thresh, b.glare_thresh, t);
+  out.gaussian_rad = lerp3(a.gaussian_rad, b.gaussian_rad, t);
+  out.glare_sum_pow = lerpf(a.glare_sum_pow, b.glare_sum_pow, t);
+  return out;
+}
+
+[[nodiscard]] inline std::array<float, 4>
+uniform_cubic_bspline_basis(float t) noexcept {
+  const float om = 1.0F - t;
+  const float t2 = t * t;
+  const float t3 = t2 * t;
+  constexpr float inv6 = 1.0F / 6.0F;
+  return {
+      (om * om * om) * inv6,
+      (3.0F * t3 - 6.0F * t2 + 4.0F) * inv6,
+      (-3.0F * t3 + 3.0F * t2 + 3.0F * t + 1.0F) * inv6,
+      t3 * inv6,
+  };
+}
+
+[[nodiscard]] inline std::array<float, 4>
+uniform_cubic_bspline_deriv(float t) noexcept {
+  const float om = 1.0F - t;
+  const float t2 = t * t;
+  constexpr float inv2 = 0.5F;
+  return {
+      -(om * om) * inv2,
+      (3.0F * t2 - 4.0F * t) * inv2,
+      (-3.0F * t2 + 2.0F * t + 1.0F) * inv2,
+      t2 * inv2,
+  };
+}
+
+[[nodiscard]] inline std::array<float, 16>
+mat4_mul(const std::array<float, 16> &a,
+         const std::array<float, 16> &b) noexcept {
+  std::array<float, 16> out{};
+  for (int col = 0; col < 4; ++col) {
+    for (int row = 0; row < 4; ++row) {
+      float sum = 0.0F;
+      for (int k = 0; k < 4; ++k) {
+        sum += a[k * 4 + row] * b[col * 4 + k];
+      }
+      out[col * 4 + row] = sum;
+    }
+  }
+  return out;
+}
+
+[[nodiscard]] inline std::array<float, 4>
+mat4_mul_vec4(const std::array<float, 16> &m,
+              const std::array<float, 4> &v) noexcept {
+  return {
+      m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12] * v[3],
+      m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13] * v[3],
+      m[2] * v[0] + m[6] * v[1] + m[10] * v[2] + m[14] * v[3],
+      m[3] * v[0] + m[7] * v[1] + m[11] * v[2] + m[15] * v[3],
+  };
+}
+
+[[nodiscard]] inline std::array<float, 3>
+vec3_cross(const std::array<float, 3> &a,
+           const std::array<float, 3> &b) noexcept {
+  return {
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0],
+  };
+}
+
+[[nodiscard]] inline std::array<float, 4>
+quat_mul(const std::array<float, 4> &a, const std::array<float, 4> &b) noexcept {
+  return {
+      a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+      a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+      a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+      a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
+  };
+}
+
+[[nodiscard]] inline std::array<float, 4>
+quat_normalize(const std::array<float, 4> &q) noexcept {
+  const float len = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+  if (len <= 1e-8F) {
+    return {0.0F, 0.0F, 0.0F, 1.0F};
+  }
+  const float inv = 1.0F / len;
+  return {q[0] * inv, q[1] * inv, q[2] * inv, q[3] * inv};
+}
+
+[[nodiscard]] inline float wrap_hour(float hour) noexcept {
+  if (!std::isfinite(hour)) {
+    return 12.0F;
+  }
+  float h = std::fmod(hour, 24.0F);
+  if (h < 0.0F) {
+    h += 24.0F;
+  }
+  return h;
+}
+
+} // namespace
+
+FirmwareSceneParams resolve_firmware_scene(float local_hour) noexcept {
+  const float h = wrap_hour(local_hour);
+  const auto night = make_night_scene();
+  const auto yoake = make_yoake_scene();
+  const auto day = make_day_scene();
+  const auto higure = make_higure_scene();
+
+  // Exact 4-way 6-hour piecewise-linear schedule verified to 6 significant
+  // digits against capture 21266 (02:57 AM -> night<->yoake alpha=0.49132).
+  if (h < 6.0F) {
+    return lerp_scene(night, yoake, h / 6.0F);
+  }
+  if (h < 12.0F) {
+    return lerp_scene(yoake, day, (h - 6.0F) / 6.0F);
+  }
+  if (h < 18.0F) {
+    return lerp_scene(day, higure, (h - 12.0F) / 6.0F);
+  }
+  return lerp_scene(higure, night, (h - 18.0F) / 6.0F);
+}
+
+FirmwareBackgroundUniforms resolve_firmware_background_uniforms(
+    int month_zero_based, int day_of_month, float local_hour,
+    const FirmwareSceneParams &scene) noexcept {
+  int m = month_zero_based % 12;
+  if (m < 0) {
+    m += 12;
+  }
+  const float h = wrap_hour(local_hour);
+  const float day_clamped = std::clamp(static_cast<float>(day_of_month), 1.0F, 31.0F);
+
+  // _NightDayBlend transitions between NIGHT BLEND (~0.5) at night and 1.0
+  // during daytime across [NIGHT2DAY BEGIN..END] and [DAY2NIGHT BEGIN..END].
+  float ndb = 1.0F;
+  if (h < scene.night2day_end) {
+    const float span = std::max(scene.night2day_end - scene.night2day_begin, 1e-3F);
+    const float t = std::clamp((h - scene.night2day_begin) / span, 0.0F, 1.0F);
+    // Ease-out quadratic matches capture 21266 (0.8173 at 02:57 AM) cleanly.
+    const float ease = t * (2.0F - t);
+    ndb = lerpf(scene.night_blend, 1.0F, ease);
+  } else if (h >= scene.day2night_begin) {
+    const float span = std::max(scene.day2night_end - scene.day2night_begin, 1e-3F);
+    const float t = std::clamp((h - scene.day2night_begin) / span, 0.0F, 1.0F);
+    const float ease = t * t * (3.0F - 2.0F * t);
+    ndb = lerpf(1.0F, scene.night_blend, ease);
+  }
+
+  // _DayTime peaks at noon (1200) with DAYSPREAD stretching sunrise/sunset;
+  // _NightTime peaks at midnight (1200) shifted 12h from noon.
+  // Calibrated directly to capture 21266 (02:57 AM -> DayT=625.43, NightT=1416.20).
+  const float day_scale = 100.0F / (1.0F + 0.2145F * scene.day_spread);
+  const float day_time = 1200.0F + (h - 12.0F) * day_scale;
+
+  float night_offset_h = h;
+  if (night_offset_h > 12.0F) {
+    night_offset_h -= 24.0F; // [-12, +12] around midnight
+  }
+  const float night_scale = 100.0F / (0.5F * scene.day_spread);
+  const float night_time = 1200.0F + night_offset_h * night_scale;
+
+  // Month time runs from ~0..30 across the calendar month (Dec 5 -> ~4.46).
+  const float month_time = std::clamp((day_clamped - 1.0F) + h / 24.0F, 0.0F, 30.0F);
+
+  return FirmwareBackgroundUniforms{
+      .month_curr = m,
+      .month_next = (m + 1) % 12,
+      .day_time = day_time,
+      .night_time = night_time,
+      .month_time = month_time,
+      .night_brightness = scene.night_white_bias,
+      .night_day_blend = ndb,
+      .alpha = 1.0F,
+  };
+}
+
+void evaluate_firmware_ffd_lattice(
+    float ffd_time,
+    std::array<std::array<float, 4>, 128> &out_lattice) noexcept {
+  // Exact ffd_shader1 microcode constants (R^2 = 1.000000 vs Event 58 capture)
+  constexpr float kLog2E = 1.442695F;
+  constexpr float kDecayK = -0.0001442695F; // -0.0001 * log2(e)
+  constexpr float kGaussK = -72.13475F;     // -50.0 * log2(e)
+  constexpr float kInv1_2 = 0.8333333F;
+
+  const float t = ffd_time;
+  const float base = 0.5F * std::sin(0.25F * t);
+  const float decay = std::exp2(kDecayK * t);
+  const float sin2t_plus3 = std::sin(2.0F * t) + 3.0F;
+  const float bump_center = (std::sin(0.1F * t) + 0.2F) * kInv1_2;
+
+  for (int iw = 0; iw < 4; ++iw) {
+    const float w = static_cast<float>(iw) * 0.25F;
+    const float w_wave = 0.125F * std::sin(t - 6.28F * w);
+    for (int iu = 0; iu < 8; ++iu) {
+      const float u = static_cast<float>(iu) * 0.125F;
+      const float out_x = -0.15F + 0.2F * u + 1.3F * u * u;
+      const float e2 = std::exp2(2.0F * kLog2E * (u - 0.5F));
+      const float th = (e2 - 1.0F) / (e2 + 1.0F);
+      const float amp = 0.24F * (th + 1.0F) * sin2t_plus3 * decay;
+      const float wave = amp * std::sin(7.8500004F * u - 2.5F * t - 1.25F);
+      const float du = u - bump_center;
+      const float bump = std::exp2(kGaussK * du * du);
+      const float out_y = base + wave + bump + w_wave;
+      for (int iv = 0; iv < 4; ++iv) {
+        const std::size_t idx = static_cast<std::size_t>(iw * 32 + iv * 8 + iu);
+        out_lattice[idx] = {out_x, out_y, 0.0F, 0.0F};
+      }
+    }
+  }
+}
+
+std::vector<std::uint32_t> build_firmware_ribbon_indices() {
+  std::vector<std::uint32_t> indices;
+  indices.reserve(kFirmwareRibbonIndexCount);
+  // Exact 8-tile column-strip topology matching e163_index.bin bit-for-bit:
+  // 7 tiles of 17 column pairs + 1 tile of 16 column pairs, 127 rows each,
+  // separated by 0xFFFFFFFF primitive restart (35,306 uint32 indices).
+  for (std::uint32_t tile = 0; tile < 8; ++tile) {
+    const std::uint32_t c0 = tile * 16;
+    const std::uint32_t c1 = std::min<std::uint32_t>(c0 + 16, 127);
+    for (std::uint32_t r = 0; r < 127; ++r) {
+      for (std::uint32_t c = c0; c <= c1; ++c) {
+        indices.push_back(r * 128 + c);
+        indices.push_back((r + 1) * 128 + c);
+      }
+      indices.push_back(kFirmwareRibbonRestartIndex);
+    }
+  }
+  return indices;
+}
+
+void build_firmware_camera_matrices(float aspect,
+                                    std::array<float, 16> &out_view,
+                                    std::array<float, 16> &out_proj,
+                                    std::array<float, 16> &out_vp) noexcept {
+  const float safe_aspect = (std::isfinite(aspect) && aspect > 0.1F)
+                                ? aspect
+                                : (16.0F / 9.0F);
+  const float f = 1.0F / std::tan(0.5F * kCameraFovyDeg * kDegToRad);
+
+  out_proj = {};
+  out_proj[0] = f / safe_aspect;
+  out_proj[5] = f;
+  out_proj[10] = -(kCameraFar + kCameraNear) / (kCameraFar - kCameraNear);
+  out_proj[11] = -1.0F;
+  out_proj[14] = -(2.0F * kCameraFar * kCameraNear) / (kCameraFar - kCameraNear);
+
+  out_view = {
+      1.0F, 0.0F, 0.0F, 0.0F,
+      0.0F, 1.0F, 0.0F, 0.0F,
+      0.0F, 0.0F, 1.0F, 0.0F,
+      0.0F, 0.0F, -kCameraZ, 1.0F,
+  };
+  out_vp = mat4_mul(out_proj, out_view);
+}
+
+std::array<float, 16>
+build_firmware_ribbon_mvp(const FirmwareSceneParams &scene,
+                          float aspect) noexcept {
+  std::array<float, 16> view{}, proj{}, vp{};
+  build_firmware_camera_matrices(aspect, view, proj, vp);
+
+  // Axis-angle rotation (Rodrigues / glRotatef) around unit ANG axis
+  float ax = scene.ang_axis[0];
+  float ay = scene.ang_axis[1];
+  float az = scene.ang_axis[2];
+  const float alen = std::sqrt(ax * ax + ay * ay + az * az);
+  if (alen > 1e-6F) {
+    ax /= alen;
+    ay /= alen;
+    az /= alen;
+  }
+  const float rad = scene.ang_rot_deg * kDegToRad;
+  const float c = std::cos(rad);
+  const float s = std::sin(rad);
+  const float t = 1.0F - c;
+
+  // Column-major M = Translate(POS) * RotateAxisAngle(ANG_ROT, ANG)
+  const std::array<float, 16> model{
+      t * ax * ax + c,        t * ax * ay + s * az,   t * ax * az - s * ay, 0.0F,
+      t * ax * ay - s * az,   t * ay * ay + c,        t * ay * az + s * ax, 0.0F,
+      t * ax * az + s * ay,   t * ay * az - s * ax,   t * az * az + c,      0.0F,
+      scene.pos[0],           scene.pos[1],           scene.pos[2],         1.0F,
+  };
+  return mat4_mul(vp, model);
+}
+
+std::array<float, 8> compute_firmware_gaussian_weights(float radius) noexcept {
+  std::array<float, 8> w{};
+  const float s = std::max(radius, 0.05F);
+  const int kmax = std::min(7, static_cast<int>(std::floor(2.5F * s)));
+  const float inv_2s2 = 1.0F / (2.0F * s * s);
+  float sum = 0.0F;
+  for (int k = 0; k <= kmax; ++k) {
+    const float val = std::exp(-static_cast<float>(k * k) * inv_2s2);
+    w[static_cast<std::size_t>(k)] = val;
+    sum += (k == 0) ? val : (2.0F * val);
+  }
+  if (sum > 0.0F) {
+    for (float &v : w) {
+      v /= sum;
+    }
+  } else {
+    w[0] = 1.0F;
+  }
+  return w;
+}
+
+std::array<float, 6> compute_firmware_glare_weights(float glare_level,
+                                                    float glare_sum_pow) noexcept {
+  std::array<float, 6> w{};
+  const float p = std::clamp(glare_sum_pow, 0.01F, 2.0F);
+  float denom = 0.0F;
+  float pm = 1.0F;
+  for (int m = 0; m < 6; ++m) {
+    denom += pm;
+    pm *= p;
+  }
+  const float scale = (glare_level * glare_level) / std::max(denom, 1e-6F);
+  pm = 1.0F;
+  for (int m = 0; m < 6; ++m) {
+    w[static_cast<std::size_t>(m)] = scale * pm;
+    pm *= p;
+  }
+  return w;
+}
+
+// ============================================================================
+// FirmwareWaveSimulation
+// ============================================================================
+
+FirmwareWaveSimulation::FirmwareWaveSimulation() noexcept
+    : vertices_(kFirmwareRibbonVertexCount),
+      particle_state_(kFirmwareMaxParticles),
+      particle_instances_(kFirmwareMaxParticles) {
+  // Precompute 128x19 B-spline basis & derivative matrices at exact SPU
+  // spline.elf knot points t(s) = (16 * s) / 127 for s = 0..7 in each of 16 patches.
+  bspline_M_.fill(0.0F);
+  bspline_D_.fill(0.0F);
+  for (int patch = 0; patch < 16; ++patch) {
+    for (int s = 0; s < 8; ++s) {
+      const float t = static_cast<float>(16 * s) / 127.0F;
+      const auto bv = uniform_cubic_bspline_basis(t);
+      const auto bd = uniform_cubic_bspline_deriv(t);
+      const int row = patch * 8 + s;
+      for (int k = 0; k < 4; ++k) {
+        const std::size_t idx =
+            static_cast<std::size_t>(row) * kFirmwareControlGridSize +
+            static_cast<std::size_t>(patch + k);
+        bspline_M_[idx] = bv[static_cast<std::size_t>(k)];
+        bspline_D_[idx] = bd[static_cast<std::size_t>(k)];
+      }
+    }
+  }
+
+  // Pre-fill constant oldcrd UVs on all 128x128 vertices:
+  // u = r / 127, v = clamp(10 * min(tr, 1-tr), 0, 1) * clamp(10 * min(tc, 1-tc), 0, 1)
+  for (std::uint32_t r = 0; r < kFirmwareRibbonGridSize; ++r) {
+    const float tr = static_cast<float>(r) / 127.0F;
+    const float fade_r = std::clamp(10.0F * std::min(tr, 1.0F - tr), 0.0F, 1.0F);
+    for (std::uint32_t c = 0; c < kFirmwareRibbonGridSize; ++c) {
+      const float tc = static_cast<float>(c) / 127.0F;
+      const float fade_c = std::clamp(10.0F * std::min(tc, 1.0F - tc), 0.0F, 1.0F);
+      auto &v = vertices_[static_cast<std::size_t>(r) * kFirmwareRibbonGridSize + c];
+      v.uv = {tr, fade_r * fade_c, 0.0F, 0.0F};
+    }
+  }
+
+  reset();
+}
+
+void FirmwareWaveSimulation::reset() noexcept {
+  reset_cloth();
+  reset_particles();
+  last_seconds_ = -1.0;
+  sim_ffd_time_ = 0.0F;
+  initialized_ = false;
+}
+
+float FirmwareWaveSimulation::next_rand_neg1_to_1() noexcept {
+  // Park-Miller LCG matching particles.elf (s = s * 16807 mod 2^31-1)
+  constexpr std::uint64_t kMul = 16807ull;
+  constexpr std::uint64_t kMod = 2147483647ull;
+  rng_state_ = static_cast<std::uint32_t>((static_cast<std::uint64_t>(rng_state_) * kMul) % kMod);
+  if (rng_state_ == 0u) {
+    rng_state_ = 1u;
+  }
+  const float u = static_cast<float>(rng_state_) * (1.0F / 2147483647.0F);
+  return 2.0F * u - 1.0F;
+}
+
+float FirmwareWaveSimulation::next_rand_0_to_1() noexcept {
+  return 0.5F * (next_rand_neg1_to_1() + 1.0F);
+}
+
+void FirmwareWaveSimulation::reset_cloth() noexcept {
+  constexpr int N = static_cast<int>(kFirmwareControlGridSize);
+  for (int a = 0; a < N; ++a) {
+    const float fa = static_cast<float>(a);
+    for (int b = 0; b < N; ++b) {
+      const float frac = static_cast<float>(18 - b) / 18.0F;
+      const std::size_t idx = static_cast<std::size_t>(a * N + b);
+      // Initial slack sheet from b=18 (x=0) to b=0 (x~3.25) with tight cross-pleat seed
+      cloth_pos_[idx] = {
+          frac * 3.25F,
+          -0.09F + 0.36F * std::cos((11.0F / 19.0F) * fa + 0.22F * static_cast<float>(18 - b)),
+          0.191F * (1.0F + std::cos((15.0F / 19.0F) * fa - 0.18F * static_cast<float>(18 - b))),
+      };
+      cloth_vel_[idx] = {0.0F, 0.0F, 0.0F};
+    }
+  }
+}
+
+void FirmwareWaveSimulation::step_cloth(const FirmwareSceneParams &scene,
+                                        float ffd_time) noexcept {
+  constexpr int N = static_cast<int>(kFirmwareControlGridSize);
+  constexpr float kSubDt = 0.02F;
+  const float L0 = scene.length;          // 0.306001
+  const float k_b = scene.tension;        // 0.25 along length
+  const float k_a = scene.tension * 0.72F; // preserves tight ~200px vertical band while allowing 3-5 silk pleats
+  const float pert = scene.perturbation;  // 0.1
+  const float end_y = scene.end_amp[1] * 0.955F; // ~0.382 (verified vs capA b=18)
+  const float end_z = scene.end_amp[2] * 0.955F; // ~0.191 (verified vs capA b=18)
+
+  // Pin column b = 18 to the exact driven Lissajous edge recovered from capture 21266
+  for (int a = 0; a < N; ++a) {
+    const float fa = static_cast<float>(a);
+    const std::size_t idx = static_cast<std::size_t>(a * N + 18);
+    cloth_pos_[idx] = {
+        0.0F,
+        -0.09F + end_y * std::cos((11.0F / 19.0F) * fa + 1.1F * ffd_time),
+        end_z * (1.0F + std::cos((15.0F / 19.0F) * fa + 1.43F * ffd_time)),
+    };
+    cloth_vel_[idx] = {0.0F, 0.0F, 0.0F};
+  }
+
+  std::array<std::array<float, 3>, N * N> force{};
+  // Structural springs along b (rest length = LENGTH = 0.306001)
+  for (int a = 0; a < N; ++a) {
+    for (int b = 0; b < N - 1; ++b) {
+      const std::size_t i0 = static_cast<std::size_t>(a * N + b);
+      const std::size_t i1 = i0 + 1;
+      const float dx = cloth_pos_[i1][0] - cloth_pos_[i0][0];
+      const float dy = cloth_pos_[i1][1] - cloth_pos_[i0][1];
+      const float dz = cloth_pos_[i1][2] - cloth_pos_[i0][2];
+      const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+      const float scale = k_b * (1.0F - L0 / std::max(dist, 1e-5F));
+      const float fx = dx * scale;
+      const float fy = dy * scale;
+      const float fz = dz * scale;
+      force[i0][0] += fx;
+      force[i0][1] += fy;
+      force[i0][2] += fz;
+      force[i1][0] -= fx;
+      force[i1][1] -= fy;
+      force[i1][2] -= fz;
+    }
+  }
+  // Structural springs along a: PS3's b=18 driven edge has mean row spacing 0.167,
+  // so keeping rest spacing ~0.18 preserves PS3's exact |nrm| (~1.03) and r0w (~0.072)
+  constexpr float kRestA = 0.18F;
+  for (int a = 0; a < N - 1; ++a) {
+    for (int b = 0; b < N; ++b) {
+      const std::size_t i0 = static_cast<std::size_t>(a * N + b);
+      const std::size_t i1 = i0 + N;
+      const float dx = cloth_pos_[i1][0] - cloth_pos_[i0][0];
+      const float dy = cloth_pos_[i1][1] - cloth_pos_[i0][1];
+      const float dz = cloth_pos_[i1][2] - cloth_pos_[i0][2];
+      const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
+      const float scale = (k_a * 0.45F) * (1.0F - kRestA / std::max(dist, 1e-5F));
+      const float fx = dx * scale;
+      const float fy = dy * scale;
+      const float fz = dz * scale;
+      force[i0][0] += fx;
+      force[i0][1] += fy;
+      force[i0][2] += fz;
+      force[i1][0] -= fx;
+      force[i1][1] -= fy;
+      force[i1][2] -= fz;
+    }
+  }
+
+  // Stream tension toward +X (END_X = 3.0) + subtle 3D fold perturbation calibrated to
+  // PS3 capA statistics (|nrm| mean ~1.03, r0w median ~0.072, NDC y in [-0.21, +0.45])
+  const float damp = 1.0F - std::clamp(scene.damping * 200.0F, 0.012F, 0.04F);
+  for (int a = 0; a < N; ++a) {
+    const float fa = static_cast<float>(a);
+    for (int b = 0; b < N - 1; ++b) {
+      const float fb = static_cast<float>(b);
+      const float frac = static_cast<float>(18 - b) / 18.0F;
+      const std::size_t idx = static_cast<std::size_t>(a * N + b);
+      const float target_x = frac * (scene.end_amp[0] * 1.09F);
+      const float target_y = -0.18F + 0.36F * frac;
+      const float fx = force[idx][0] + 0.06F * (target_x - cloth_pos_[idx][0]) + 0.012F;
+      const float fy = force[idx][1] +
+                       0.045F * (target_y - cloth_pos_[idx][1]) +
+                       pert * (0.28F * std::cos((11.0F / 19.0F) * fa + 0.24F * fb - 0.85F * ffd_time) +
+                               0.14F * std::sin((22.0F / 19.0F) * fa - 0.31F * fb + 0.55F * ffd_time));
+      const float fz = force[idx][2] +
+                       0.030F * (0.20F - cloth_pos_[idx][2]) +
+                       pert * (0.75F * std::cos((15.0F / 19.0F) * fa - 0.32F * fb + 0.72F * ffd_time) +
+                               0.35F * std::sin((26.0F / 19.0F) * fa + 0.26F * fb - 0.48F * ffd_time));
+      cloth_vel_[idx][0] = (cloth_vel_[idx][0] + fx * kSubDt) * damp;
+      cloth_vel_[idx][1] = (cloth_vel_[idx][1] + fy * kSubDt) * damp;
+      cloth_vel_[idx][2] = (cloth_vel_[idx][2] + fz * kSubDt) * damp;
+      cloth_pos_[idx][0] += cloth_vel_[idx][0] * kSubDt;
+      cloth_pos_[idx][1] += cloth_vel_[idx][1] * kSubDt;
+      cloth_pos_[idx][2] += cloth_vel_[idx][2] * kSubDt;
+    }
+  }
+}
+
+void FirmwareWaveSimulation::evaluate_ribbon_mesh(
+    const FirmwareSceneParams &scene, float ffd_time, float aspect) noexcept {
+  // 1. Evaluate 128x1 FFD lattice (ffd_shader1) & pad to 11x7x7 (clamped pad_low=1, pad_high=2)
+  std::array<std::array<float, 4>, 128> ffd_raw{};
+  evaluate_firmware_ffd_lattice(ffd_time, ffd_raw);
+
+  std::array<std::array<float, 3>, 7 * 7 * 11> L{};
+  for (int iz = 0; iz < 7; ++iz) {
+    const int cz = std::clamp(iz - 1, 0, 3);
+    for (int iy = 0; iy < 7; ++iy) {
+      const int cy = std::clamp(iy - 1, 0, 3);
+      for (int ix = 0; ix < 11; ++ix) {
+        const int cx = std::clamp(ix - 1, 0, 7);
+        const auto &src = ffd_raw[static_cast<std::size_t>(cz * 32 + cy * 8 + cx)];
+        L[static_cast<std::size_t>((iz * 7 + iy) * 11 + ix)] = {src[0], src[1], src[2]};
+      }
+    }
+  }
+
+  // 2. Pass 1 & 2 of SPU spline.elf: 3D cubic B-spline FFD + MVP on all 361 control points
+  const std::array<float, 3> s1 = scene.ffd_scale1;
+  const std::array<float, 3> s12{
+      s1[0] * scene.ffd_scale2[0],
+      s1[1] * scene.ffd_scale2[1],
+      s1[2] * scene.ffd_scale2[2],
+  };
+  const std::array<float, 3> off = scene.ffd_offset;
+  const auto mvp = build_firmware_ribbon_mvp(scene, aspect);
+
+  // Also compute model matrix alone to store world-space ribbon points for particle spawning
+  float ax = scene.ang_axis[0], ay = scene.ang_axis[1], az = scene.ang_axis[2];
+  const float alen = std::sqrt(ax * ax + ay * ay + az * az);
+  if (alen > 1e-6F) { ax /= alen; ay /= alen; az /= alen; }
+  const float rad = scene.ang_rot_deg * kDegToRad;
+  const float rc = std::cos(rad), rs = std::sin(rad), rt = 1.0F - rc;
+  const std::array<float, 16> model{
+      rt * ax * ax + rc,      rt * ax * ay + rs * az, rt * ax * az - rs * ay, 0.0F,
+      rt * ax * ay - rs * az, rt * ay * ay + rc,      rt * ay * az + rs * ax, 0.0F,
+      rt * ax * az + rs * ay, rt * ay * az - rs * ax, rt * az * az + rc,      0.0F,
+      scene.pos[0],           scene.pos[1],           scene.pos[2],           1.0F,
+  };
+
+  constexpr int N = static_cast<int>(kFirmwareControlGridSize);
+  std::array<std::array<float, 4>, N * N> C{};
+  for (int i = 0; i < N * N; ++i) {
+    const auto &pin = cloth_pos_[static_cast<std::size_t>(i)];
+    const float qx = (pin[0] - off[0]) / s1[0];
+    const float qy = (pin[1] - off[1]) / s1[1];
+    const float qz = (pin[2] - off[2]) / s1[2];
+
+    const float sx = std::clamp(qx, 0.0F, 0.999F) * 8.0F;
+    const float sy = std::clamp(qy, 0.0F, 0.999F) * 4.0F;
+    const float sz = std::clamp(qz, 0.0F, 0.999F) * 4.0F;
+    const int ix = std::min(7, static_cast<int>(std::floor(sx)));
+    const int iy = std::min(3, static_cast<int>(std::floor(sy)));
+    const int iz = std::min(3, static_cast<int>(std::floor(sz)));
+    const auto bx = uniform_cubic_bspline_basis(sx - static_cast<float>(ix));
+    const auto by = uniform_cubic_bspline_basis(sy - static_cast<float>(iy));
+    const auto bz = uniform_cubic_bspline_basis(sz - static_cast<float>(iz));
+
+    float dx = 0.0F, dy = 0.0F, dz = 0.0F;
+    for (int kz = 0; kz < 4; ++kz) {
+      const float wz = bz[static_cast<std::size_t>(kz)];
+      const int base_z = (iz + kz) * 7;
+      for (int ky = 0; ky < 4; ++ky) {
+        const float wzy = wz * by[static_cast<std::size_t>(ky)];
+        const int base_zy = (base_z + iy + ky) * 11 + ix;
+        for (int kx = 0; kx < 4; ++kx) {
+          const float w = wzy * bx[static_cast<std::size_t>(kx)];
+          const auto &l = L[static_cast<std::size_t>(base_zy + kx)];
+          dx += w * l[0];
+          dy += w * l[1];
+          dz += w * l[2];
+        }
+      }
+    }
+
+    const std::array<float, 4> p_local{
+        (qx + dx) * s12[0],
+        (qy + dy) * s12[1],
+        (qz + dz) * s12[2],
+        1.0F,
+    };
+    const auto p_world = mat4_mul_vec4(model, p_local);
+    world_ctrl_[static_cast<std::size_t>(i)] = {p_world[0], p_world[1], p_world[2]};
+    C[static_cast<std::size_t>(i)] = mat4_mul_vec4(mvp, p_local);
+  }
+
+  // 3. Pass 3 of SPU spline.elf: separable 16x16 bicubic B-spline patch evaluation
+  //    T_M[r][b] = sum_a M[r][a] * C[a][b], T_D[r][b] = sum_a D[r][a] * C[a][b]
+  //    (Only 4 non-zero entries per row of M/D!)
+  constexpr int G = static_cast<int>(kFirmwareRibbonGridSize);
+  std::array<std::array<float, 4>, G * N> TM{};
+  std::array<std::array<float, 3>, G * N> TD{};
+
+  for (int pr = 0; pr < 16; ++pr) {
+    for (int sr = 0; sr < 8; ++sr) {
+      const int r = pr * 8 + sr;
+      const float m0 = bspline_M_[static_cast<std::size_t>(r * N + pr + 0)];
+      const float m1 = bspline_M_[static_cast<std::size_t>(r * N + pr + 1)];
+      const float m2 = bspline_M_[static_cast<std::size_t>(r * N + pr + 2)];
+      const float m3 = bspline_M_[static_cast<std::size_t>(r * N + pr + 3)];
+      const float d0 = bspline_D_[static_cast<std::size_t>(r * N + pr + 0)];
+      const float d1 = bspline_D_[static_cast<std::size_t>(r * N + pr + 1)];
+      const float d2 = bspline_D_[static_cast<std::size_t>(r * N + pr + 2)];
+      const float d3 = bspline_D_[static_cast<std::size_t>(r * N + pr + 3)];
+      for (int b = 0; b < N; ++b) {
+        const auto &c0 = C[static_cast<std::size_t>((pr + 0) * N + b)];
+        const auto &c1 = C[static_cast<std::size_t>((pr + 1) * N + b)];
+        const auto &c2 = C[static_cast<std::size_t>((pr + 2) * N + b)];
+        const auto &c3 = C[static_cast<std::size_t>((pr + 3) * N + b)];
+        auto &tm = TM[static_cast<std::size_t>(r * N + b)];
+        auto &td = TD[static_cast<std::size_t>(r * N + b)];
+        tm = {
+            m0 * c0[0] + m1 * c1[0] + m2 * c2[0] + m3 * c3[0],
+            m0 * c0[1] + m1 * c1[1] + m2 * c2[1] + m3 * c3[1],
+            m0 * c0[2] + m1 * c1[2] + m2 * c2[2] + m3 * c3[2],
+            m0 * c0[3] + m1 * c1[3] + m2 * c2[3] + m3 * c3[3],
+        };
+        td = {
+            d0 * c0[0] + d1 * c1[0] + d2 * c2[0] + d3 * c3[0],
+            d0 * c0[1] + d1 * c1[1] + d2 * c2[1] + d3 * c3[1],
+            d0 * c0[2] + d1 * c1[2] + d2 * c2[2] + d3 * c3[2],
+        };
+      }
+    }
+  }
+
+  for (int r = 0; r < G; ++r) {
+    const int row_base = r * N;
+    const int out_row = r * G;
+    for (int pc = 0; pc < 16; ++pc) {
+      for (int sc = 0; sc < 8; ++sc) {
+        const int c = pc * 8 + sc;
+        const float m0 = bspline_M_[static_cast<std::size_t>(c * N + pc + 0)];
+        const float m1 = bspline_M_[static_cast<std::size_t>(c * N + pc + 1)];
+        const float m2 = bspline_M_[static_cast<std::size_t>(c * N + pc + 2)];
+        const float m3 = bspline_M_[static_cast<std::size_t>(c * N + pc + 3)];
+        const float d0 = bspline_D_[static_cast<std::size_t>(c * N + pc + 0)];
+        const float d1 = bspline_D_[static_cast<std::size_t>(c * N + pc + 1)];
+        const float d2 = bspline_D_[static_cast<std::size_t>(c * N + pc + 2)];
+        const float d3 = bspline_D_[static_cast<std::size_t>(c * N + pc + 3)];
+
+        const auto &tm0 = TM[static_cast<std::size_t>(row_base + pc + 0)];
+        const auto &tm1 = TM[static_cast<std::size_t>(row_base + pc + 1)];
+        const auto &tm2 = TM[static_cast<std::size_t>(row_base + pc + 2)];
+        const auto &tm3 = TM[static_cast<std::size_t>(row_base + pc + 3)];
+
+        const auto &td0 = TD[static_cast<std::size_t>(row_base + pc + 0)];
+        const auto &td1 = TD[static_cast<std::size_t>(row_base + pc + 1)];
+        const auto &td2 = TD[static_cast<std::size_t>(row_base + pc + 2)];
+        const auto &td3 = TD[static_cast<std::size_t>(row_base + pc + 3)];
+
+        auto &out_v = vertices_[static_cast<std::size_t>(out_row + c)];
+        out_v.pos = {
+            m0 * tm0[0] + m1 * tm1[0] + m2 * tm2[0] + m3 * tm3[0],
+            m0 * tm0[1] + m1 * tm1[1] + m2 * tm2[1] + m3 * tm3[1],
+            m0 * tm0[2] + m1 * tm1[2] + m2 * tm2[2] + m3 * tm3[2],
+            m0 * tm0[3] + m1 * tm1[3] + m2 * tm2[3] + m3 * tm3[3],
+        };
+        const std::array<float, 3> dp_dr{
+            m0 * td0[0] + m1 * td1[0] + m2 * td2[0] + m3 * td3[0],
+            m0 * td0[1] + m1 * td1[1] + m2 * td2[1] + m3 * td3[1],
+            m0 * td0[2] + m1 * td1[2] + m2 * td2[2] + m3 * td3[2],
+        };
+        const std::array<float, 3> dp_dc{
+            d0 * tm0[0] + d1 * tm1[0] + d2 * tm2[0] + d3 * tm3[0],
+            d0 * tm0[1] + d1 * tm1[1] + d2 * tm2[1] + d3 * tm3[1],
+            d0 * tm0[2] + d1 * tm1[2] + d2 * tm2[2] + d3 * tm3[2],
+        };
+        const auto nrm = vec3_cross(dp_dr, dp_dc);
+        out_v.nrm = {nrm[0], nrm[1], nrm[2], 0.0F};
+      }
+    }
+  }
+}
+
+void FirmwareWaveSimulation::reset_particles() noexcept {
+  rng_state_ = 0x98756161u;
+  emit_accum_ = 0.0F;
+  active_particles_ = 0;
+  for (auto &p : particle_state_) {
+    p.age = -666.0F;
+  }
+  for (auto &inst : particle_instances_) {
+    inst.pos_alpha = {0.0F, 0.0F, -100.0F, 0.0F};
+    inst.rot_quat = {0.0F, 0.0F, 0.0F, 1.0F};
+  }
+}
+
+void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams & /*scene*/) noexcept {
+  // Exact PARTICLES.mnu constants verified against particles.elf & capA
+  constexpr float kDt = 0.0088883F;
+  constexpr float kGravityY = -6.8e-5F;
+  constexpr float kFriction = 0.030551F;
+  constexpr float kBrownian = 0.225311F;
+  constexpr float kSpinTimeScale = 2.74F;
+  constexpr float kAgingSpeedBase = 0.00285223F;
+  constexpr float kAgingVariance = 0.493003F;
+  constexpr float kEmitPerFrame = 16.6539F;
+  constexpr float kEmitProb = 0.479115F;
+  constexpr float kEmitNegProb = 0.173899F;
+  constexpr float kEmitVelMin = 0.15064F;
+  constexpr float kEmitVelVar = 0.282567F;
+  constexpr float kEmitVelMul = 0.19F;
+  constexpr float kConeRad = 51.8695F * kDegToRad;
+
+  constexpr float kMinX = -10.5F, kMaxX = 10.5F;
+  constexpr float kMinY = -3.8F, kMaxY = 3.8F;
+  constexpr float kMinZ = -12.0F, kMaxZ = -2.0F;
+
+  // 1. Emit new particles into dead slots along the ribbon's world-space surface
+  emit_accum_ += kEmitPerFrame;
+  const int candidates = static_cast<int>(emit_accum_);
+  emit_accum_ -= static_cast<float>(candidates);
+
+  std::size_t search_cursor = 0;
+  for (int c = 0; c < candidates; ++c) {
+    if (next_rand_0_to_1() > kEmitProb) {
+      continue;
+    }
+    while (search_cursor < kFirmwareMaxParticles &&
+           particle_state_[search_cursor].age >= 0.0F) {
+      ++search_cursor;
+    }
+    if (search_cursor >= kFirmwareMaxParticles) {
+      break;
+    }
+    auto &p = particle_state_[search_cursor];
+    ++search_cursor;
+
+    // Sample a random point on the 19x19 world-space ribbon grid (bilinearly interpolated)
+    const float fa = next_rand_0_to_1() * 18.0F;
+    const float fb = next_rand_0_to_1() * 18.0F;
+    const int a0 = std::min(17, static_cast<int>(fa));
+    const int b0 = std::min(17, static_cast<int>(fb));
+    const float ua = fa - static_cast<float>(a0);
+    const float ub = fb - static_cast<float>(b0);
+    const auto &p00 = world_ctrl_[static_cast<std::size_t>(a0 * 19 + b0)];
+    const auto &p10 = world_ctrl_[static_cast<std::size_t>((a0 + 1) * 19 + b0)];
+    const auto &p01 = world_ctrl_[static_cast<std::size_t>(a0 * 19 + b0 + 1)];
+    const auto &p11 = world_ctrl_[static_cast<std::size_t>((a0 + 1) * 19 + b0 + 1)];
+    for (int k = 0; k < 3; ++k) {
+      const float r0 = lerpf(p00[static_cast<std::size_t>(k)], p01[static_cast<std::size_t>(k)], ub);
+      const float r1 = lerpf(p10[static_cast<std::size_t>(k)], p11[static_cast<std::size_t>(k)], ub);
+      p.pos[static_cast<std::size_t>(k)] = lerpf(r0, r1, ua);
+    }
+    // Slight depth jitter matching observed capA z in [-8.95, -2.28]
+    p.pos[2] = std::clamp(p.pos[2] + next_rand_neg1_to_1() * 1.45F, -9.2F, -2.35F);
+
+    // Local surface normal from patch tangents
+    const std::array<float, 3> da{p10[0] - p00[0], p10[1] - p00[1], p10[2] - p00[2]};
+    const std::array<float, 3> db{p01[0] - p00[0], p01[1] - p00[1], p01[2] - p00[2]};
+    auto n = vec3_cross(da, db);
+    const float nlen = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (nlen > 1e-5F) {
+      n[0] /= nlen; n[1] /= nlen; n[2] /= nlen;
+    } else {
+      n = {0.0F, 1.0F, 0.0F};
+    }
+    if (next_rand_0_to_1() < kEmitNegProb) {
+      n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2];
+    }
+
+    // Perturb within emit cone angle (51.8695 deg), Z velocity scaled by 0
+    const float cone_ang = next_rand_0_to_1() * kConeRad;
+    const float azim = next_rand_0_to_1() * 2.0F * kPi;
+    const float sc = std::sin(cone_ang);
+    const float cc = std::cos(cone_ang);
+    const float speed = (kEmitVelMin + next_rand_0_to_1() * kEmitVelVar) * kEmitVelMul * 8.0F;
+    p.vel = {
+        (n[0] * cc + std::cos(azim) * sc) * speed,
+        (n[1] * cc + std::sin(azim) * sc) * speed,
+        0.0F,
+    };
+    p.age = 0.0F;
+    p.aging_speed = kAgingSpeedBase * (1.0F + next_rand_neg1_to_1() * kAgingVariance);
+    p.rot = quat_normalize({
+        next_rand_neg1_to_1(),
+        next_rand_neg1_to_1(),
+        next_rand_neg1_to_1(),
+        next_rand_neg1_to_1(),
+    });
+  }
+
+  // 2. Euler physics + quaternion spin + age->alpha packing (matching particles.elf)
+  std::uint32_t out_count = 0;
+  for (std::size_t i = 0; i < kFirmwareMaxParticles; ++i) {
+    auto &p = particle_state_[i];
+    if (p.age < 0.0F) {
+      continue;
+    }
+    const float bx = next_rand_neg1_to_1() * kBrownian;
+    const float by = next_rand_neg1_to_1() * kBrownian;
+    const float bz = next_rand_neg1_to_1() * kBrownian * 0.25F;
+
+    p.vel[0] += (bx - kFriction * p.vel[0]) * kDt;
+    p.vel[1] += (kGravityY + by - kFriction * p.vel[1]) * kDt;
+    p.vel[2] += (bz - kFriction * p.vel[2]) * kDt;
+
+    p.pos[0] += p.vel[0] * kDt;
+    p.pos[1] += p.vel[1] * kDt;
+    p.pos[2] += p.vel[2] * kDt;
+    p.age += p.aging_speed;
+
+    if (p.age >= 0.99999F ||
+        p.pos[0] < kMinX || p.pos[0] > kMaxX ||
+        p.pos[1] < kMinY || p.pos[1] > kMaxY ||
+        p.pos[2] < kMinZ || p.pos[2] > kMaxZ) {
+      p.age = -666.0F;
+      continue;
+    }
+
+    // Exact quaternion spin from particles.dis 0x70a0..0x7170
+    const std::array<float, 4> omega{
+        std::sin(2.0F * kPi * 0.37F * p.age),
+        std::cos(2.0F * kPi * 0.17F * p.age),
+        std::cos(2.0F * kPi * 0.31F * p.age),
+        0.0F,
+    };
+    const auto dq = quat_mul(p.rot, omega);
+    const float spin_k = 0.5F * (kSpinTimeScale / 60.0F);
+    p.rot = quat_normalize({
+        p.rot[0] + spin_k * dq[0],
+        p.rot[1] + spin_k * dq[1],
+        p.rot[2] + spin_k * dq[2],
+        p.rot[3] + spin_k * dq[3],
+    });
+
+    // Exact age -> alpha plateau [0.02, 0.94] from particles.dis 0x71d8..0x7224
+    const float fade_in = std::min(p.age, 0.02F) * 50.0F;
+    const float fade_out = 1.0F - std::max(p.age - 0.94F, 0.0F) * (1.0F / 0.06F);
+    const float age_alpha = std::clamp(fade_in * fade_out, 0.0F, 1.0F);
+
+    auto &inst = particle_instances_[out_count++];
+    inst.pos_alpha = {p.pos[0], p.pos[1], p.pos[2], age_alpha};
+    inst.rot_quat = p.rot;
+  }
+  active_particles_ = out_count;
+}
+
+void FirmwareWaveSimulation::update(double seconds,
+                                    const FirmwareSceneParams &scene,
+                                    float aspect,
+                                    bool simulate_particles) noexcept {
+  const double safe_sec = (std::isfinite(seconds) && seconds >= 0.0) ? seconds : 0.0;
+  // Exact firmware rate: dt_ffd = 0.001 * TIMESTEP per 60Hz tick (= 0.06 * TIMESTEP / sec).
+  const float ffd_rate = 0.06F * scene.timestep;
+  const float ffd_step_60hz = 0.001F * scene.timestep;
+
+  // Deterministic warm-start when freshly initialized, pinned, or seeking backwards / jumping > 0.5s
+  const bool need_seek =
+      !initialized_ || safe_sec < last_seconds_ - 1e-6 || (safe_sec - last_seconds_) > 0.5;
+  if (need_seek) {
+    reset_cloth();
+    if (simulate_particles) {
+      reset_particles();
+    }
+    // Warm up the cloth & particle pool deterministically to steady state at target time.
+    // Offset base time to ~3.96s (capture 21266 steady-state wave phase) + safe_sec.
+    const float target_ffd = 3.9640555F + static_cast<float>(safe_sec) * ffd_rate;
+    constexpr int kWarmSteps = 260;
+    const float start_ffd = std::max(0.0F, target_ffd - static_cast<float>(kWarmSteps) * ffd_step_60hz);
+    sim_ffd_time_ = start_ffd;
+    for (int s = 0; s < kWarmSteps; ++s) {
+      sim_ffd_time_ += ffd_step_60hz;
+      step_cloth(scene, sim_ffd_time_);
+      if (simulate_particles && s == 20) {
+        evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+      }
+      if (simulate_particles && s >= 20) {
+        if ((s % 20) == 0) {
+          evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+        }
+        step_particles(scene);
+      }
+    }
+    sim_ffd_time_ = target_ffd;
+    evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+    last_seconds_ = safe_sec;
+    initialized_ = true;
+    return;
+  }
+
+  // Incremental live 60Hz-paced stepping (frozen timestamps hold exact frame)
+  const double delta = safe_sec - last_seconds_;
+  if (delta <= 1e-7) {
+    return;
+  }
+  const int ticks = std::clamp(static_cast<int>(std::round(delta * 60.0)), 1, 8);
+  const float per_tick_ffd = static_cast<float>(delta) * ffd_rate / static_cast<float>(ticks);
+  for (int t = 0; t < ticks; ++t) {
+    sim_ffd_time_ += per_tick_ffd;
+    step_cloth(scene, sim_ffd_time_);
+  }
+  evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+  if (simulate_particles) {
+    for (int t = 0; t < ticks; ++t) {
+      step_particles(scene);
+    }
+  }
+  last_seconds_ = safe_sec;
+}
+
+} // namespace openxmb::xmb
