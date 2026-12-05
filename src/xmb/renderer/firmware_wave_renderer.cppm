@@ -51,6 +51,8 @@ struct FirmwareWaveRenderInput {
   bool boot_active{false};
   float boot_exposure_top{1.0F};
   float boot_exposure_bottom{1.0F};
+  bool use_scene_override{false};
+  FirmwareSceneParams scene_override{};
 };
 
 class FirmwareWaveRenderer {
@@ -80,6 +82,10 @@ public:
   [[nodiscard]] bool ready() const noexcept { return ready_; }
 
   void reset_simulation() noexcept { sim_.reset(); }
+
+  void inject_ui_wind(float dir_x, float dir_y, float strength = 1.0F) noexcept {
+    sim_.inject_ui_wind(dir_x, dir_y, strength);
+  }
 
 private:
   struct OffscreenImage {
@@ -231,6 +237,7 @@ private:
 
   std::vector<FrameBuffers> frames_;
   FirmwareWaveSimulation sim_;
+  float last_particle_alpha_{1.0F};
 };
 
 } // namespace openxmb::xmb
@@ -988,7 +995,10 @@ void FirmwareWaveRenderer::prerender(vk::CommandBuffer cmd, int frame_index,
   const float aspect = static_cast<float>(extent_.width) / static_cast<float>(extent_.height);
 
   // 1. Resolve exact firmware scene & background parameters
-  const auto scene = resolve_firmware_scene(input.local_hour);
+  const auto scene = input.use_scene_override
+                         ? input.scene_override
+                         : resolve_firmware_scene(input.local_hour);
+  last_particle_alpha_ = std::clamp(scene.particle_global_alpha, 0.0F, 1.0F);
   const auto bg_u = resolve_firmware_background_uniforms(
       input.month_zero_based, input.day_of_month, input.local_hour, scene);
 
@@ -1037,9 +1047,14 @@ void FirmwareWaveRenderer::prerender(vk::CommandBuffer cmd, int frame_index,
     set_vp(bg_rt_.extent);
     cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipe_bg_.get());
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pl_bg_.get(), 0, ds_bg_, {});
+    const float bg_day_time =
+        (scene.colour_shader > 0)
+            ? static_cast<float>(input.wave_seconds) * 0.85F
+            : bg_u.day_time;
     const BgPush push{
-        .times = {bg_u.day_time, bg_u.night_time, bg_u.month_time, bg_u.night_brightness},
-        .blends = {bg_u.night_day_blend, bg_u.alpha, input.use_custom_colour ? 1.0F : 0.0F, 0.0F},
+        .times = {bg_day_time, bg_u.night_time, bg_u.month_time, bg_u.night_brightness},
+        .blends = {bg_u.night_day_blend, bg_u.alpha, input.use_custom_colour ? 1.0F : 0.0F,
+                   scene.colour_shader > 0 ? 1.0F : 0.0F},
         .custom_color = {input.custom_colour[0], input.custom_colour[1], input.custom_colour[2], 1.0F},
     };
     cmd.pushConstants(pl_bg_.get(), vk::ShaderStageFlagBits::eFragment, 0, sizeof(push), &push);
@@ -1216,18 +1231,19 @@ void FirmwareWaveRenderer::render(vk::CommandBuffer cmd, int frame_index,
 
   // 2. Two-pass additive particles: Pass 1 (particles_quads) + Pass 2 (particles_second)
   const std::uint32_t pcount = sim_.active_particle_count();
-  if (input.particles_enabled && input.particle_gain > 0.001F && pcount > 0) {
+  const float effective_particle_gain = input.particle_gain * last_particle_alpha_;
+  if (input.particles_enabled && effective_particle_gain > 0.001F && pcount > 0) {
     cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, part_it->second.get());
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pl_particles_.get(), 0, f.particle_set, {});
     const auto stages = vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment;
 
     // Pass 1: Bokeh discs (Event 643)
-    const ParticlePush p1{.pass_override = {0.0F, input.particle_gain, 0.0F, 0.0F}};
+    const ParticlePush p1{.pass_override = {0.0F, effective_particle_gain, 0.0F, 0.0F}};
     cmd.pushConstants(pl_particles_.get(), stages, 0, sizeof(p1), &p1);
     cmd.draw(6, pcount, 0, 0);
 
     // Pass 2: Specular glare halos (Event 649)
-    const ParticlePush p2{.pass_override = {1.0F, input.particle_gain, 0.0F, 0.0F}};
+    const ParticlePush p2{.pass_override = {1.0F, effective_particle_gain, 0.0F, 0.0F}};
     cmd.pushConstants(pl_particles_.get(), stages, 0, sizeof(p2), &p2);
     cmd.draw(6, pcount, 0, 0);
   }

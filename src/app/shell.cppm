@@ -480,6 +480,7 @@ namespace app
             // Monotonic start time for shader time uniforms (avoid epoch-based float precision loss)
             time_point shader_time_zero { std::chrono::steady_clock::now() };
             openxmb::xmb::BootTimeline startup_timeline;
+            std::optional<time_point> gameboot_started;
             std::optional<events::logical_controller_button> startup_dismiss_button;
             std::optional<unsigned int> startup_dismiss_key;
             double startup_elapsed_seconds() const;

@@ -115,6 +115,223 @@ constexpr float kCameraZ = 2.0F;
   return s;
 }
 
+[[nodiscard]] constexpr FirmwareSceneParams make_coldboot1_scene() noexcept {
+  FirmwareSceneParams s{};
+  s.spacing = 357.46F;
+  s.brightness = 0.512099F;
+  s.mipmap_bias = 1.86707F;
+  s.fresnel = 2.0F;
+  s.falloff = 0.900768F;
+  s.timestep = 2.0F;
+  s.perturbation = 0.0F;
+  s.pos = {-7.67933F, -1.08844F, -7.0F};
+  s.ang_rot_deg = 18.1208F;
+  s.ffd_scale2 = {2.82755F, 0.999999F, 2.85341F};
+  s.fovy_deg = 71.796F;
+  s.bg_colour1 = {0.0021302F, 0.00213025F, 0.00213032F};
+  s.bg_colour2 = {0.00213051F, 0.00213051F, 0.00213082F};
+  s.ribbon_colour3 = {0.82F, 0.82F, 0.85F}; // silver rim emerges cleanly on black
+  s.ribbon_colour4 = {0.90F, 0.90F, 0.92F};
+  s.night_blend = 1.0F;
+  s.night2day_begin = 4.0F;
+  s.night2day_end = 6.0F;
+  s.day2night_begin = 18.498F;
+  s.day2night_end = 24.0F;
+  s.day_spread = 2.73593F;
+  s.night_white_bias = 0.513834F;
+  s.exposure = 1.64F;
+  s.white_level = 1.0F;
+  s.glare_level = 1.74F;
+  s.glare_thresh = 0.2F;
+  s.glare_sum_pow = 0.557478F;
+  s.particle_global_alpha = 0.0F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_coldboot2_scene() noexcept {
+  FirmwareSceneParams s = make_day_scene();
+  s.particle_global_alpha = 0.0F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_gameboot1_scene() noexcept {
+  FirmwareSceneParams s{};
+  s.spacing = 407.941F;
+  s.brightness = 1.09386F;
+  s.fresnel = 0.479816F;
+  s.falloff = 0.190247F;
+  s.timestep = 4.0F;
+  s.perturbation = 0.0967888F;
+  s.pos = {-7.67933F, -1.08844F, -6.4F};
+  s.ffd_scale2 = {2.82755F, 1.20511F, 2.96023F};
+  s.fovy_deg = 71.9314F;
+  s.bg_colour1 = {0.00205052F, 0.00221067F, 0.00232856F};
+  s.bg_colour2 = {0.00287942F, 0.00302322F, 0.00302797F};
+  s.ribbon_colour3 = {0.970555F, 0.970555F, 0.970555F};
+  s.ribbon_colour4 = {1.01244F, 1.01244F, 1.01244F};
+  s.exposure = 1.39206F;
+  s.white_level = 0.972739F;
+  s.glare_level = 1.38405F;
+  s.glare_thresh = 0.669912F;
+  s.glare_sum_pow = 0.532176F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_gameboot2_scene() noexcept {
+  FirmwareSceneParams s = make_day_scene();
+  s.pos = {-7.67933F, -1.08844F, -4.40287F};
+  s.ffd_scale2 = {2.82755F, 1.27579F, 2.88782F};
+  s.fovy_deg = 71.9996F;
+  s.bg_colour1 = {0.8F, 0.8F, 0.8F};
+  s.bg_colour2 = {0.8F, 0.8F, 0.8F};
+  s.ribbon_colour3 = {0.0F, 0.0F, 0.0F};
+  s.ribbon_colour4 = {0.0F, 0.0F, 0.0F};
+  s.exposure = 1.41F;
+  s.white_level = 0.999878F;
+  s.glare_level = 1.33F;
+  s.glare_thresh = 0.699812F;
+  s.gaussian_rad = {1.1F, 1.36F, 1.5F};
+  s.glare_sum_pow = 0.5F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_gameboot3_scene() noexcept {
+  FirmwareSceneParams s = make_day_scene();
+  s.brightness = 0.0F;
+  s.fresnel = 0.0F;
+  s.pos = {-7.67933F, -1.08844F, -2.40287F};
+  s.ffd_scale2 = {2.82755F, 1.27579F, 2.88782F};
+  s.fovy_deg = 72.0F;
+  s.bg_colour1 = {0.0F, 0.0F, 0.0F};
+  s.bg_colour2 = {0.0F, 0.0F, 0.0F};
+  s.ribbon_colour3 = {0.0F, 0.0F, 0.0F};
+  s.ribbon_colour4 = {0.0F, 0.0F, 0.0F};
+  s.exposure = 1.0F;
+  s.white_level = 1.0F;
+  s.glare_level = 1.0F;
+  s.glare_thresh = 1.0F;
+  s.glare_sum_pow = 0.5F;
+  s.particle_global_alpha = 1.0F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_gameboot4_scene() noexcept {
+  FirmwareSceneParams s = make_higure_scene();
+  s.timestep = 4.0F;
+  s.pos = {-7.67933F, -1.08844F, -6.40287F};
+  s.ffd_scale2 = {2.82755F, 1.2F, 3.0F};
+  s.fovy_deg = 72.0F;
+  s.bg_colour1 = {0.0F, 0.0F, 0.0F};
+  s.bg_colour2 = {0.0F, 0.0F, 0.0F};
+  s.ribbon_colour3 = {0.0F, 0.0F, 0.0F};
+  s.ribbon_colour4 = {0.0F, 0.0F, 0.0F};
+  s.exposure = 1.41F;
+  s.glare_level = 1.33F;
+  s.glare_thresh = 0.699812F;
+  s.particle_global_alpha = 0.0F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_gameboot5_scene() noexcept {
+  FirmwareSceneParams s = make_gameboot4_scene();
+  s.ribbon_colour3 = {1.0F, 1.0F, 1.0F};
+  s.ribbon_colour4 = {1.0F, 1.0F, 1.0F};
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_initial_setting_scene() noexcept {
+  FirmwareSceneParams s = make_gameboot5_scene();
+  s.brightness = 0.0F;
+  s.fresnel = 1.0F;
+  s.falloff = 1.0F;
+  s.spacing = 408.3F;
+  s.particle_global_alpha = 0.45F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_music_1_scene() noexcept {
+  FirmwareSceneParams s = make_day_scene();
+  s.timestep = 3.72102F;
+  s.pos = {-7.5F, 0.0F, -5.2F};
+  s.ang_axis = {-0.994157F, 0.796751F, 0.190364F};
+  s.ang_rot_deg = 13.1208F;
+  s.ffd_scale2 = {3.2F, 0.99579F, 3.41782F};
+  s.colour_shader = 1;
+  s.fovy_deg = 83.2002F;
+  s.bg_colour1 = {0.579004F, 0.435001F, 0.472F};
+  s.bg_colour2 = {0.0F, 0.0F, 0.0F};
+  s.ribbon_colour3 = {1.2F, 1.2F, 1.2F};
+  s.ribbon_colour4 = {0.5F, 0.5F, 0.5F};
+  s.exposure = 1.51F;
+  s.white_level = 0.999878F;
+  s.glare_level = 2.46F;
+  s.glare_thresh = 0.260814F;
+  s.glare_sum_pow = 0.738001F;
+  s.particle_global_alpha = 1.0F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_welcome_1_scene() noexcept {
+  FirmwareSceneParams s = make_day_scene();
+  s.colour_shader = 1;
+  s.fovy_deg = 158.733F;
+  s.bg_colour1 = {0.343163F, 1.15655F, 10.0F};
+  s.bg_colour2 = {0.440692F, 1.81381F, 10.0F};
+  s.ribbon_colour3 = {0.557667F, 0.557667F, 0.557667F};
+  s.ribbon_colour4 = {0.774938F, 0.774938F, 0.774938F};
+  s.day_spread = 3.0F;
+  s.exposure = 3.40362F;
+  s.white_level = 1000.0F;
+  s.glare_level = 1.8F;
+  s.glare_thresh = 0.85F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_welcome_2_scene() noexcept {
+  FirmwareSceneParams s = make_welcome_1_scene();
+  s.fovy_deg = 81.2413F;
+  s.bg_colour1 = {0.123246F, 6.23728F, 8.92659F};
+  s.bg_colour2 = {0.262794F, 10.0F, 6.6364F};
+  s.ribbon_colour3 = {0.0594205F, 0.0594205F, 0.0594205F};
+  s.ribbon_colour4 = {0.22837F, 0.22837F, 0.22837F};
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_black_scene() noexcept {
+  FirmwareSceneParams s = make_night_scene();
+  s.brightness = 0.506754F;
+  s.fresnel = 1.05552F;
+  s.falloff = 2.27705F;
+  s.timestep = 4.0F;
+  s.spacing = 402.611F;
+  s.pos = {-7.67933F, -1.08844F, -6.40287F};
+  s.ang_rot_deg = 18.1208F;
+  s.ffd_scale2 = {2.82755F, 1.94378F, 1.99926F};
+  s.fovy_deg = 72.0004F;
+  s.bg_colour1 = {0.0F, 0.0F, 0.0F};
+  s.bg_colour2 = {0.0F, 0.0F, 0.0F};
+  s.ribbon_colour3 = {0.0F, 0.0F, 0.0F};
+  s.ribbon_colour4 = {0.0F, 0.0F, 0.0F};
+  s.particle_global_alpha = 0.0F;
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_bright_scene() noexcept {
+  FirmwareSceneParams s = make_day_scene();
+  s.brightness = 1.12128F;
+  s.fresnel = 0.463044F;
+  s.falloff = 0.294391F;
+  s.timestep = 4.0F;
+  s.pos = {-7.67933F, -1.08844F, -6.40287F};
+  s.ffd_scale2 = {2.82755F, 1.27473F, 2.88939F};
+  s.exposure = 1.35614F;
+  s.white_level = 0.946851F;
+  s.glare_level = 1.43379F;
+  s.glare_thresh = 0.646942F;
+  s.glare_sum_pow = 0.556445F;
+  return s;
+}
+
 [[nodiscard]] inline float lerpf(float a, float b, float t) noexcept {
   return a + (b - a) * t;
 }
@@ -128,23 +345,39 @@ lerp3(const std::array<float, 3> &a, const std::array<float, 3> &b,
 [[nodiscard]] inline FirmwareSceneParams
 lerp_scene(const FirmwareSceneParams &a, const FirmwareSceneParams &b,
            float t) noexcept {
+  const float u = std::clamp(t, 0.0F, 1.0F);
   FirmwareSceneParams out = a;
-  out.spacing = lerpf(a.spacing, b.spacing, t);
-  out.brightness = lerpf(a.brightness, b.brightness, t);
-  out.mipmap_bias = lerpf(a.mipmap_bias, b.mipmap_bias, t);
-  out.fresnel = lerpf(a.fresnel, b.fresnel, t);
-  out.falloff = lerpf(a.falloff, b.falloff, t);
-  out.timestep = lerpf(a.timestep, b.timestep, t);
-  out.perturbation = lerpf(a.perturbation, b.perturbation, t);
-  out.pos = lerp3(a.pos, b.pos, t);
-  out.ang_rot_deg = lerpf(a.ang_rot_deg, b.ang_rot_deg, t);
-  out.ffd_scale2 = lerp3(a.ffd_scale2, b.ffd_scale2, t);
-  out.exposure = lerpf(a.exposure, b.exposure, t);
-  out.white_level = lerpf(a.white_level, b.white_level, t);
-  out.glare_level = lerpf(a.glare_level, b.glare_level, t);
-  out.glare_thresh = lerpf(a.glare_thresh, b.glare_thresh, t);
-  out.gaussian_rad = lerp3(a.gaussian_rad, b.gaussian_rad, t);
-  out.glare_sum_pow = lerpf(a.glare_sum_pow, b.glare_sum_pow, t);
+  out.colour_shader = (u >= 0.5F) ? b.colour_shader : a.colour_shader;
+  out.fovy_deg = lerpf(a.fovy_deg, b.fovy_deg, u);
+  out.spacing = lerpf(a.spacing, b.spacing, u);
+  out.brightness = lerpf(a.brightness, b.brightness, u);
+  out.mipmap_bias = lerpf(a.mipmap_bias, b.mipmap_bias, u);
+  out.fresnel = lerpf(a.fresnel, b.fresnel, u);
+  out.falloff = lerpf(a.falloff, b.falloff, u);
+  out.timestep = lerpf(a.timestep, b.timestep, u);
+  out.perturbation = lerpf(a.perturbation, b.perturbation, u);
+  out.pos = lerp3(a.pos, b.pos, u);
+  out.ang_axis = lerp3(a.ang_axis, b.ang_axis, u);
+  out.ang_rot_deg = lerpf(a.ang_rot_deg, b.ang_rot_deg, u);
+  out.ffd_scale2 = lerp3(a.ffd_scale2, b.ffd_scale2, u);
+  out.bg_colour1 = lerp3(a.bg_colour1, b.bg_colour1, u);
+  out.bg_colour2 = lerp3(a.bg_colour2, b.bg_colour2, u);
+  out.ribbon_colour3 = lerp3(a.ribbon_colour3, b.ribbon_colour3, u);
+  out.ribbon_colour4 = lerp3(a.ribbon_colour4, b.ribbon_colour4, u);
+  out.night_blend = lerpf(a.night_blend, b.night_blend, u);
+  out.night2day_begin = lerpf(a.night2day_begin, b.night2day_begin, u);
+  out.night2day_end = lerpf(a.night2day_end, b.night2day_end, u);
+  out.day2night_begin = lerpf(a.day2night_begin, b.day2night_begin, u);
+  out.day2night_end = lerpf(a.day2night_end, b.day2night_end, u);
+  out.day_spread = lerpf(a.day_spread, b.day_spread, u);
+  out.night_white_bias = lerpf(a.night_white_bias, b.night_white_bias, u);
+  out.exposure = lerpf(a.exposure, b.exposure, u);
+  out.white_level = lerpf(a.white_level, b.white_level, u);
+  out.glare_level = lerpf(a.glare_level, b.glare_level, u);
+  out.glare_thresh = lerpf(a.glare_thresh, b.glare_thresh, u);
+  out.gaussian_rad = lerp3(a.gaussian_rad, b.gaussian_rad, u);
+  out.glare_sum_pow = lerpf(a.glare_sum_pow, b.glare_sum_pow, u);
+  out.particle_global_alpha = lerpf(a.particle_global_alpha, b.particle_global_alpha, u);
   return out;
 }
 
@@ -264,6 +497,112 @@ FirmwareSceneParams resolve_firmware_scene(float local_hour) noexcept {
     return lerp_scene(day, higure, (h - 12.0F) / 6.0F);
   }
   return lerp_scene(higure, night, (h - 18.0F) / 6.0F);
+}
+
+FirmwareSceneParams resolve_firmware_preset(FirmwareScenePreset preset,
+                                            float local_hour) noexcept {
+  switch (preset) {
+  case FirmwareScenePreset::time_of_day:
+    return resolve_firmware_scene(local_hour);
+  case FirmwareScenePreset::coldboot1:
+    return make_coldboot1_scene();
+  case FirmwareScenePreset::coldboot2:
+    return make_coldboot2_scene();
+  case FirmwareScenePreset::gameboot1:
+    return make_gameboot1_scene();
+  case FirmwareScenePreset::gameboot2:
+    return make_gameboot2_scene();
+  case FirmwareScenePreset::gameboot3:
+    return make_gameboot3_scene();
+  case FirmwareScenePreset::gameboot4:
+    return make_gameboot4_scene();
+  case FirmwareScenePreset::gameboot5:
+    return make_gameboot5_scene();
+  case FirmwareScenePreset::initial_setting:
+    return make_initial_setting_scene();
+  case FirmwareScenePreset::music_1:
+    return make_music_1_scene();
+  case FirmwareScenePreset::welcome_1:
+    return make_welcome_1_scene();
+  case FirmwareScenePreset::welcome_2:
+    return make_welcome_2_scene();
+  case FirmwareScenePreset::black:
+    return make_black_scene();
+  case FirmwareScenePreset::bright:
+    return make_bright_scene();
+  }
+  return resolve_firmware_scene(local_hour);
+}
+
+FirmwareSceneParams blend_firmware_scenes(const FirmwareSceneParams &a,
+                                          const FirmwareSceneParams &b,
+                                          float t) noexcept {
+  return lerp_scene(a, b, t);
+}
+
+FirmwareSceneParams resolve_firmware_coldboot_scene(double boot_elapsed_seconds,
+                                                    float local_hour) noexcept {
+  const double t = std::isfinite(boot_elapsed_seconds)
+                       ? std::max(0.0, boot_elapsed_seconds)
+                       : 0.0;
+  const auto cb1 = make_coldboot1_scene();
+  const auto cb2 = make_coldboot2_scene();
+  const auto tod = resolve_firmware_scene(local_hour);
+
+  auto smoothstep = [](double x) noexcept -> float {
+    const float u = static_cast<float>(std::clamp(x, 0.0, 1.0));
+    return u * u * (3.0F - 2.0F * u);
+  };
+
+  // 0.0s..2.0s: coldboot1 (high-Fresnel silver rim on near-black, glare 1.74, particles off)
+  if (t < 2.0) {
+    return cb1;
+  }
+  // 2.0s..6.4s: smooth morph coldboot1 -> coldboot2 (monthly sky exposes alongside identity bloom)
+  if (t < 6.4) {
+    return lerp_scene(cb1, cb2, smoothstep((t - 2.0) / 4.4));
+  }
+  // 6.4s..15.9s: hold coldboot2 (month's standard daylight look through warning screen)
+  if (t < 15.9) {
+    return cb2;
+  }
+  // 15.9s..18.5s: hand over from coldboot2 to active time-of-day scene & fade particles in
+  if (t < 18.5) {
+    return lerp_scene(cb2, tod, smoothstep((t - 15.9) / 2.6));
+  }
+  return tod;
+}
+
+FirmwareSceneParams resolve_firmware_gameboot_scene(
+    double gameboot_elapsed_seconds,
+    const FirmwareSceneParams &base_scene) noexcept {
+  const double t = std::isfinite(gameboot_elapsed_seconds)
+                       ? std::max(0.0, gameboot_elapsed_seconds)
+                       : 0.0;
+  const auto gb1 = make_gameboot1_scene();
+  const auto gb2 = make_gameboot2_scene();
+  const auto gb3 = make_gameboot3_scene();
+  const auto gb4 = make_gameboot4_scene();
+  const auto gb5 = make_gameboot5_scene();
+
+  auto smoothstep = [](double x) noexcept -> float {
+    const float u = static_cast<float>(std::clamp(x, 0.0, 1.0));
+    return u * u * (3.0F - 2.0F * u);
+  };
+
+  if (t < 0.30) {
+    return lerp_scene(base_scene, gb1, smoothstep(t / 0.30));
+  }
+  if (t < 0.65) {
+    return lerp_scene(gb1, gb2, smoothstep((t - 0.30) / 0.35));
+  }
+  if (t < 1.05) {
+    return lerp_scene(gb2, gb3, smoothstep((t - 0.65) / 0.40));
+  }
+  if (t < 1.35) {
+    return lerp_scene(gb3, gb4, smoothstep((t - 1.05) / 0.30));
+  }
+  return lerp_scene(gb4, gb5, smoothstep((t - 1.35) / 0.35));
 }
 
 FirmwareBackgroundUniforms resolve_firmware_background_uniforms(
@@ -406,6 +745,16 @@ build_firmware_ribbon_mvp(const FirmwareSceneParams &scene,
                           float aspect) noexcept {
   std::array<float, 16> view{}, proj{}, vp{};
   build_firmware_camera_matrices(aspect, view, proj, vp);
+  // Scale perspective FOVY proportionally when a scene overrides BACKGROUND.mnu FOVY
+  // (71.846 deg baseline -> 53.0 deg vertical FOV; music_1 83.2 deg, welcome_1 158.7 deg)
+  if (std::abs(scene.fovy_deg - 71.846F) > 0.25F) {
+    const float safe_aspect = (std::isfinite(aspect) && aspect > 0.1F) ? aspect : (16.0F / 9.0F);
+    const float scaled_fovy = std::clamp(kCameraFovyDeg * (scene.fovy_deg / 71.846F), 25.0F, 135.0F);
+    const float f = 1.0F / std::tan(0.5F * scaled_fovy * kDegToRad);
+    proj[0] = f / safe_aspect;
+    proj[5] = f;
+    vp = mat4_mul(proj, view);
+  }
 
   // Axis-angle rotation (Rodrigues / glRotatef) around unit ANG axis
   float ax = scene.ang_axis[0];
@@ -519,9 +868,22 @@ FirmwareWaveSimulation::FirmwareWaveSimulation() noexcept
 void FirmwareWaveSimulation::reset() noexcept {
   reset_cloth();
   reset_particles();
+  ui_wind_vel_ = {0.0F, 0.0F};
+  ui_wind_brownian_ = 0.0F;
   last_seconds_ = -1.0;
   sim_ffd_time_ = 0.0F;
   initialized_ = false;
+}
+
+void FirmwareWaveSimulation::inject_ui_wind(float dir_x, float dir_y,
+                                            float strength) noexcept {
+  // Exact PARTICLES_UI.mnu constants: icon wind = 11.3877, brownian = 0.60
+  constexpr float kIconWind = 11.3877F;
+  constexpr float kUiBrownian = 0.60F;
+  const float s = std::clamp(strength, 0.0F, 3.0F);
+  ui_wind_vel_[0] = std::clamp(ui_wind_vel_[0] + dir_x * kIconWind * s, -24.0F, 24.0F);
+  ui_wind_vel_[1] = std::clamp(ui_wind_vel_[1] + dir_y * kIconWind * s, -24.0F, 24.0F);
+  ui_wind_brownian_ = std::min(ui_wind_brownian_ + kUiBrownian * s, 2.5F);
 }
 
 float FirmwareWaveSimulation::next_rand_neg1_to_1() noexcept {
@@ -942,19 +1304,27 @@ void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams & /*scene*
     });
   }
 
-  // 2. Euler physics + quaternion spin + age->alpha packing (matching particles.elf)
+  // 2. Euler physics + quaternion spin + age->alpha packing (matching particles.elf + PARTICLES_UI.mnu)
+  const float extra_brownian = kBrownian + ui_wind_brownian_;
+  const float wx = ui_wind_vel_[0];
+  const float wy = ui_wind_vel_[1];
+  // Smooth decay (~0.4s half-life at 60Hz)
+  ui_wind_vel_[0] *= 0.92F;
+  ui_wind_vel_[1] *= 0.92F;
+  ui_wind_brownian_ *= 0.90F;
+
   std::uint32_t out_count = 0;
   for (std::size_t i = 0; i < kFirmwareMaxParticles; ++i) {
     auto &p = particle_state_[i];
     if (p.age < 0.0F) {
       continue;
     }
-    const float bx = next_rand_neg1_to_1() * kBrownian;
-    const float by = next_rand_neg1_to_1() * kBrownian;
-    const float bz = next_rand_neg1_to_1() * kBrownian * 0.25F;
+    const float bx = next_rand_neg1_to_1() * extra_brownian;
+    const float by = next_rand_neg1_to_1() * extra_brownian;
+    const float bz = next_rand_neg1_to_1() * extra_brownian * 0.25F;
 
-    p.vel[0] += (bx - kFriction * p.vel[0]) * kDt;
-    p.vel[1] += (kGravityY + by - kFriction * p.vel[1]) * kDt;
+    p.vel[0] += (bx + wx - kFriction * p.vel[0]) * kDt;
+    p.vel[1] += (kGravityY + by + wy - kFriction * p.vel[1]) * kDt;
     p.vel[2] += (bz - kFriction * p.vel[2]) * kDt;
 
     p.pos[0] += p.vel[0] * kDt;

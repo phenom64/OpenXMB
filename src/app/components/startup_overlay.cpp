@@ -181,8 +181,27 @@ void startup_overlay::render(auroreengine::gui_renderer& renderer, app::shell* x
   const float width=renderer.text_width_pixels(identity,pixels);
   const float right=static_cast<float>(openxmb::xmb::kBootIdentityRightX)*renderer.frame_size.width;
   const float baseline=static_cast<float>(openxmb::xmb::kBootIdentityCenterY)*renderer.frame_size.height+pixels*0.35F;
-  renderer.draw_text_pixels(identity,right-width,baseline,pixels,{1.0F,0.96F,0.88F,1.0F},0.0F,0.0F,false,
-      {static_cast<float>(sample.identity_gradient[0]),static_cast<float>(sample.identity_gradient[1]),static_cast<float>(sample.identity_gradient[2])});
+  const glm::vec3 id_grad{
+      static_cast<float>(sample.identity_gradient[0]),
+      static_cast<float>(sample.identity_gradient[1]),
+      static_cast<float>(sample.identity_gradient[2]),
+  };
+  if(id_grad.x > 0.001F || id_grad.y > 0.001F || id_grad.z > 0.001F) {
+    // Replicate coldboot.raf's soft-blur halo plane (new_logo_blur) behind
+    // OpenXMB's preserved startup identity string using font atlas glow + wide halo.
+    const float glow_scale = renderer.frame_size.height / 1080.0F;
+    const float gx = 3.0F * glow_scale;
+    const float gy = 1.8F * glow_scale;
+    const std::array<glm::vec2, 4> glow_offsets{{
+        {-gx, -gy}, {gx, -gy}, {-gx, gy}, {gx, gy},
+    }};
+    for(const auto& off : glow_offsets) {
+      renderer.draw_text_pixels(identity, right - width + off.x, baseline + off.y, pixels,
+          {1.0F, 0.96F, 0.88F, 0.16F}, 0.0F, 0.95F, false, id_grad);
+    }
+    renderer.draw_text_pixels(identity, right - width, baseline, pixels,
+        {1.0F, 0.96F, 0.88F, 1.0F}, 0.0F, 0.65F, false, id_grad);
+  }
 
   const float warning_alpha =
       std::clamp(static_cast<float>(sample.warning_opacity), 0.0f, 1.0f);

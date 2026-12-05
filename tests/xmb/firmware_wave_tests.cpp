@@ -105,6 +105,61 @@ int main() {
   sim_a.update(4.5, noon_scene, 16.0F / 9.0F, true);
   require(sim_a.ribbon_vertices()[8192].pos != pos_t4, "ribbon advances smoothly with time");
 
+  // 7. Firmware scene presets (coldboot, gameboot, initial_setting, music_1, welcome, black, bright)
+  const auto cb1 = resolve_firmware_preset(FirmwareScenePreset::coldboot1, 12.0F);
+  require(cb1.bg_colour1[0] < 0.01F && near(cb1.particle_global_alpha, 0.0F),
+          "coldboot1 has black background and hidden particles");
+  require(cb1.fresnel > 1.0F && cb1.ribbon_colour3[0] > 0.5F,
+          "coldboot1 has crisp high-Fresnel silver rim");
+
+  const auto cb2 = resolve_firmware_preset(FirmwareScenePreset::coldboot2, 12.0F);
+  require(cb2.bg_colour1[0] > 0.7F && near(cb2.particle_global_alpha, 0.0F),
+          "coldboot2 reveals month background before particles appear");
+
+  const auto cb_early = resolve_firmware_coldboot_scene(1.0, 12.0F);
+  require(cb_early.bg_colour1[0] < 0.01F, "coldboot at 1.0s holds coldboot1");
+  const auto cb_mid = resolve_firmware_coldboot_scene(4.2, 12.0F);
+  require(cb_mid.bg_colour1[0] > 0.1F && cb_mid.bg_colour1[0] < cb2.bg_colour1[0],
+          "coldboot at 4.2s smoothly blends coldboot1 -> coldboot2");
+  const auto cb_done = resolve_firmware_coldboot_scene(19.0, 12.0F);
+  require(near(cb_done.particle_global_alpha, 1.0F) && near(cb_done.exposure, noon_scene.exposure, 1e-4F),
+          "coldboot at 19.0s reaches steady TOD scene with full particles");
+
+  const auto gb_mid = resolve_firmware_gameboot_scene(0.35, noon_scene);
+  require(gb_mid.fovy_deg > 70.0F && gb_mid.exposure > 1.3F, "gameboot swoop widens FOVY and boosts exposure");
+  const auto gb_black = resolve_firmware_gameboot_scene(1.5, noon_scene);
+  require(near(gb_black.bg_colour1[0], 0.0F), "gameboot late stage cuts to black");
+
+  const auto init_set = resolve_firmware_preset(FirmwareScenePreset::initial_setting, 12.0F);
+  require(near(init_set.brightness, 0.0F) && near(init_set.fresnel, 1.0F) && near(init_set.bg_colour1[0], 0.0F),
+          "initial_setting is hollow Fresnel rim on black");
+
+  const auto music = resolve_firmware_preset(FirmwareScenePreset::music_1, 12.0F);
+  require(music.colour_shader == 1 && near(music.fovy_deg, 83.2002F, 1e-3F) && near(music.glare_level, 2.46F, 1e-3F),
+          "music_1 selects back_colours1, wide FOVY 83.2 deg, and GLARE LEVEL 2.46");
+
+  // Wide FOVY changes ribbon MVP projection scale
+  const auto mvp_std = build_firmware_ribbon_mvp(noon_scene, 16.0F / 9.0F);
+  const auto mvp_music = build_firmware_ribbon_mvp(music, 16.0F / 9.0F);
+  require(mvp_std != mvp_music, "music_1 wide FOVY produces distinct ribbon MVP");
+
+  // 8. PARTICLES_UI.mnu directional navigation wind swirl
+  FirmwareWaveSimulation sim_wind, sim_calm;
+  sim_wind.update(4.0, noon_scene, 16.0F / 9.0F, true);
+  sim_calm.update(4.0, noon_scene, 16.0F / 9.0F, true);
+  sim_wind.inject_ui_wind(1.0F, 0.0F, 1.0F);
+  sim_wind.update(4.25, noon_scene, 16.0F / 9.0F, true);
+  sim_calm.update(4.25, noon_scene, 16.0F / 9.0F, true);
+  float total_dx = 0.0F;
+  const std::size_t n_cmp = std::min(sim_wind.active_particle_count(), sim_calm.active_particle_count());
+  for (std::size_t i = 0; i < n_cmp; ++i) {
+    const auto &pw = sim_wind.particles()[i];
+    const auto &pc = sim_calm.particles()[i];
+    for (float c : pw.pos_alpha) require(std::isfinite(c), "wind-swirled particle pos finite");
+    total_dx += std::abs(pw.pos_alpha[0] - pc.pos_alpha[0]);
+  }
+  require(total_dx > 1.0F, "inject_ui_wind visibly swirls particle trajectories");
+
   std::cout << "firmware wave contracts passed\n";
   return 0;
 }

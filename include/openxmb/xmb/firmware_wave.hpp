@@ -58,6 +58,8 @@ struct FirmwareSceneParams {
   std::array<float, 3> ffd_offset{0.0F, -0.469999F, 0.0F};
 
   // Background gradient multipliers & day/night curves (BACKGROUND.mnu)
+  int colour_shader{0};    // 0 = back_colours0 (monthly/TOD), 1 = back_colours1 (music/welcome)
+  float fovy_deg{71.846F}; // BACKGROUND.mnu FOVY (71.846 -> 53.0 deg actual vertical FOV)
   std::array<float, 3> bg_colour1{1.0F, 1.0F, 1.0F};
   std::array<float, 3> bg_colour2{1.0F, 1.0F, 1.0F};
   std::array<float, 3> ribbon_colour3{0.847347F, 0.846155F, 0.846448F};
@@ -77,6 +79,24 @@ struct FirmwareSceneParams {
   float glare_thresh{0.738857F};
   std::array<float, 3> gaussian_rad{1.23888F, 1.43176F, 1.55787F};
   float glare_sum_pow{0.557478F};
+  float particle_global_alpha{1.0F};
+};
+
+enum class FirmwareScenePreset : std::uint8_t {
+  time_of_day = 0,
+  coldboot1,
+  coldboot2,
+  gameboot1,
+  gameboot2,
+  gameboot3,
+  gameboot4,
+  gameboot5,
+  initial_setting,
+  music_1,
+  welcome_1,
+  welcome_2,
+  black,
+  bright,
 };
 
 // Uniforms for the 64x32 background colour shader (back_colours0).
@@ -109,6 +129,27 @@ static_assert(sizeof(FirmwareParticleInstance) == 32);
 // Resolves smooth piecewise-linear scene parameters for local_hour in [0, 24).
 [[nodiscard]] FirmwareSceneParams
 resolve_firmware_scene(float local_hour) noexcept;
+
+// Resolves a named firmware override preset from lines.qrc/override/.
+[[nodiscard]] FirmwareSceneParams
+resolve_firmware_preset(FirmwareScenePreset preset,
+                        float local_hour = 12.0F) noexcept;
+
+// Blends two firmware scene parameter sets linearly (t in [0, 1]).
+[[nodiscard]] FirmwareSceneParams
+blend_firmware_scenes(const FirmwareSceneParams &a,
+                      const FirmwareSceneParams &b, float t) noexcept;
+
+// Resolves the 1:1 PS3 coldboot1 -> coldboot2 -> active TOD wave sequence
+// synchronized to elapsed boot seconds (0..18.5s).
+[[nodiscard]] FirmwareSceneParams
+resolve_firmware_coldboot_scene(double boot_elapsed_seconds,
+                                float local_hour) noexcept;
+
+// Resolves the 5-stage PS3 gameboot1..5 launch swoop over [0..1.6s].
+[[nodiscard]] FirmwareSceneParams
+resolve_firmware_gameboot_scene(double gameboot_elapsed_seconds,
+                                const FirmwareSceneParams &base_scene) noexcept;
 
 // Resolves back_colours0 uniforms from civil calendar date/time.
 [[nodiscard]] FirmwareBackgroundUniforms
@@ -180,6 +221,10 @@ public:
     return active_particles_;
   }
 
+  // Injects a PARTICLES_UI.mnu directional navigation impulse (icon wind = 11.3877,
+  // brownian = 0.60) that swirls the bokeh dust on XMB D-pad navigation.
+  void inject_ui_wind(float dir_x, float dir_y, float strength = 1.0F) noexcept;
+
   void reset() noexcept;
 
 private:
@@ -222,6 +267,8 @@ private:
   std::uint32_t active_particles_{0};
   std::uint32_t rng_state_{0x98756161u};
   float emit_accum_{0.0F};
+  std::array<float, 2> ui_wind_vel_{0.0F, 0.0F};
+  float ui_wind_brownian_{0.0F};
 
   double last_seconds_{-1.0};
   float sim_ffd_time_{0.0F};

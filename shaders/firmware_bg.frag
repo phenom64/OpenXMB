@@ -10,7 +10,7 @@ layout(set = 0, binding = 3) uniform sampler2D u_Night2;
 
 layout(push_constant) uniform Push {
     vec4 times;        // x=day_time, y=night_time, z=month_time, w=night_brightness
-    vec4 blends;       // x=night_day_blend, y=alpha, z=custom_mode, w=unused
+    vec4 blends;       // x=night_day_blend, y=alpha, z=custom_mode, w=colour_shader (0=bg0, 1=bg1)
     vec4 custom_color; // rgb=custom theme colour (when custom_mode > 0.5)
 } pc;
 
@@ -87,6 +87,32 @@ vec3 hsv2rgb(vec3 hsv) {
 
 void main() {
     vec2 uv = in_uv;
+
+    // COLOUR SHADER == 1: exact back_colours1.fpo (used by music_1 and welcome_1..2)
+    if (pc.blends.w > 0.5) {
+        float u = uv.x;
+        float v = uv.y;
+        float du15 = u - 1.5;
+        float dv15 = v - 1.5;
+        float a = exp(-0.5 * (du15 * du15 + dv15 * dv15));
+        float dx = u - 0.4;
+        float dy = v - 0.1;
+        float d2 = (1.0 / 6.0) * dx * dx + dy * dy;
+        float b = exp(-8.0 * d2);
+        float pulse = 0.5 * cos(pc.times.x) + 1.0;
+        float r3y = exp(-16.0 * pulse * d2);
+        float c = 0.25 * exp(-12.0 * d2);
+        float th = safe_tanh(2.5 * (v - 0.2 * u - 0.4));
+        float sc = 0.4 * th + 0.4;
+        vec3 col1 = vec3(
+            0.4 * exp(0.4 * v - 0.4) + 0.6 * r3y + 0.375 * a,
+            0.3 * exp(0.2 * v - 0.2) + 0.3 * a + c,
+            0.45 * b + 0.6 * a + 0.5 * exp(0.1 * v - 0.1)
+        ) * sc;
+        out_color = vec4(max(col1, vec3(0.0)), pc.blends.y);
+        return;
+    }
+
     vec2 uv_s = warp_uv_64x32(uv);
 
     vec3 day1;

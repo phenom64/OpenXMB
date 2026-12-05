@@ -99,6 +99,7 @@ module;
 #include "openxmb/input/prompt.hpp"
 #include "keyboard_glyphs.hpp"
 #include <charconv>
+#include "openxmb/xmb/firmware_wave.hpp"
 #include "openxmb/xmb/status_bar.hpp"
 #include <map>
 
@@ -391,6 +392,37 @@ namespace app
         [[nodiscard]] std::optional<double> fixed_boot_seconds_from_environment()
         {
             return fixed_seconds_from_environment("OPENXMB_FIXED_BOOT_SECONDS");
+        }
+
+        [[nodiscard]] std::optional<double> fixed_gameboot_seconds_from_environment()
+        {
+            return fixed_seconds_from_environment("OPENXMB_FIXED_GAMEBOOT_SECONDS");
+        }
+
+        [[nodiscard]] std::optional<openxmb::xmb::FirmwareScenePreset>
+        firmware_scene_preset_from_environment()
+        {
+            const char* value = std::getenv("OPENXMB_FIRMWARE_SCENE");
+            if(value == nullptr || *value == '\0') {
+                return std::nullopt;
+            }
+            const std::string_view name{value};
+            using P = openxmb::xmb::FirmwareScenePreset;
+            if(name == "coldboot1") return P::coldboot1;
+            if(name == "coldboot2") return P::coldboot2;
+            if(name == "gameboot1") return P::gameboot1;
+            if(name == "gameboot2") return P::gameboot2;
+            if(name == "gameboot3") return P::gameboot3;
+            if(name == "gameboot4") return P::gameboot4;
+            if(name == "gameboot5") return P::gameboot5;
+            if(name == "initial_setting") return P::initial_setting;
+            if(name == "music_1") return P::music_1;
+            if(name == "welcome_1") return P::welcome_1;
+            if(name == "welcome_2") return P::welcome_2;
+            if(name == "black") return P::black;
+            if(name == "bright") return P::bright;
+            spdlog::warn("Ignoring unknown OPENXMB_FIRMWARE_SCENE '{}'", name);
+            return std::nullopt;
         }
 
         // Visual-harness input script: "seconds:step;seconds:step". A step is a
@@ -1129,7 +1161,7 @@ namespace app
             const bool use_firmware_original =
                 !composited &&
                 config::CONFIG.backgroundType == config::config::background_type::original &&
-                !music_scene && music_mix <= 0.001F &&
+                !flow_scene &&
                 firmware_wave_render && firmware_wave_render->ready() && !firmware_wave_failed;
             openxmb::xmb::FirmwareWaveRenderInput fw_input{};
             if(use_firmware_original) {
@@ -1150,6 +1182,70 @@ namespace app
                 fw_input.boot_active = boot.background_active;
                 fw_input.boot_exposure_top = static_cast<float>(boot.background_exposure_top);
                 fw_input.boot_exposure_bottom = static_cast<float>(boot.background_exposure_bottom);
+
+                // Resolve firmware scene override (env preset > gameboot swoop > initial_setting > coldboot > music_1)
+                std::optional<double> gameboot_elapsed = fixed_gameboot_seconds_from_environment();
+                if(!gameboot_elapsed && gameboot_started) {
+                    const double elapsed = std::chrono::duration<double>(
+                        std::chrono::steady_clock::now() - *gameboot_started).count();
+                    if(elapsed <= 1.75) {
+                        gameboot_elapsed = elapsed;
+                    } else {
+                        gameboot_started.reset();
+                    }
+                }
+
+                if(const auto env_preset = firmware_scene_preset_from_environment()) {
+                    fw_input.use_scene_override = true;
+                    fw_input.scene_override = openxmb::xmb::resolve_firmware_preset(*env_preset, day_night_hour);
+                    fw_input.boot_active = false;
+                    fw_input.ribbon_gain = 1.0F;
+                    fw_input.particle_gain = 1.0F;
+                    if(*env_preset == openxmb::xmb::FirmwareScenePreset::music_1 ||
+                       *env_preset == openxmb::xmb::FirmwareScenePreset::welcome_1 ||
+                       *env_preset == openxmb::xmb::FirmwareScenePreset::welcome_2 ||
+                       *env_preset == openxmb::xmb::FirmwareScenePreset::initial_setting ||
+                       *env_preset == openxmb::xmb::FirmwareScenePreset::coldboot1 ||
+                       *env_preset == openxmb::xmb::FirmwareScenePreset::coldboot2 ||
+                       *env_preset == openxmb::xmb::FirmwareScenePreset::black) {
+                        fw_input.use_custom_colour = false;
+                    }
+                } else if(gameboot_elapsed) {
+                    fw_input.use_scene_override = true;
+                    fw_input.scene_override = openxmb::xmb::resolve_firmware_gameboot_scene(
+                        *gameboot_elapsed, openxmb::xmb::resolve_firmware_scene(day_night_hour));
+                    fw_input.boot_active = false;
+                    fw_input.ribbon_gain = 1.0F;
+                    fw_input.particle_gain = 1.0F;
+                } else if(initial_setup_active) {
+                    fw_input.use_scene_override = true;
+                    fw_input.scene_override = openxmb::xmb::resolve_firmware_preset(
+                        openxmb::xmb::FirmwareScenePreset::initial_setting, day_night_hour);
+                    fw_input.boot_active = false;
+                    fw_input.use_custom_colour = false;
+                    fw_input.ribbon_gain = 1.0F;
+                    fw_input.particle_gain = 1.0F;
+                } else if(boot.background_active || boot.customise < 0.999) {
+                    fw_input.use_scene_override = true;
+                    fw_input.scene_override = openxmb::xmb::resolve_firmware_coldboot_scene(
+                        boot.elapsed_seconds, day_night_hour);
+                    fw_input.boot_active = false;
+                    fw_input.ribbon_gain = static_cast<float>(boot.wave_gain);
+                    fw_input.particle_gain = static_cast<float>(boot.wave_gain);
+                    if(boot.customise < 0.5) {
+                        fw_input.use_custom_colour = false;
+                    }
+                } else if(music_scene || music_mix > 0.001F) {
+                    fw_input.use_scene_override = true;
+                    const auto tod_scene = openxmb::xmb::resolve_firmware_scene(day_night_hour);
+                    const auto music_scene_params = openxmb::xmb::resolve_firmware_preset(
+                        openxmb::xmb::FirmwareScenePreset::music_1, day_night_hour);
+                    const float mix_t = std::clamp(music_mix, 0.0F, 1.0F);
+                    fw_input.scene_override = openxmb::xmb::blend_firmware_scenes(
+                        tod_scene, music_scene_params, mix_t);
+                    fw_input.use_custom_colour = fw_input.use_custom_colour && (mix_t < 0.5F);
+                }
+
                 firmware_wave_render->prerender(commandBuffer, frame, fw_input);
             }
             std::array<vk::ClearValue, 3> background_clears{color, color, color};
@@ -2152,6 +2248,7 @@ namespace app
             games->launched_minimized=false;
             games->launch_handoff=game_state::LaunchHandoff{launched.session_id,
                 config::CONFIG.preference("games.launch","Minimise")=="Minimise",false,std::chrono::steady_clock::now()};
+            gameboot_started=std::chrono::steady_clock::now();
             return result::success;
         } catch(const std::exception& error) {
             emplace_overlay<app::message_overlay>("Cannot start game",error.what(),std::vector<std::string>{"OK"});
@@ -3746,6 +3843,16 @@ namespace app
         }
 
         const auto menu_result=menu.on_action(event.action);
+        if(firmware_wave_render && firmware_wave_render->ready() &&
+           !(menu_result & result::unsupported)) {
+            switch(event.action) {
+                case action::left:  firmware_wave_render->inject_ui_wind(-1.0F,  0.0F, 1.0F); break;
+                case action::right: firmware_wave_render->inject_ui_wind( 1.0F,  0.0F, 1.0F); break;
+                case action::up:    firmware_wave_render->inject_ui_wind( 0.0F,  1.0F, 1.0F); break;
+                case action::down:  firmware_wave_render->inject_ui_wind( 0.0F, -1.0F, 1.0F); break;
+                default: break;
+            }
+        }
         if((menu_result & result::unsupported) && event.action==action::cancel && games->overlay && games->overlay->active()) {
             games->overlay_dismiss=true;games->overlay_return=true;return;
         }
