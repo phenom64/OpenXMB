@@ -47,6 +47,7 @@ export class progress_item {
 
         virtual ~progress_item() = default;
         virtual status init(std::string& message) = 0;
+        // A negative progress draws an indeterminate bar.
         virtual status progress(double& progress, std::string& message) = 0;
         virtual bool cancel(std::string& message) {
             return false;

@@ -22,6 +22,8 @@ module;
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <format>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -267,6 +269,98 @@ inline void text_choice_row(const xmb_canvas& c, auroreengine::gui_renderer& r, 
         x += w + choice_gap;
         ++index;
     }
+}
+
+// Glass progress bar, rebuilt row for row from the firmware's own bar art
+// (sacd_plugin.rco tex_progress_bar / tex_progress_bar_in, 1080p pixels).
+// The trough is 13 px of translucent glass: bright rims, a darker band under
+// the top rim brightening towards the bottom. The fill sits 3 px inside it,
+// 7 px tall, with a glossy top, a darker waist and a brighter bottom. The
+// firmware fill is lime (the source of the old #838d22 bar); OpenXMB keeps
+// its luminance profile in white and pale blue and adds a bright leading edge.
+inline constexpr float progress_x = 560.0F;
+inline constexpr float progress_y = 555.0F;
+inline constexpr float progress_width = 800.0F;
+inline constexpr float progress_height = 13.0F;
+inline constexpr float progress_inset = 3.0F;
+inline constexpr float progress_fill_height = 7.0F;
+inline constexpr float progress_status_gap = 30.0F;  // status baseline above the trough
+inline constexpr float progress_detail_gap = 40.0F;  // percentage baseline below it
+inline constexpr float progress_segment = 160.0F;    // indeterminate sweep
+
+inline void progress_trough(const xmb_canvas& c, float x, float y, float w, float alpha) {
+    // (sRGB grey, alpha) per texture row.
+    constexpr std::array<std::pair<float, float>, 13> rows{{
+        {192, 59}, {209, 135}, {213, 123}, {176, 105}, {158, 105}, {165, 105}, {177, 105},
+        {192, 105}, {204, 105}, {235, 105}, {233, 129}, {219, 135}, {212, 31}}};
+    std::array<std::pair<float, glm::vec4>, rows.size()> stops{};
+    for(std::size_t i = 0; i < rows.size(); ++i) {
+        const float g = linear(rows[i].first / 255.0F);
+        stops[i] = {(static_cast<float>(i) + 0.5F) / progress_height, {g, g, g, rows[i].second / 255.0F * alpha}};
+    }
+    stops.front().first = 0.0F;
+    stops.back().first = 1.0F;
+    c.gradient_shape(x, y, w, progress_height, stops, 3.0F);
+    // The side rims are as bright as the top and bottom ones (alpha 135 over 105).
+    const glm::vec4 rim{linear(209.0F / 255.0F), linear(209.0F / 255.0F), linear(209.0F / 255.0F), 30.0F / 255.0F * alpha};
+    c.rect(x + 1, y + 2, 2, progress_height - 4, rim);
+    c.rect(x + w - 3, y + 2, 2, progress_height - 4, rim);
+}
+
+// Fill between x0 and x1 (trough coordinates already inset). `edge` adds the
+// bright leading edge at x1.
+inline void progress_fill(const xmb_canvas& c, float x0, float x1, float y, float alpha, bool edge) {
+    if(x1 - x0 < 1.0F) return;
+    // Luminance of the firmware fill rows. Lime carries the firmware bar
+    // against the grey trough; a white fill needs the profile lifted
+    // (0.6 + 0.4 L) to stay luminous, then tinted towards pale blue.
+    constexpr std::array<float, 7> luma{0.90F, 0.72F, 0.60F, 0.51F, 0.49F, 0.58F, 0.72F};
+    constexpr glm::vec3 tint{0.90F, 0.96F, 1.0F};
+    std::array<std::pair<float, glm::vec4>, luma.size()> stops{};
+    for(std::size_t i = 0; i < luma.size(); ++i) {
+        const glm::vec3 srgb = tint * (0.6F + 0.4F * luma[i]);
+        stops[i] = {(static_cast<float>(i) + 0.5F) / progress_fill_height,
+                    {linear(srgb.r), linear(srgb.g), linear(srgb.b), alpha}};
+    }
+    stops.front().first = 0.0F;
+    stops.back().first = 1.0F;
+    c.gradient_shape(x0, y, x1 - x0, progress_fill_height, stops, 1.5F);
+    if(edge) {
+        c.glow(x1 - 2.0F, y, 2.0F, progress_fill_height, {0.85F, 0.93F, 1.0F, 0.45F * alpha}, 1.0F, 2.0F);
+        c.rect(x1 - 2.0F, y, 2.0F, progress_fill_height, {1, 1, 1, 0.9F * alpha}, 1.0F);
+    }
+}
+
+// The bar itself: a known amount in 0..1, or nullopt for an indeterminate
+// sweep across the trough.
+inline void progress_bar(const xmb_canvas& c, float x, float y, float w, std::optional<float> amount, float alpha) {
+    progress_trough(c, x, y, w, alpha);
+    const float left = x + progress_inset, span = w - 2.0F * progress_inset, top = y + progress_inset;
+    if(amount) {
+        const float fraction = std::clamp(*amount, 0.0F, 1.0F);
+        progress_fill(c, left, left + span * fraction, top, alpha, fraction < 1.0F);
+        return;
+    }
+    const float t = static_cast<float>(xmb_canvas::animation_seconds());
+    const float position = 0.5F + 0.5F * std::sin(t * 2.0F);
+    const float start = left + position * (span - progress_segment);
+    progress_fill(c, start, start + progress_segment, top, alpha, true);
+}
+
+// The shared progress block: status above the bar, the bar, the percentage
+// below it (when the amount is known) and an optional detail line under that.
+inline void progress_block(const xmb_canvas& c, std::string_view status, std::optional<float> amount,
+                           std::string_view detail, float alpha) {
+    if(!status.empty())
+        c.text(status, 960, progress_y - progress_status_gap, 24, {1, 1, 1, alpha}, 0, true);
+    progress_bar(c, progress_x, progress_y, progress_width, amount, alpha);
+    float baseline = progress_y + progress_height + progress_detail_gap;
+    if(amount) {
+        c.text(std::format("{:.0f}%", std::clamp(*amount, 0.0F, 1.0F) * 100.0F), 960, baseline, 24, {1, 1, 1, alpha}, 0, true);
+        baseline += 34.0F;
+    }
+    if(!detail.empty())
+        c.text(detail, 960, baseline, 22, {1, 1, 1, 0.72F * alpha}, 0, true);
 }
 
 // A horizontal row of push buttons centred on cx; an out-of-range focused or

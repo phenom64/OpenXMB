@@ -20,8 +20,12 @@
 
 module;
 
+#include <array>
 #include <format>
+#include <string_view>
+#include <utility>
 #include <memory>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <vector>
@@ -30,6 +34,9 @@ module openxmb.app;
 import :progress_overlay;
 
 import :message_overlay;
+import :dialog_chrome;
+import :main;
+import :xmb_presentation;
 
 import auroreengine;
 import glm;
@@ -73,51 +80,24 @@ namespace app {
     }
 
     void progress_overlay::render(auroreengine::gui_renderer& renderer, shell* xmb) {
-        renderer.draw_rect(glm::vec2(0.0f, 0.15f), glm::vec2(1.0f, 2.0/renderer.frame_size.height), glm::vec4(0.7f, 0.7f, 0.7f, 1.0f));
-        renderer.draw_rect(glm::vec2(0.0f, 0.85f), glm::vec2(1.0f, 2.0/renderer.frame_size.height), glm::vec4(0.7f, 0.7f, 0.7f, 1.0f));
-
-        renderer.draw_text(title, 0.075f, 0.125f, 0.05f);
-        xmb->render_controller_buttons(renderer, 0.5f, 0.9f, std::array{
-            std::pair{action::none, ""},
-            std::pair{action::cancel, "Back"}
-        });
-
-        float total_height = 0;
-        float total_width = 0;
-        {
-            std::string_view text = status_message;
-            for(const auto line : std::views::split(text, '\n')) {
-                glm::vec2 size = renderer.measure_text(std::string_view(line), 0.05f);
-                total_height += size.y;
-                total_width = std::max(total_width, size.x);
-            }
-        }
-        float y = 0.425f - total_height;
-        for(const auto line : std::views::split(status_message, '\n')) {
-            std::string_view sv(line);
-            renderer.draw_text(sv, 0.5f-total_width/2, y, 0.05f, glm::vec4(1.0));
-            y += renderer.measure_text(sv, 0.05f).y;
-        }
-
+        const xmb_canvas c(renderer);
+        c.rect(0,0,1920,1080,{0,0,0,0.2F});
+        dialog_chrome::divider_frame(c,1);
+        c.text(title,180,171,35);
+        // Multi-line status sits above the bar, its last line where the
+        // shared block puts a single status line.
+        std::vector<std::string_view> lines;
+        for(const auto line:std::views::split(std::string_view(status_message),'\n')) lines.emplace_back(line);
+        constexpr float line_pitch=34.0F;
+        for(std::size_t i=0;i+1<lines.size();++i)
+            c.text(lines[i],960,dialog_chrome::progress_y-dialog_chrome::progress_status_gap-line_pitch*static_cast<float>(lines.size()-1-i),24,{1,1,1,1},0,true);
+        const std::string_view status=lines.empty()?std::string_view{}:lines.back();
         if(show_progress) {
-            simple_renderer::params border_radius{
-                {}, {0.5f, 0.5f, 0.5f, 0.5f}
-            };
-            simple_renderer::params blur{
-                std::array{glm::vec2{0.0f, 0.0f}, glm::vec2{0.0f, 0.0f}, glm::vec2{0.0f, 0.5f}, glm::vec2{0.0f, 0.5f}},
-                {0.5f, 0.5f, 0.5f, 0.5f}
-            };
-            renderer.draw_rect(glm::vec2(0.25f, 0.465f), glm::vec2(0.5f, 0.01f), glm::vec4(0.2f, 0.2f, 0.2f, 1.0f), border_radius);
-            renderer.draw_rect(glm::vec2(0.25f, 0.465f), glm::vec2(0.5f, 0.01f), glm::vec4(0.1f, 0.1f, 0.1f, 1.0f), blur);
-
-            constexpr glm::vec2 padding = glm::vec2{0.001f, 0.001f};
-            renderer.draw_rect(glm::vec2(0.25f, 0.465f)+padding, glm::vec2(progress*0.5f, 0.01f)-2.0f*padding,
-                glm::vec4(0x83/255.0f, 0x8d/255.0f, 0x22/255.0f, 1.0f), border_radius); // #838d22
-            renderer.draw_rect(glm::vec2(0.25f, 0.465f)+padding, glm::vec2(progress*0.5f, 0.01f)-2.0f*padding,
-                glm::vec4(1.0f, 1.0f, 1.0f, 0.1f), blur);
-
-            renderer.draw_text(std::format("{:.0f}%", progress*100.0), 0.5f, 0.5f, 0.05f, glm::vec4(1.0), true, true);
+            dialog_chrome::progress_block(c,status,progress<0?std::nullopt:std::optional<float>(static_cast<float>(progress)),{},1);
+        } else if(!status.empty()) {
+            c.text(status,960,dialog_chrome::progress_y-dialog_chrome::progress_status_gap,24,{1,1,1,1},0,true);
         }
+        xmb->render_message_footer(renderer,std::array{std::pair{action::cancel,"Back"}},1);
     }
 
     result progress_overlay::on_action(action action) {
