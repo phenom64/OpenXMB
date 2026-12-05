@@ -366,6 +366,8 @@ endif()
 # the module/Vulkan graph makes the asset parser, clocks, and layout testable by
 # Clang, GCC, and MSVC in isolation.
 add_library(openxmb_shell_core STATIC
+  src/xmb/model/firmware_palettes.cpp
+  src/xmb/model/firmware_wave.cpp
   src/xmb/model/procedural_wave.cpp
   src/xmb/model/wave_data.cpp
   src/xmb/presentation/background.cpp
@@ -557,6 +559,7 @@ set(XMS_MODULE_SOURCES
   src/render/components/procedural_wave_renderer.cppm
   src/xmb/presentation/root_scene.cppm
   src/xmb/renderer/captured_wave_renderer.cppm
+  src/xmb/renderer/firmware_wave_renderer.cppm
   src/xmb/renderer/monthly_background_renderer.cppm
   src/xmb/renderer/settings_scene_renderer.cppm
   src/xmb/renderer/status_bar_renderer.cppm
@@ -607,6 +610,17 @@ set(XMS_SHADERS
   shaders/captured_wave.frag
   shaders/monthly_background.vert
   shaders/monthly_background.frag
+  shaders/firmware_fullscreen.vert
+  shaders/firmware_bg.frag
+  shaders/firmware_ribbon.vert
+  shaders/firmware_ribbon.frag
+  shaders/firmware_composite.frag
+  shaders/firmware_glare_pre.frag
+  shaders/firmware_glare_blur.frag
+  shaders/firmware_glare_acc.frag
+  shaders/firmware_present.frag
+  shaders/firmware_particles.vert
+  shaders/firmware_particles.frag
   shaders/yuv420p_decode.comp
 )
 
@@ -824,6 +838,12 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   set_target_properties(openxmb_procedural_wave_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   openxmb_configure_native_test(openxmb_procedural_wave_tests)
   add_test(NAME openxmb_procedural_wave_tests COMMAND openxmb_procedural_wave_tests)
+
+  add_executable(openxmb_firmware_wave_tests tests/xmb/firmware_wave_tests.cpp)
+  target_link_libraries(openxmb_firmware_wave_tests PRIVATE OpenXMB::ShellCore)
+  set_target_properties(openxmb_firmware_wave_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  openxmb_configure_native_test(openxmb_firmware_wave_tests)
+  add_test(NAME openxmb_firmware_wave_tests COMMAND openxmb_firmware_wave_tests)
 
   add_executable(openxmb_wave_data_tests
     tests/xmb/wave_data_tests.cpp

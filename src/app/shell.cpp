@@ -117,6 +117,7 @@ import openxmb.render;
 import openxmb.debug;
 import openxmb.utils;
 import openxmb.xmb.captured_wave_renderer;
+import openxmb.xmb.firmware_wave_renderer;
 import openxmb.xmb.monthly_background_renderer;
 import :startup_overlay;
 import :message_overlay;
@@ -477,6 +478,8 @@ namespace app
 #endif
         wave_render = std::make_unique<render::wave_renderer>(device, allocator, win->swapchainExtent);
         procedural_wave_render = std::make_unique<render::procedural_wave_renderer>(device, allocator, win->swapchainExtent);
+        firmware_wave_render =
+            std::make_unique<openxmb::xmb::FirmwareWaveRenderer>(device, allocator, win->swapchainExtent);
         monthly_background_render =
             std::make_unique<openxmb::xmb::MonthlyBackgroundRenderer>(device, win->swapchainExtent);
 
@@ -536,6 +539,14 @@ namespace app
         video_background_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
 #endif
         procedural_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+        try {
+            firmware_wave_render->preload(
+                {backgroundRenderPass.get()}, win->config.sampleCount,
+                win->pipelineCache.get());
+        } catch(const std::exception& error) {
+            firmware_wave_failed = true;
+            spdlog::error("Firmware-wave Vulkan pipeline initialization failed ({}); falling back to procedural wave", error.what());
+        }
 
         if(config::CONFIG.backgroundType == config::config::background_type::image) {
             backgroundTexture = std::make_unique<texture>(device, allocator);
@@ -784,9 +795,19 @@ namespace app
             video_background_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
 #endif
             procedural_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+            try {
+                firmware_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+                firmware_wave_failed = false;
+            } catch(const std::exception& error) {
+                firmware_wave_failed = true;
+                spdlog::error("Firmware-wave Vulkan pipeline initialization failed ({}); falling back to procedural wave", error.what());
+            }
             renderPassSamples = win->config.sampleCount;
         }
         procedural_wave_render->prepare(static_cast<int>(swapchainImages.size()));
+        if(firmware_wave_render && !firmware_wave_failed) {
+            firmware_wave_render->prepare(static_cast<int>(swapchainImages.size()), win->swapchainExtent);
+        }
 #if OPENXMB_ENABLE_VIDEO_PLAYER
         video_background_render->prepare(imageCount);
 #endif
@@ -1105,6 +1126,32 @@ namespace app
                 const float visibility=games->overlay&&games->overlay->active()?games->overlay->motion().opacity:1.0F;
                 color = vk::ClearColorValue(std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.65f*visibility});
             }
+            const bool use_firmware_original =
+                !composited &&
+                config::CONFIG.backgroundType == config::config::background_type::original &&
+                !music_scene && music_mix <= 0.001F &&
+                firmware_wave_render && firmware_wave_render->ready() && !firmware_wave_failed;
+            openxmb::xmb::FirmwareWaveRenderInput fw_input{};
+            if(use_firmware_original) {
+                fw_input.month_zero_based = local_time.month - 1;
+                fw_input.day_of_month = local_time.day;
+                fw_input.local_hour = day_night_hour;
+                fw_input.wave_seconds = config::CONFIG.enabled("power.reduced.motion", false)
+                    ? 0.0
+                    : fixed_wave_seconds_from_environment().value_or(boot.wave_boot_time_seconds);
+                fw_input.waves_enabled = config::CONFIG.wavesEnabled && procedural_wave_render->waves_enabled;
+                fw_input.particles_enabled = config::CONFIG.particlesEnabled &&
+                    !config::CONFIG.enabled("power.reduced.motion", false) &&
+                    procedural_wave_render->particles_enabled;
+                fw_input.use_custom_colour = !config::CONFIG.themeOriginalColour;
+                fw_input.custom_colour = {baseThemeColour.r, baseThemeColour.g, baseThemeColour.b};
+                fw_input.ribbon_gain = original_effect_brightness;
+                fw_input.particle_gain = original_effect_brightness;
+                fw_input.boot_active = boot.background_active;
+                fw_input.boot_exposure_top = static_cast<float>(boot.background_exposure_top);
+                fw_input.boot_exposure_bottom = static_cast<float>(boot.background_exposure_bottom);
+                firmware_wave_render->prerender(commandBuffer, frame, fw_input);
+            }
             std::array<vk::ClearValue, 3> background_clears{color, color, color};
             const auto depth_index = win->config.sampleCount == vk::SampleCountFlagBits::e1 ? 1u : 2u;
             background_clears[depth_index] = vk::ClearDepthStencilValue(1.0F, 0);
@@ -1119,7 +1166,10 @@ namespace app
             commandBuffer.setScissor(0, scissor);
 
             if(!composited) {
-                if(music_scene||music_mix>0.001F||config::CONFIG.backgroundType == config::config::background_type::original) {
+                if(use_firmware_original) {
+                    firmware_wave_render->render(commandBuffer, frame, backgroundRenderPass.get(), fw_input);
+                }
+                else if(music_scene||music_mix>0.001F||config::CONFIG.backgroundType == config::config::background_type::original) {
                     if(can_render_monthly_background) {
                         try {
                             const std::array boot_background{
