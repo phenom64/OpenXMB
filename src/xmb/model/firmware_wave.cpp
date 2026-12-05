@@ -31,6 +31,85 @@ constexpr float kCameraNear = 0.1F;
 constexpr float kCameraFar = 1000.1F;
 constexpr float kCameraZ = 2.0F;
 
+// PARTICLES.mnu overrides, one per firmware scene folder that ships one.
+[[nodiscard]] constexpr FirmwareParticleParams make_idle_particles(float far_focus, float far_focus_dist,
+                                                                   float glare, bool small_middle) noexcept {
+  FirmwareParticleParams p{};
+  if (small_middle) p.size_middle = 0.0464771F;
+  p.far_focus = far_focus;
+  p.far_focus_dist = far_focus_dist;
+  p.glare = glare;
+  return p;
+}
+
+[[nodiscard]] constexpr FirmwareParticleParams make_coldboot_particles() noexcept {
+  auto p = make_idle_particles(12.0064F, 3.54129F, 0.201367F, true);
+  p.emit_vel_mul = 3.7496F;
+  return p;
+}
+
+// override/gameboot3 and gameboot4: the launch burst. Time runs nine times
+// faster, particles leave the ribbon eight times faster and the near bokeh
+// grows 2.4x while the glare sprites brighten 2.65x.
+[[nodiscard]] constexpr FirmwareParticleParams make_gameboot_particles() noexcept {
+  FirmwareParticleParams p{};
+  p.emit_vel_min = 0.029756F;
+  p.emit_vel_mul = 1.52761F;
+  p.aging_speed = 0.0034476F;
+  p.aging_variance = 0.0F;
+  p.delta_time = 0.08F;
+  p.wind_dir = {-5.34058e-05F, 0.0F, 0.35F};
+  p.wind_scale = 0.000152351F;
+  p.brownian_scale = 0.0556335F;
+  p.size_middle = 0.073865F;
+  p.size_near = 0.186308F;
+  p.size_far = 0.0389094F;
+  p.near_focus = 7.0F;
+  p.near_focus_dist = 2.4303F;
+  p.near_focus_pow = 3.05F;
+  p.near_darkness = 6.63954F;
+  p.far_focus = 9.81914F;
+  p.far_focus_dist = 0.138874F;
+  p.far_focus_pow = 1.72F;
+  p.glare = 0.423566F;
+  return p;
+}
+
+[[nodiscard]] constexpr FirmwareParticleParams make_welcome_particles() noexcept {
+  FirmwareParticleParams p{};
+  p.emit_vel_min = 0.131537F;
+  p.emit_vel_mul = 4.16622F;
+  p.emit_vel_zscale = 0.208311F;
+  p.emit_per_frame = 70.5765F;
+  p.emit_prob = 0.493003F;
+  p.aging_speed = 0.00101112F;
+  p.aging_variance = 0.5F;
+  p.friction = 0.0619405F;
+  p.spin_time_scale = 2.99327F;
+  p.delta_time = 0.0172207F;
+  p.wind_dir = {0.361019F, -0.0347719F, 0.35F};
+  p.wind_scale = 0.000544572F;
+  p.brownian_scale = 0.0794061F;
+  p.specular_power = 29.3486F;
+  p.size_middle = 0.073865F;
+  p.size_near = 0.0143576F;
+  p.size_far = 0.00746469F;
+  p.near_focus_dist = 1.59705F;
+  p.near_focus_pow = 2.22209F;
+  p.near_darkness = 5.49606F;
+  p.far_focus = 7.0F;
+  p.far_focus_dist = 6.31877F;
+  p.far_focus_pow = 1.63882F;
+  p.far_darkness = 4.46526F;
+  p.near_align = 0.118043F;
+  p.size_align = 14.1652F;
+  p.glare = 0.222198F;
+  p.glare_scale = 6.22156F;
+  p.glare_p1 = 1.6344F;
+  p.glare_p2 = 8.41834F;
+  return p;
+}
+
 [[nodiscard]] constexpr FirmwareSceneParams make_night_scene() noexcept {
   FirmwareSceneParams s{};
   s.spacing = 408.298F;
@@ -49,6 +128,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_thresh = 0.699812F;
   s.gaussian_rad = {1.1F, 1.36F, 1.5F};
   s.glare_sum_pow = 0.5F;
+  s.particles = [] { FirmwareParticleParams p{}; p.far_focus_dist = 4.09678F; return p; }();
   return s;
 }
 
@@ -70,6 +150,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_thresh = 0.8F;
   s.gaussian_rad = {1.23638F, 1.43047F, 1.55683F};
   s.glare_sum_pow = 0.5F;
+  s.particles = make_idle_particles(12.0064F, 4.02735F, 0.180536F, false);
   return s;
 }
 
@@ -91,6 +172,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_thresh = 0.738857F;
   s.gaussian_rad = {1.23888F, 1.43176F, 1.55787F};
   s.glare_sum_pow = 0.557478F;
+  s.particles = make_idle_particles(12.2008F, 4.02735F, 0.201367F, true);
   return s;
 }
 
@@ -112,6 +194,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_thresh = 0.8F;
   s.gaussian_rad = {1.1F, 1.36F, 1.5F};
   s.glare_sum_pow = 0.5F;
+  s.particles = make_idle_particles(12.6869F, 4.02735F, 0.18748F, true);
   return s;
 }
 
@@ -145,12 +228,14 @@ constexpr float kCameraZ = 2.0F;
   s.glare_thresh = 0.2F;
   s.glare_sum_pow = 0.557478F;
   s.particle_global_alpha = 0.0F;
+  s.particles = make_coldboot_particles();
   return s;
 }
 
 [[nodiscard]] constexpr FirmwareSceneParams make_coldboot2_scene() noexcept {
   FirmwareSceneParams s = make_day_scene();
   s.particle_global_alpha = 0.0F;
+  s.particles = make_coldboot_particles();
   return s;
 }
 
@@ -174,6 +259,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_level = 1.38405F;
   s.glare_thresh = 0.669912F;
   s.glare_sum_pow = 0.532176F;
+  s.particles = FirmwareParticleParams{};
   return s;
 }
 
@@ -192,6 +278,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_thresh = 0.699812F;
   s.gaussian_rad = {1.1F, 1.36F, 1.5F};
   s.glare_sum_pow = 0.5F;
+  s.particles = FirmwareParticleParams{};
   return s;
 }
 
@@ -212,6 +299,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_thresh = 1.0F;
   s.glare_sum_pow = 0.5F;
   s.particle_global_alpha = 1.0F;
+  s.particles = make_gameboot_particles();
   return s;
 }
 
@@ -229,6 +317,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_level = 1.33F;
   s.glare_thresh = 0.699812F;
   s.particle_global_alpha = 0.0F;
+  s.particles = make_gameboot_particles();
   return s;
 }
 
@@ -236,6 +325,7 @@ constexpr float kCameraZ = 2.0F;
   FirmwareSceneParams s = make_gameboot4_scene();
   s.ribbon_colour3 = {1.0F, 1.0F, 1.0F};
   s.ribbon_colour4 = {1.0F, 1.0F, 1.0F};
+  s.particles = FirmwareParticleParams{};
   return s;
 }
 
@@ -246,6 +336,7 @@ constexpr float kCameraZ = 2.0F;
   s.falloff = 1.0F;
   s.spacing = 408.3F;
   s.particle_global_alpha = 0.45F;
+  s.particles = FirmwareParticleParams{};
   return s;
 }
 
@@ -268,6 +359,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_thresh = 0.260814F;
   s.glare_sum_pow = 0.738001F;
   s.particle_global_alpha = 1.0F;
+  s.particles = make_idle_particles(12.0064F, 3.54129F, 0.201367F, true);
   return s;
 }
 
@@ -284,6 +376,7 @@ constexpr float kCameraZ = 2.0F;
   s.white_level = 1000.0F;
   s.glare_level = 1.8F;
   s.glare_thresh = 0.85F;
+  s.particles = make_welcome_particles();
   return s;
 }
 
@@ -294,6 +387,7 @@ constexpr float kCameraZ = 2.0F;
   s.bg_colour2 = {0.262794F, 10.0F, 6.6364F};
   s.ribbon_colour3 = {0.0594205F, 0.0594205F, 0.0594205F};
   s.ribbon_colour4 = {0.22837F, 0.22837F, 0.22837F};
+  s.particles = make_welcome_particles();
   return s;
 }
 
@@ -313,6 +407,7 @@ constexpr float kCameraZ = 2.0F;
   s.ribbon_colour3 = {0.0F, 0.0F, 0.0F};
   s.ribbon_colour4 = {0.0F, 0.0F, 0.0F};
   s.particle_global_alpha = 0.0F;
+  s.particles = make_idle_particles(12.0064F, 3.54129F, 0.201367F, true);
   return s;
 }
 
@@ -329,6 +424,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_level = 1.43379F;
   s.glare_thresh = 0.646942F;
   s.glare_sum_pow = 0.556445F;
+  s.particles = FirmwareParticleParams{};
   return s;
 }
 
@@ -340,6 +436,30 @@ constexpr float kCameraZ = 2.0F;
 lerp3(const std::array<float, 3> &a, const std::array<float, 3> &b,
       float t) noexcept {
   return {lerpf(a[0], b[0], t), lerpf(a[1], b[1], t), lerpf(a[2], b[2], t)};
+}
+
+[[nodiscard]] inline FirmwareParticleParams
+lerp_particles(const FirmwareParticleParams &a, const FirmwareParticleParams &b,
+               float u) noexcept {
+  FirmwareParticleParams o{};
+#define OXMB_LERP(f) o.f = lerpf(a.f, b.f, u)
+  OXMB_LERP(emit_vel_min); OXMB_LERP(emit_vel_mul); OXMB_LERP(emit_vel_var);
+  OXMB_LERP(emit_cone_deg); OXMB_LERP(emit_neg_prob); OXMB_LERP(emit_vel_zscale);
+  OXMB_LERP(emit_per_frame); OXMB_LERP(emit_prob); OXMB_LERP(aging_speed);
+  OXMB_LERP(aging_variance); OXMB_LERP(friction); OXMB_LERP(spin_time_scale);
+  OXMB_LERP(delta_time); OXMB_LERP(gravity); OXMB_LERP(wind_scale);
+  OXMB_LERP(brownian_scale); OXMB_LERP(specular_power); OXMB_LERP(specular_coeff);
+  OXMB_LERP(lambert_coeff); OXMB_LERP(exposure); OXMB_LERP(fresnel);
+  OXMB_LERP(color_control); OXMB_LERP(iridescent_exp); OXMB_LERP(size_middle);
+  OXMB_LERP(size_near); OXMB_LERP(size_far); OXMB_LERP(near_focus);
+  OXMB_LERP(near_focus_dist); OXMB_LERP(near_focus_pow); OXMB_LERP(near_darkness);
+  OXMB_LERP(near_fuzziness); OXMB_LERP(far_focus); OXMB_LERP(far_focus_dist);
+  OXMB_LERP(far_focus_pow); OXMB_LERP(far_darkness); OXMB_LERP(near_align);
+  OXMB_LERP(size_align); OXMB_LERP(glare); OXMB_LERP(glare_scale);
+  OXMB_LERP(glare_p1); OXMB_LERP(glare_p2);
+#undef OXMB_LERP
+  o.wind_dir = lerp3(a.wind_dir, b.wind_dir, u);
+  return o;
 }
 
 [[nodiscard]] inline FirmwareSceneParams
@@ -378,6 +498,7 @@ lerp_scene(const FirmwareSceneParams &a, const FirmwareSceneParams &b,
   out.gaussian_rad = lerp3(a.gaussian_rad, b.gaussian_rad, u);
   out.glare_sum_pow = lerpf(a.glare_sum_pow, b.glare_sum_pow, u);
   out.particle_global_alpha = lerpf(a.particle_global_alpha, b.particle_global_alpha, u);
+  out.particles = lerp_particles(a.particles, b.particles, u);
   return out;
 }
 
@@ -1224,22 +1345,25 @@ void FirmwareWaveSimulation::reset_particles() noexcept {
   }
 }
 
-void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams & /*scene*/) noexcept {
-  // Exact PARTICLES.mnu constants verified against particles.elf & capA
-  constexpr float kDt = 0.0088883F;
-  constexpr float kGravityY = -6.8e-5F;
-  constexpr float kFriction = 0.030551F;
-  constexpr float kBrownian = 0.225311F;
-  constexpr float kSpinTimeScale = 2.74F;
-  constexpr float kAgingSpeedBase = 0.00285223F;
-  constexpr float kAgingVariance = 0.493003F;
-  constexpr float kEmitPerFrame = 16.6539F;
-  constexpr float kEmitProb = 0.479115F;
-  constexpr float kEmitNegProb = 0.173899F;
-  constexpr float kEmitVelMin = 0.15064F;
-  constexpr float kEmitVelVar = 0.282567F;
-  constexpr float kEmitVelMul = 0.19F;
-  constexpr float kConeRad = 51.8695F * kDegToRad;
+void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams &scene) noexcept {
+  // PARTICLES.mnu of the active scene (base file, or e.g. the gameboot3/4 burst)
+  const auto &pp = scene.particles;
+  const float kDt = pp.delta_time;
+  const float kGravityY = pp.gravity;
+  const float kFriction = pp.friction;
+  const float kBrownian = pp.brownian_scale;
+  const float kSpinTimeScale = pp.spin_time_scale;
+  const float kAgingSpeedBase = pp.aging_speed;
+  const float kAgingVariance = pp.aging_variance;
+  const float kEmitPerFrame = pp.emit_per_frame;
+  const float kEmitProb = pp.emit_prob;
+  const float kEmitNegProb = pp.emit_neg_prob;
+  const float kEmitVelMin = pp.emit_vel_min;
+  const float kEmitVelVar = pp.emit_vel_var;
+  const float kEmitVelMul = pp.emit_vel_mul;
+  const float kConeRad = pp.emit_cone_deg * kDegToRad;
+  const std::array<float, 3> wind{pp.wind_dir[0] * pp.wind_scale, pp.wind_dir[1] * pp.wind_scale,
+                                  pp.wind_dir[2] * pp.wind_scale};
 
   constexpr float kMinX = -10.5F, kMaxX = 10.5F;
   constexpr float kMinY = -2.2F, kMaxY = 2.4F;
@@ -1300,7 +1424,7 @@ void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams & /*scene*
       n[0] = -n[0]; n[1] = -n[1]; n[2] = -n[2];
     }
 
-    // Perturb within emit cone angle (51.8695 deg), Z velocity scaled by 0
+    // Perturb within the emit cone; Z velocity uses EMIT VEL ZSCALE (0 outside welcome)
     const float cone_ang = next_rand_0_to_1() * kConeRad;
     const float azim = next_rand_0_to_1() * 2.0F * kPi;
     const float sc = std::sin(cone_ang);
@@ -1309,7 +1433,7 @@ void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams & /*scene*
     p.vel = {
         (n[0] * cc + std::cos(azim) * sc) * speed,
         (n[1] * cc + std::sin(azim) * sc) * speed,
-        0.0F,
+        n[2] * cc * speed * pp.emit_vel_zscale,
     };
     p.age = 0.0F;
     p.aging_speed = kAgingSpeedBase * (1.0F + next_rand_neg1_to_1() * kAgingVariance);
@@ -1340,11 +1464,11 @@ void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams & /*scene*
     const float by = next_rand_neg1_to_1() * extra_brownian;
     const float bz = next_rand_neg1_to_1() * extra_brownian * 0.25F;
 
-    p.vel[0] += (bx + wx - kFriction * p.vel[0]) * kDt;
+    p.vel[0] += (bx + wx + wind[0] - kFriction * p.vel[0]) * kDt;
     // Gentle vertical tether keeps stardust concentrated along the ribbon band (PS3 y p05..p95 = 313..629px)
     const float y_restore = -0.18F * (p.pos[1] - 0.15F);
-    p.vel[1] += (kGravityY + by + wy + y_restore - kFriction * p.vel[1]) * kDt;
-    p.vel[2] += (bz - kFriction * p.vel[2]) * kDt;
+    p.vel[1] += (kGravityY + by + wy + wind[1] + y_restore - kFriction * p.vel[1]) * kDt;
+    p.vel[2] += (bz + wind[2] - kFriction * p.vel[2]) * kDt;
 
     p.pos[0] += p.vel[0] * kDt;
     p.pos[1] += p.vel[1] * kDt;

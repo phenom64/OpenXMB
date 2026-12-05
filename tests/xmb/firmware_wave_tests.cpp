@@ -161,6 +161,36 @@ int main() {
   }
   require(total_dx > 1.0F, "inject_ui_wind visibly swirls particle trajectories");
 
+  // 9. Per-scene PARTICLES.mnu: gameboot3 burst, gameboot4 fade, day override
+  const auto gb3 = resolve_firmware_preset(FirmwareScenePreset::gameboot3);
+  require(near(gb3.particles.delta_time, 0.08F) && near(gb3.particles.size_near, 0.186308F) &&
+              near(gb3.particles.glare, 0.423566F) && near(gb3.particle_global_alpha, 1.0F),
+          "gameboot3 uses its own PARTICLES.mnu burst");
+  require(near(resolve_firmware_preset(FirmwareScenePreset::gameboot4).particle_global_alpha, 0.0F),
+          "gameboot4 fades the particles out");
+  require(near(noon_scene.particles.size_middle, 0.0464771F) && near(noon_scene.particles.glare, 0.201367F),
+          "day scene uses override/day/PARTICLES.mnu");
+  const auto gb_burst = resolve_firmware_gameboot_scene(1.0, noon_scene);
+  require(gb_burst.particles.delta_time > 0.05F && gb_burst.particles.emit_vel_mul > 1.0F,
+          "gameboot swoop speeds the particles up");
+  FirmwareWaveSimulation sim_idle, sim_boot;
+  sim_idle.update(4.0, noon_scene, 16.0F / 9.0F, true);
+  sim_boot.update(4.0, noon_scene, 16.0F / 9.0F, true);
+  sim_idle.update(4.3, noon_scene, 16.0F / 9.0F, true);
+  sim_boot.update(4.3, gb3, 16.0F / 9.0F, true);
+  float moved_idle = 0.0F, moved_boot = 0.0F;
+  const std::size_t n_boot = std::min(sim_idle.active_particle_count(), sim_boot.active_particle_count());
+  for (std::size_t i = 0; i < n_boot; ++i) {
+    for (float c : sim_boot.particles()[i].pos_alpha) require(std::isfinite(c), "burst particle finite");
+  }
+  FirmwareWaveSimulation ref;
+  ref.update(4.0, noon_scene, 16.0F / 9.0F, true);
+  for (std::size_t i = 0; i < n_boot && i < ref.active_particle_count(); ++i) {
+    moved_idle += std::abs(sim_idle.particles()[i].pos_alpha[0] - ref.particles()[i].pos_alpha[0]);
+    moved_boot += std::abs(sim_boot.particles()[i].pos_alpha[0] - ref.particles()[i].pos_alpha[0]);
+  }
+  require(moved_boot > moved_idle * 3.0F, "gameboot3 delta time moves particles much faster");
+
   std::cout << "firmware wave contracts passed\n";
   return 0;
 }

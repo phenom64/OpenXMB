@@ -1022,12 +1022,24 @@ void FirmwareWaveRenderer::prerender(vk::CommandBuffer cmd, int frame_index,
     ParticleUbo ubo{};
     std::array<float, 16> proj{};
     build_firmware_camera_matrices(aspect, ubo.modelview, proj, ubo.mvp);
+    // Every value below comes from the active scene's PARTICLES.mnu.
+    const auto &pp = scene.particles;
     ubo.light_pack = {
-        0.0F, 0.0F, 2.0F, 8.0F,           // col0: camPos, lambert_coeff
-        4.16F, 2.63F, -7.6F, 74.74F,      // col1: spotPos, spec_coeff
-        1.0F, 0.0F, 0.0F, 0.0390458F,     // col2: spotAttn, exposure
-        0.0F, 35.2904F, 0.0F, 1.0F,       // col3: 0, spec_pow, 0, color_control
+        0.0F, 0.0F, 2.0F, pp.lambert_coeff,          // col0: camPos, lambert_coeff
+        4.16F, 2.63F, -7.6F, pp.specular_coeff,      // col1: spotPos, spec_coeff
+        1.0F, 0.0F, 0.0F, pp.exposure,               // col2: spotAttn, exposure
+        0.0F, pp.specular_power, 0.0F, pp.color_control, // col3: 0, spec_pow, 0, color_control
     };
+    ubo.particle_size = {pp.size_middle, pp.size_near, pp.size_far, 0.0F};
+    ubo.focus = {pp.near_focus - pp.near_focus_dist, pp.near_focus, pp.far_focus,
+                 pp.far_focus + pp.far_focus_dist};
+    ubo.focus_curves = {pp.near_focus_pow, pp.far_focus_pow,
+                        71.846F * 3.14159265359F / 180.0F, 0.0F};
+    ubo.near_control = {pp.size_align, pp.near_fuzziness, pp.near_align, 0.0F};
+    ubo.transparency = {pp.fresnel, 1.0F, 0.0F, 0.0F};
+    ubo.darkness = {pp.near_darkness, pp.far_darkness, 0.0F, 0.0F};
+    ubo.glare = {pp.glare, pp.glare_scale, pp.glare_p1, pp.glare_p2};
+    ubo.pass_params[0] = pp.iridescent_exp;
     allocator_.copyMemoryToAllocation(&ubo, f.particle_ubo_alloc.get(), 0, sizeof(ubo));
     allocator_.flushAllocation(f.particle_ubo_alloc.get(), 0, sizeof(ubo));
   }

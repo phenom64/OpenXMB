@@ -34,6 +34,59 @@ inline constexpr std::uint32_t kFirmwareMaxParticles = 2044;
 inline constexpr std::uint32_t kFirmwarePaletteWidth = 64;
 inline constexpr std::uint32_t kFirmwarePaletteHeight = 32;
 
+// Particle system parameters (PARTICLES.mnu and its per-scene overrides). The
+// defaults are the base file; scenes such as gameboot3/4 swap in their own set.
+// "global alpha" lives in FirmwareSceneParams::particle_global_alpha.
+struct FirmwareParticleParams {
+  // Emission
+  float emit_vel_min{0.15064F};
+  float emit_vel_mul{0.19F};
+  float emit_vel_var{0.282567F};
+  float emit_cone_deg{51.8695F};
+  float emit_neg_prob{0.173899F};
+  float emit_vel_zscale{0.0F};
+  float emit_per_frame{16.6539F};
+  float emit_prob{0.479115F};
+  // Motion
+  float aging_speed{0.00285223F};
+  float aging_variance{0.493003F};
+  float friction{0.030551F};
+  float spin_time_scale{2.74F};
+  float delta_time{0.0088883F};
+  float gravity{-6.8e-05F};
+  std::array<float, 3> wind_dir{0.340188F, 0.0F, 0.35F};
+  float wind_scale{0.0F};
+  float brownian_scale{0.225311F};
+  // Lighting
+  float specular_power{35.2904F};
+  float specular_coeff{74.74F};
+  float lambert_coeff{8.0F};
+  float exposure{0.0390458F};
+  float fresnel{1.33319F};
+  float color_control{1.0F};
+  float iridescent_exp{1.0F};
+  // Size and depth of field
+  float size_middle{0.0536233F};
+  float size_near{0.0772033F};
+  float size_far{0.874062F};
+  float near_focus{6.12435F};
+  float near_focus_dist{1.3193F};
+  float near_focus_pow{2.47206F};
+  float near_darkness{6.24028F};
+  float near_fuzziness{3.79F};
+  float far_focus{12.8327F};
+  float far_focus_dist{3.54129F};
+  float far_focus_pow{1.83324F};
+  float far_darkness{13.9F};
+  float near_align{0.722F};
+  float size_align{13.19F};
+  // Glare sprites
+  float glare{0.159705F};
+  float glare_scale{5.44386F};
+  float glare_p1{0.99F};
+  float glare_p2{4.44F};
+};
+
 // Parameters interpolated across the four time-of-day scenes (night, dawn/yoake,
 // day, dusk/higure) from LINE1.mnu, BACKGROUND.mnu, and HDR.mnu.
 struct FirmwareSceneParams {
@@ -80,6 +133,9 @@ struct FirmwareSceneParams {
   std::array<float, 3> gaussian_rad{1.23888F, 1.43176F, 1.55787F};
   float glare_sum_pow{0.557478F};
   float particle_global_alpha{1.0F};
+
+  // PARTICLES.mnu (base file or this scene's override)
+  FirmwareParticleParams particles{};
 };
 
 enum class FirmwareScenePreset : std::uint8_t {
