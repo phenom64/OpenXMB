@@ -40,9 +40,9 @@ import openxmb.config;
 namespace app {
 
 // The game launch sequence (see openxmb::xmb::GamebootTimeline). The shell
-// runs the firmware gameboot1..5 wave scenes and particle burst underneath;
-// this overlay fades the crossbar away, plays the gameboot cue, blooms the
-// OpenXMB wordmark over the darkened sky and then holds black until the
+// runs the firmware gameboot wave scenes and particle burst underneath; this
+// overlay fades the crossbar away, plays the gameboot cue, shows the OpenXMB
+// wordmark where the firmware shows its logo and then holds black until the
 // game's window takes over. It ignores input, like the console.
 export class gameboot_overlay final : public component, public action_receiver {
 public:
@@ -69,11 +69,14 @@ public:
       play_cue();
     }
     const auto s = sample();
-    if(!s.complete) return result::success;
-    // Hold black while the launched game is still bringing up its window
-    // (the shell drops the hand-off once the game covers it, fails or times out).
+    if(!s.finished || s.black_alpha < 1.0) return result::success;
+    // After anim_gameboot_Finished: hold black while the launched game is
+    // still bringing up its window (the shell drops the hand-off once the
+    // game covers it, fails or times out) and while the cue still plays.
     const bool waiting = host != nullptr && host->launch_pending();
-    if(waiting && elapsed() < kMaxBlackHold) return result::success;
+    const bool cue_playing = channel_ >= 0 && sdl::mix::Playing(channel_) &&
+        elapsed() < openxmb::xmb::GamebootTimeline::cue + 0.1;
+    if((waiting || cue_playing) && elapsed() < kMaxBlackHold) return result::success;
     return result::close;
   }
   result on_action(action) override { return result::success; }
@@ -83,27 +86,36 @@ public:
     const float w = static_cast<float>(renderer.frame_size.width);
     const float h = static_cast<float>(renderer.frame_size.height);
     if(s.logo_alpha > 0.001) {
+      // The firmware's ps3logo plane is a crisp, widely tracked white
+      // wordmark (1095 x 39 px of glyphs centred in a 1200 x 128 texture)
+      // with no glow of its own. OpenXMB's wordmark takes the same place:
+      // centred, about 39 px cap height, its letters opened up to ~470 px.
       constexpr std::string_view wordmark = "OpenXMB";
-      const float pixels = 112.0F * h / 1080.0F * static_cast<float>(s.logo_scale);
-      const float cx = w * 0.5F;
-      const float baseline = h * 0.5F + pixels * 0.33F;
-      const float alpha = static_cast<float>(s.logo_alpha);
-      const float glow = static_cast<float>(s.logo_glow);
-      // Soft halo: the wordmark redrawn around itself with the font's glow,
-      // in widening rings, like the firmware's blurred logo plane.
       const float unit = h / 1080.0F;
-      for(const float ring : {9.0F, 4.5F}) {
-        const float r = ring * unit;
-        const std::array<glm::vec2, 8> offsets{{
-            {-r, 0}, {r, 0}, {0, -r}, {0, r},
-            {-r * 0.7F, -r * 0.7F}, {r * 0.7F, -r * 0.7F}, {-r * 0.7F, r * 0.7F}, {r * 0.7F, r * 0.7F}}};
-        const float ring_alpha = glow * 0.055F * (12.0F - ring) / 8.0F;
-        for(const auto& offset : offsets)
-          renderer.draw_text_pixels(wordmark, cx + offset.x, baseline + offset.y, pixels,
-                                    {0.88F, 0.93F, 1.0F, ring_alpha}, 0.0F, 1.0F, true);
+      const float scale = static_cast<float>(s.logo_scale);
+      const float pixels = 56.0F * unit * scale;
+      float natural = 0.0F;
+      std::array<float, wordmark.size()> advance{};
+      for(std::size_t i = 0; i < wordmark.size(); ++i) {
+        advance[i] = renderer.text_width_pixels(wordmark.substr(i, 1), pixels);
+        natural += advance[i];
       }
-      renderer.draw_text_pixels(wordmark, cx, baseline, pixels, {1.0F, 1.0F, 1.0F, alpha},
-                                0.0F, 0.35F + 0.45F * glow, true);
+      const float spread = 470.0F * unit * scale;
+      const float gap = std::max(0.0F, (spread - natural) / static_cast<float>(wordmark.size() - 1));
+      const float alpha = static_cast<float>(s.logo_alpha);
+      const float baseline = h * 0.5F + pixels * 0.36F;
+      float x = w * 0.5F - (natural + gap * static_cast<float>(wordmark.size() - 1)) * 0.5F;
+      for(std::size_t i = 0; i < wordmark.size(); ++i) {
+        const auto glyph = wordmark.substr(i, 1);
+        // A faint halo keeps the wordmark luminous over the black sky
+        // without blurring its edges.
+        const float r = 3.0F * unit;
+        for(const auto& offset : std::array<glm::vec2, 4>{{{-r, 0}, {r, 0}, {0, -r}, {0, r}}})
+          renderer.draw_text_pixels(glyph, x + offset.x, baseline + offset.y, pixels,
+                                    {0.9F, 0.94F, 1.0F, alpha * 0.06F}, 0.0F, 1.0F);
+        renderer.draw_text_pixels(glyph, x, baseline, pixels, {1.0F, 1.0F, 1.0F, alpha}, 0.0F, 0.3F);
+        x += advance[i] + gap;
+      }
     }
     if(s.black_alpha > 0.0)
       renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, static_cast<float>(s.black_alpha)});

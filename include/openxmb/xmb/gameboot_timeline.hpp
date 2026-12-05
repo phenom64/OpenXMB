@@ -22,55 +22,59 @@
 
 namespace openxmb::xmb {
 
-// The game launch ("gameboot") sequence. The wave runs the firmware's
-// gameboot1..5 scenes over the first 1.7 s (resolve_firmware_gameboot_scene):
-// the camera rushes along the ribbon, the gameboot3 particle burst swells
-// towards the viewer and gameboot4/5 take the sky to black. Over that black
-// the OpenXMB wordmark blooms in, holds while the cue plays and fades out,
-// then the screen stays black until the game's own window covers the shell.
-// The whole sequence lasts as long as the 4.47 s gameboot cue.
+// The game launch ("gameboot") sequence, timed to the firmware's own
+// anim_gameboot in custom_render_plugin.rco (times in ms from its start):
+//     0  ps3logo hidden at scale 0.938; fire anim_gameboot_BG2
+//   500  ps3logo Fade -> 1 over 863 (accel 3) and Resize -> 1.0 over 863
+//        (accel 4); fire anim_gameboot_BG3
+//  1600  ps3logo Fade -> 0 over 174 (accel 1) and Resize -> 1.284 (accel 1)
+//  2800  fire anim_gameboot_Finished (the game takes over)
+// The RCO does not name its accel modes; from how the firmware uses them we
+// read 1 as accelerate (ease-in), 3 as ease-in-out and 4 as ease-out.
+// BG2/BG3 switch the wave to the gameboot2/gameboot3 scenes
+// (resolve_firmware_gameboot_scene); OpenXMB draws its wordmark where the
+// firmware draws its logo, and holds black after Finished until the game's
+// own window covers the shell.
 struct GamebootTimeline {
-  static constexpr double menu_fade = 0.30;       // crossbar fades as the swoop starts
-  static constexpr double wave_end = 1.70;        // gameboot5 reached
-  static constexpr double logo_in_begin = 1.25;   // wordmark starts over the darkening sky
-  static constexpr double logo_in_end = 1.95;
-  static constexpr double bloom_peak = 1.60;      // bright halo flash as it appears
-  static constexpr double logo_out_begin = 3.55;
-  static constexpr double logo_out_end = 4.20;
-  static constexpr double black_begin = 3.90;
-  static constexpr double black_end = 4.45;
-  static constexpr double duration = 4.47;        // NSE.startup.GameBoot.wav
+  static constexpr double menu_fade = 0.30;       // crossbar fades as the sequence starts
+  static constexpr double bg3 = 0.500;            // anim_gameboot_BG3
+  static constexpr double logo_in_begin = 0.500;
+  static constexpr double logo_in_end = 1.363;    // 500 + 863
+  static constexpr double logo_initial_scale = 0.938;
+  static constexpr double logo_out_begin = 1.600;
+  static constexpr double logo_out_end = 1.774;   // 1600 + 174
+  static constexpr double logo_exit_scale = 1.284;
+  static constexpr double finished = 2.800;       // anim_gameboot_Finished
+  static constexpr double black_begin = 2.800;
+  static constexpr double black_end = 3.200;
+  static constexpr double cue = 4.47;             // NSE.startup.GameBoot.wav
 };
 
 struct GamebootSample {
   double menu_visibility{1.0}; // opacity of the crossbar, clock and icons
   double logo_alpha{0.0};
-  double logo_glow{0.0};       // halo strength; flashes, then settles
-  double logo_scale{1.0};      // settles from slightly larger to 1
-  double black_alpha{0.0};     // final fade to black before the game
-  bool complete{false};
+  double logo_scale{GamebootTimeline::logo_initial_scale};
+  double black_alpha{0.0};     // after Finished, until the game appears
+  bool finished{false};        // anim_gameboot_Finished has fired
 };
 
 [[nodiscard]] inline GamebootSample sample_gameboot(double seconds) noexcept {
   using T = GamebootTimeline;
   const double t = std::isfinite(seconds) ? std::max(0.0, seconds) : 0.0;
-  const auto clamp01 = [](double x) { return std::clamp(x, 0.0, 1.0); };
-  const auto smooth = [&](double x) {
-    const double u = clamp01(x);
-    return u * u * (3.0 - 2.0 * u);
-  };
+  const auto unit = [](double x, double a, double b) { return std::clamp((x - a) / (b - a), 0.0, 1.0); };
+  const auto ease_in_out = [](double u) { return u * u * (3.0 - 2.0 * u); };  // accel 3
+  const auto ease_out = [](double u) { return 1.0 - (1.0 - u) * (1.0 - u); }; // accel 4
+  const auto ease_in = [](double u) { return u * u; };                         // accel 1
   GamebootSample s;
-  const double menu = clamp01(t / T::menu_fade);
-  s.menu_visibility = (1.0 - menu) * (1.0 - menu); // ease-out fade
-  const double in = smooth((t - T::logo_in_begin) / (T::logo_in_end - T::logo_in_begin));
-  const double out = smooth((t - T::logo_out_begin) / (T::logo_out_end - T::logo_out_begin));
-  s.logo_alpha = in * (1.0 - out);
-  // Halo: rises with the wordmark, flashes at bloom_peak, then settles to 40%.
-  const double flash = std::exp(-std::pow((t - T::bloom_peak) / 0.22, 2.0));
-  s.logo_glow = s.logo_alpha * (0.40 + 0.60 * flash);
-  s.logo_scale = 1.0 + 0.035 * (1.0 - smooth((t - T::logo_in_begin) / 1.2));
-  s.black_alpha = smooth((t - T::black_begin) / (T::black_end - T::black_begin));
-  s.complete = t >= T::duration;
+  const double menu = std::clamp(t / T::menu_fade, 0.0, 1.0);
+  s.menu_visibility = (1.0 - menu) * (1.0 - menu);
+  const double in = unit(t, T::logo_in_begin, T::logo_in_end);
+  const double out = ease_in(unit(t, T::logo_out_begin, T::logo_out_end));
+  s.logo_alpha = ease_in_out(in) * (1.0 - out);
+  s.logo_scale = T::logo_initial_scale + (1.0 - T::logo_initial_scale) * ease_out(in) +
+                 (T::logo_exit_scale - 1.0) * out;
+  s.black_alpha = ease_in_out(unit(t, T::black_begin, T::black_end));
+  s.finished = t >= T::finished;
   return s;
 }
 

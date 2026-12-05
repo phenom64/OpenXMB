@@ -192,19 +192,28 @@ int main() {
   }
   require(moved_boot > moved_idle * 3.0F, "gameboot3 delta time moves particles much faster");
 
-  // 10. Game launch sequence timeline
+  // 10. Game launch sequence timeline (custom_render_plugin.rco anim_gameboot)
   {
     using openxmb::xmb::sample_gameboot;
     require(near(static_cast<float>(sample_gameboot(0.0).menu_visibility), 1.0F) &&
-                sample_gameboot(0.31).menu_visibility <= 0.0 && sample_gameboot(0.31).logo_alpha == 0.0,
-            "gameboot fades the crossbar first, before the wordmark");
-    require(sample_gameboot(2.5).logo_alpha > 0.99 && sample_gameboot(2.5).black_alpha == 0.0,
-            "gameboot holds the wordmark over the dark sky");
-    require(sample_gameboot(1.6).logo_glow > sample_gameboot(2.5).logo_glow,
-            "gameboot wordmark halo flashes as it appears");
-    require(sample_gameboot(4.46).black_alpha > 0.99 && sample_gameboot(4.46).logo_alpha < 0.01 &&
-                !sample_gameboot(4.46).complete && sample_gameboot(4.5).complete,
-            "gameboot ends on black when the cue finishes");
+                sample_gameboot(0.31).menu_visibility <= 0.0,
+            "gameboot fades the crossbar as it starts");
+    require(sample_gameboot(0.49).logo_alpha == 0.0 && near(static_cast<float>(sample_gameboot(0.49).logo_scale), 0.938F),
+            "the logo waits at scale 0.938 until anim_gameboot_BG3 (500 ms)");
+    require(near(static_cast<float>(sample_gameboot(1.4).logo_alpha), 1.0F) &&
+                near(static_cast<float>(sample_gameboot(1.4).logo_scale), 1.0F),
+            "the logo is fully in at 500 + 863 ms");
+    require(sample_gameboot(1.78).logo_alpha == 0.0 && near(static_cast<float>(sample_gameboot(1.78).logo_scale), 1.284F),
+            "the logo zooms to 1.284 and vanishes 174 ms after 1600 ms");
+    require(!sample_gameboot(2.79).finished && sample_gameboot(2.8).finished &&
+                sample_gameboot(3.25).black_alpha > 0.99,
+            "anim_gameboot_Finished at 2800 ms, then black");
+    const auto before_bg3 = resolve_firmware_gameboot_scene(0.45, noon_scene);
+    const auto after_bg3 = resolve_firmware_gameboot_scene(1.0, noon_scene);
+    require(near(before_bg3.particle_global_alpha, 1.0F) && near(after_bg3.particles.delta_time, 0.08F),
+            "BG3 at 500 ms starts the gameboot3 particle burst");
+    require(near(resolve_firmware_gameboot_scene(3.3, noon_scene).particle_global_alpha, 0.0F),
+            "after Finished the wave settles on gameboot4 without particles");
   }
 
   std::cout << "firmware wave contracts passed\n";

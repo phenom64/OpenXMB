@@ -202,7 +202,8 @@ blend_firmware_scenes(const FirmwareSceneParams &a,
 resolve_firmware_coldboot_scene(double boot_elapsed_seconds,
                                 float local_hour) noexcept;
 
-// Resolves the 5-stage PS3 gameboot1..5 launch swoop over [0..1.6s].
+// Resolves the game launch wave, timed to anim_gameboot (BG2 at 0 s, BG3 at
+// 0.5 s, Finished at 2.8 s): gameboot1 -> gameboot2 -> gameboot3 -> gameboot4.
 [[nodiscard]] FirmwareSceneParams
 resolve_firmware_gameboot_scene(double gameboot_elapsed_seconds,
                                 const FirmwareSceneParams &base_scene) noexcept;

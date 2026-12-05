@@ -726,19 +726,23 @@ FirmwareSceneParams resolve_firmware_gameboot_scene(
     return u * u * (3.0F - 2.0F * u);
   };
 
-  if (t < 0.30) {
-    return lerp_scene(base_scene, gb1, smoothstep(t / 0.30));
+  // custom_render_plugin.rco anim_gameboot fires anim_gameboot_BG2 at 0 ms,
+  // anim_gameboot_BG3 at 500 ms and anim_gameboot_Finished at 2800 ms. The
+  // wave passes through gameboot1 on its way to gameboot2, takes gameboot3
+  // (black sky, particle burst) with the logo, and settles on gameboot4
+  // (particles gone) once the game takes over. gameboot5 is not part of the
+  // launch; it keeps gameboot4's sky with a lit ribbon.
+  (void)gb5;
+  if (t < 0.20) {
+    return lerp_scene(base_scene, gb1, smoothstep(t / 0.20));
   }
-  if (t < 0.65) {
-    return lerp_scene(gb1, gb2, smoothstep((t - 0.30) / 0.35));
+  if (t < 0.50) {
+    return lerp_scene(gb1, gb2, smoothstep((t - 0.20) / 0.30));
   }
-  if (t < 1.05) {
-    return lerp_scene(gb2, gb3, smoothstep((t - 0.65) / 0.40));
+  if (t < 2.80) {
+    return lerp_scene(gb2, gb3, smoothstep((t - 0.50) / 0.40));
   }
-  if (t < 1.35) {
-    return lerp_scene(gb3, gb4, smoothstep((t - 1.05) / 0.30));
-  }
-  return lerp_scene(gb4, gb5, smoothstep((t - 1.35) / 0.35));
+  return lerp_scene(gb3, gb4, smoothstep((t - 2.80) / 0.40));
 }
 
 FirmwareBackgroundUniforms resolve_firmware_background_uniforms(
