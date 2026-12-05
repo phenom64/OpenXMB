@@ -3772,10 +3772,10 @@ namespace app
                 } else if(step.starts_with("message=")) {
                     // Capture fixtures for the dialog chrome.
                     const auto kind=step.substr(8);
-                    std::vector<std::string> choices{"OK"};
-                    if(kind=="yesno") choices={"Yes","No"};
-                    emplace_overlay<app::message_overlay>("Delete",
-                        "Are you sure you want to delete this saved data?", std::move(choices));
+                    if(kind=="yesno") emplace_overlay<app::message_overlay>("",
+                        "Are you sure you want to delete this saved data?", std::vector<std::string>{"Yes","No"});
+                    else emplace_overlay<app::message_overlay>("",
+                        "The database on the system storage will be rebuilt.", std::vector<std::string>{"OK"});
                 } else if(step=="gameboot") {
                     start_gameboot();
                 } else if(step=="in-game") {
