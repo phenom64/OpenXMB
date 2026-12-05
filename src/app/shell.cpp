@@ -1362,7 +1362,12 @@ namespace app
             }
             if(games->presentation && !composited) {
                 gui_renderer game_gui(commandBuffer,frame,backgroundRenderPass.get(),win->swapchainExtent,font_render.get(),image_render.get(),simple_render.get());
-                games->presentation->draw_background(game_gui);
+                // Pressing X on a game fades its art out with the crossbar,
+                // so the gameboot plays over the wave.
+                float game_art = 1.0F;
+                for(const auto& overlay : overlays)
+                    if(dynamic_cast<const app::gameboot_overlay*>(overlay.get())) game_art = std::min(game_art, overlay->menu_visibility());
+                games->presentation->draw_background(game_gui, game_art);
             }
             commandBuffer.endRenderPass();
             image_render->setOutputEncoded(false);
