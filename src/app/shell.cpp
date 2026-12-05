@@ -3776,6 +3776,17 @@ namespace app
                         "Are you sure you want to delete this saved data?", std::vector<std::string>{"Yes","No"});
                     else emplace_overlay<app::message_overlay>("",
                         "The database on the system storage will be rebuilt.", std::vector<std::string>{"OK"});
+                } else if(step.starts_with("progress=")) {
+                    // Capture fixture for the progress chrome: a percentage or "busy".
+                    struct fixed_progress final : app::progress_item {
+                        double value;
+                        explicit fixed_progress(double v) : value(v) {}
+                        status init(std::string& message) override {message="Copying...";return status::running;}
+                        status progress(double& progress, std::string& message) override {progress=value;message="Copying...";return status::running;}
+                    };
+                    const auto arg=step.substr(9);double percent=-100;
+                    if(arg!="busy") fast_float::from_chars(arg.data(),arg.data()+arg.size(),percent);
+                    emplace_overlay<app::progress_overlay>("Saved Data Utility",std::make_unique<fixed_progress>(percent/100.0));
                 } else if(step=="gameboot") {
                     start_gameboot();
                 } else if(step=="in-game") {
