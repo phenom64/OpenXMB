@@ -249,6 +249,8 @@ inline constexpr float choice_cap_height = 0.75F; // of the text size
 inline constexpr float choice_gap = 64.0F;
 inline constexpr float choice_halo = 0.55F;
 inline constexpr float choice_halo_falloff = 2.5F;
+// Between the glyphs the captured halo is dimmer than at its edge (165 vs ~190).
+inline constexpr float choice_halo_core = 0.7F;
 
 inline void text_choice_row(const xmb_canvas& c, auroreengine::gui_renderer& r, float cx, float baseline,
                             const auto& labels, std::size_t focused, float pressed, float alpha) {
@@ -263,7 +265,7 @@ inline void text_choice_row(const xmb_canvas& c, auroreengine::gui_renderer& r, 
         if(index == focused) {
             const float level = choice_halo * (1.0F - 0.6F * std::clamp(pressed, 0.0F, 1.0F));
             const float cap = choice_text_size * choice_cap_height * config::CONFIG.textScale;
-            c.glow(x, baseline - cap, w, cap, {1, 1, 1, level * alpha}, cap * 0.5F, choice_halo_falloff);
+            c.glow(x, baseline - cap, w, cap, {1, 1, 1, level * alpha}, cap * 0.5F, choice_halo_falloff, choice_halo_core);
         }
         c.text(label, x + w * 0.5F, baseline, choice_text_size, {1, 1, 1, alpha}, 0.0F, true);
         x += w + choice_gap;
