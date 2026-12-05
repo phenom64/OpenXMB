@@ -1,0 +1,180 @@
+#version 450
+
+layout(location = 0) in vec2 in_uv;
+layout(location = 0) out vec4 out_color;
+
+layout(set = 0, binding = 0) uniform sampler2D u_Day1;
+layout(set = 0, binding = 1) uniform sampler2D u_Day2;
+layout(set = 0, binding = 2) uniform sampler2D u_Night1;
+layout(set = 0, binding = 3) uniform sampler2D u_Night2;
+
+layout(push_constant) uniform Push {
+    vec4 times;        // x=day_time, y=night_time, z=month_time, w=night_brightness
+    vec4 blends;       // x=night_day_blend, y=alpha, z=custom_mode, w=colour_shader (0=bg0, 1=bg1)
+    vec4 custom_color; // rgb=custom theme colour (when custom_mode > 0.5)
+} pc;
+
+const float PI = 3.14159265359;
+
+float safe_tanh(float x) {
+    return tanh(clamp(x, -10.0, 10.0));
+}
+
+// Quintic-warped texel sampling on 64x32 palette grid (back_colours0)
+vec2 warp_uv_64x32(vec2 uv) {
+    vec2 p = uv * vec2(64.0, 32.0) + 0.5;
+    vec2 i = floor(p);
+    vec2 f = p - i;
+    vec2 s = f * f * f * (f * (6.0 * f - 15.0) + 10.0);
+    return (i + s - 0.5) * vec2(1.0 / 64.0, 1.0 / 32.0);
+}
+
+// Sun/Moon elliptical dual-Gaussian sky glow (back_colours0)
+float sun_glow(float t, vec2 uv) {
+    float ang = (t - 600.0) * (PI / 1200.0);
+    float ca = cos(ang);
+    float sa = sin(ang);
+    float dy1 = uv.y - 0.99 * sa;
+    float dx1 = uv.x + 0.8 * ca - 0.5;
+    float g1 = exp(-8.0 * (1.25 * dy1 * dy1 + dx1 * dx1));
+    float dt = t - 1200.0;
+    float w = exp(-0.008 * dt * dt) + 1.0;
+    float dy2 = uv.y - 0.05;
+    float dx2 = uv.x - 0.4 * ca - 0.5;
+    float g2 = exp(-4.0 * (4.0 * dy2 * dy2 + (dx2 * dx2) / w));
+    return 0.2 * g2 + 0.19 * g1 + 0.6;
+}
+
+vec3 rgb2hsv(vec3 c) {
+    float cmax = max(c.r, max(c.g, c.b));
+    float cmin = min(c.r, min(c.g, c.b));
+    float d = cmax - cmin;
+    float s = (cmax > 0.0) ? (d / cmax) : 0.0;
+    float h = 0.0;
+    if (d > 0.0) {
+        vec3 delta = ((cmax - c) / 6.0 + 0.5 * d) / d;
+        if (c.r == cmax) {
+            h = delta.b - delta.g;
+        } else if (c.g == cmax) {
+            h = (1.0 / 3.0) + delta.r - delta.b;
+        } else {
+            h = (2.0 / 3.0) + delta.g - delta.r;
+        }
+        h = fract(h);
+    }
+    return vec3(h, s, cmax);
+}
+
+vec3 hsv2rgb(vec3 hsv) {
+    if (hsv.y == 0.0) {
+        return vec3(hsv.z);
+    }
+    float h6 = clamp(hsv.x - 0.0001, 0.0, 1.0) * 6.0;
+    float i = floor(h6);
+    float f = h6 - i;
+    float v = hsv.z;
+    float p = v * (1.0 - hsv.y);
+    float q = v * (1.0 - hsv.y * f);
+    float t = v * (1.0 - hsv.y * (1.0 - f));
+    int sector = int(i);
+    if (sector == 0) return vec3(v, t, p);
+    if (sector == 1) return vec3(q, v, p);
+    if (sector == 2) return vec3(p, v, t);
+    if (sector == 3) return vec3(p, q, v);
+    if (sector == 4) return vec3(t, p, v);
+    return vec3(v, p, q);
+}
+
+void main() {
+    vec2 uv = in_uv;
+
+    // COLOUR SHADER == 1: exact back_colours1.fpo (used by music_1 and welcome_1..2)
+    if (pc.blends.w > 0.5) {
+        float u = uv.x;
+        float v = uv.y;
+        float du15 = u - 1.5;
+        float dv15 = v - 1.5;
+        float a = exp(-0.5 * (du15 * du15 + dv15 * dv15));
+        float dx = u - 0.4;
+        float dy = v - 0.1;
+        float d2 = (1.0 / 6.0) * dx * dx + dy * dy;
+        float b = exp(-8.0 * d2);
+        float pulse = 0.5 * cos(pc.times.x) + 1.0;
+        float r3y = exp(-16.0 * pulse * d2);
+        float c = 0.25 * exp(-12.0 * d2);
+        float th = safe_tanh(2.5 * (v - 0.2 * u - 0.4));
+        float sc = 0.4 * th + 0.4;
+        vec3 col1 = vec3(
+            0.4 * exp(0.4 * v - 0.4) + 0.6 * r3y + 0.375 * a,
+            0.3 * exp(0.2 * v - 0.2) + 0.3 * a + c,
+            0.45 * b + 0.6 * a + 0.5 * exp(0.1 * v - 0.1)
+        ) * sc;
+        out_color = vec4(max(col1, vec3(0.0)), pc.blends.y);
+        return;
+    }
+
+    vec2 uv_s = warp_uv_64x32(uv);
+
+    vec3 day1;
+    vec3 day2;
+    vec3 night1;
+    vec3 night2;
+    if (pc.blends.z > 0.5) {
+        vec3 base = clamp(pc.custom_color.rgb, 0.0, 1.0);
+        day1 = base;
+        day2 = base;
+        float horizon = mix(0.62, 0.06, smoothstep(0.0, 1.0, uv.y));
+        night1 = base * horizon;
+        night2 = night1;
+    } else {
+        day1 = texture(u_Day1, uv_s).rgb;
+        day2 = texture(u_Day2, uv_s).rgb;
+        night1 = texture(u_Night1, uv_s).rgb;
+        night2 = texture(u_Night2, uv_s).rgb;
+    }
+
+    float day_time = pc.times.x;
+    float night_time = pc.times.y;
+    float month_time = pc.times.z;
+    float night_brightness = pc.times.w;
+
+    // Night boxcar & vertical darkening
+    float t1N = safe_tanh(0.005 * (night_time - 600.0));
+    float t2N = safe_tanh(-0.005 * (night_time - 1800.0));
+    float t3N = safe_tanh(-0.01 * (night_time - 1800.0));
+    float boxN_s = 0.25 * (1.0 + t1N) * (1.0 + t2N);
+    float boxN_v = 0.25 * (1.0 + t1N) * (1.0 + t3N);
+    float glowN = sun_glow(night_time, uv);
+    float nightScale = clamp(max(boxN_v * exp(uv.y * -6.4 * (1.0 - boxN_s)) * glowN, night_brightness), 0.0, 1.0);
+
+    // Day boxcar & vertical saturation/value gradients
+    float t1D = safe_tanh(0.005 * (day_time - 600.0));
+    float t2D = safe_tanh(-0.005 * (day_time - 1800.0));
+    float t3D = safe_tanh(-0.01 * (day_time - 1800.0));
+    float t4D = safe_tanh(0.01 * (day_time - 600.0));
+    float boxD_v = 0.25 * (1.0 + t1D) * (1.0 + t3D);
+    float boxD_s = 0.25 * (1.0 + t4D) * (1.0 + t3D);
+    float boxD_grad = 0.25 * (1.0 + t1D) * (1.0 + t2D);
+    float glowD = sun_glow(day_time, uv);
+
+    float dayGradS = exp(uv.y * -6.4 * (1.0 - boxD_s));
+    float dayGradV = exp(uv.y * -6.4 * (1.0 - boxD_grad));
+    float md = month_time - 15.0;
+    float monthPeak = 0.25 * exp(-0.01 * md * md);
+    float satMult = (2.0 - dayGradS - monthPeak) * (1.5 - glowD);
+    float valMult = boxD_v * dayGradV * glowD;
+
+    // Day HSV modulation (S unclamped before hsv2rgb; RGB clamped [0,1])
+    vec3 hsv1 = rgb2hsv(day1);
+    vec3 hsv2 = rgb2hsv(day2);
+    vec3 rgb1 = clamp(hsv2rgb(vec3(hsv1.x, hsv1.y * satMult, hsv1.z * valMult)), 0.0, 1.0);
+    vec3 rgb2 = clamp(hsv2rgb(vec3(hsv2.x, hsv2.y * satMult, hsv2.z * valMult)), 0.0, 1.0);
+
+    // Vertical month-transition sigmoid
+    float m_slope = 0.1 + (4.0 / 90.0) * md * md;
+    float m_blend = 0.5 - 0.5 * safe_tanh((uv.y - 0.1 * month_time + 1.0) * m_slope);
+
+    vec3 dayCol = mix(rgb1, rgb2, m_blend);
+    vec3 nightCol = nightScale * mix(night1, night2, m_blend);
+    out_color = vec4(mix(nightCol, dayCol, pc.blends.x), pc.blends.y);
+}

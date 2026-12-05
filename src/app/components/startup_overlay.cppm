@@ -40,9 +40,10 @@ export class startup_overlay : public component, public event_receiver {
     result tick(app::shell*) override;
     result on_event(const event&) override;
     void render(auroreengine::gui_renderer& renderer, app::shell*) override;
-    // Opaque so menus do not render behind the intro (PS3-like behavior)
+    // Opaque so menus do not render behind the intro (PS3-like behavior).
+    // BootTimeline owns the exact fade-in/out curves, so skip the generic 400 ms shell fade.
     [[nodiscard]] bool is_opaque() const override { return !visual_complete && !revealing_menu; }
-    [[nodiscard]] bool do_fade_in() const override { return true; }
+    [[nodiscard]] bool do_fade_in() const override { return false; }
     [[nodiscard]] bool do_fade_out() const override { return false; }
 
   private:

@@ -8,6 +8,7 @@ module;
 #include <filesystem>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 
@@ -83,18 +84,12 @@ public:
     c.rect(0,0,1920,1080,{0,0,0,0.2F});dialog_chrome::divider_frame(c,1);
     c.text("YouTube",180,171,35);
     c.text("Getting YouTube ready",960,420,32,{1,1,1,1},0,true);
-    c.text(stage_,960,485,25,{1,1,1,0.85F},0,true);
-    c.rect(560,555,800,10,{0.15F,0.15F,0.15F,1},4);
+    std::optional<float> amount;std::string detail;
     if(total_) {
-      const auto amount=std::clamp(static_cast<float>(downloaded_)/static_cast<float>(total_),0.0F,1.0F);
-      if(amount>0)c.rect(560,555,800*amount,10,{0.94F,0.94F,0.94F,1},4);
-      const auto text=std::to_string(downloaded_/1048576)+" / "+std::to_string((total_+1048575)/1048576)+" MB";
-      c.text(text,960,613,22,{1,1,1,0.72F},0,true);
-    } else {
-      const auto now=static_cast<float>(app::xmb_canvas::animation_seconds());
-      const auto position=0.5F+0.5F*std::sin(now*2.0F);
-      c.rect(560+position*640,555,160,10,{0.9F,0.9F,0.9F,1},4);
+      amount=static_cast<float>(downloaded_)/static_cast<float>(total_);
+      detail=std::to_string(downloaded_/1048576)+" / "+std::to_string((total_+1048575)/1048576)+" MB";
     }
+    dialog_chrome::progress_block(c,stage_,amount,detail,1);
     c.text("You can stay here while setup completes.",960,700,24,{1,1,1,0.78F},0,true);
     host->render_message_footer(renderer,std::array{std::pair{action::cancel,"Cancel"}},1);
   }

@@ -99,6 +99,7 @@ module;
 #include "openxmb/input/prompt.hpp"
 #include "keyboard_glyphs.hpp"
 #include <charconv>
+#include "openxmb/xmb/firmware_wave.hpp"
 #include "openxmb/xmb/status_bar.hpp"
 #include <map>
 
@@ -117,6 +118,8 @@ import openxmb.render;
 import openxmb.debug;
 import openxmb.utils;
 import openxmb.xmb.captured_wave_renderer;
+import openxmb.xmb.firmware_glass_icon_renderer;
+import openxmb.xmb.firmware_wave_renderer;
 import openxmb.xmb.monthly_background_renderer;
 import :startup_overlay;
 import :message_overlay;
@@ -129,6 +132,7 @@ import :initial_setup;
 import :game_presentation;
 import :youtube_setup;
 import :core_download;
+import :gameboot_overlay;
 import :trophy_collection;
 import :game_artwork;
 import :session_xmb;
@@ -392,6 +396,37 @@ namespace app
             return fixed_seconds_from_environment("OPENXMB_FIXED_BOOT_SECONDS");
         }
 
+        [[nodiscard]] std::optional<double> fixed_gameboot_seconds_from_environment()
+        {
+            return fixed_seconds_from_environment("OPENXMB_FIXED_GAMEBOOT_SECONDS");
+        }
+
+        [[nodiscard]] std::optional<openxmb::xmb::FirmwareScenePreset>
+        firmware_scene_preset_from_environment()
+        {
+            const char* value = std::getenv("OPENXMB_FIRMWARE_SCENE");
+            if(value == nullptr || *value == '\0') {
+                return std::nullopt;
+            }
+            const std::string_view name{value};
+            using P = openxmb::xmb::FirmwareScenePreset;
+            if(name == "coldboot1") return P::coldboot1;
+            if(name == "coldboot2") return P::coldboot2;
+            if(name == "gameboot1") return P::gameboot1;
+            if(name == "gameboot2") return P::gameboot2;
+            if(name == "gameboot3") return P::gameboot3;
+            if(name == "gameboot4") return P::gameboot4;
+            if(name == "gameboot5") return P::gameboot5;
+            if(name == "initial_setting") return P::initial_setting;
+            if(name == "music_1") return P::music_1;
+            if(name == "welcome_1") return P::welcome_1;
+            if(name == "welcome_2") return P::welcome_2;
+            if(name == "black") return P::black;
+            if(name == "bright") return P::bright;
+            spdlog::warn("Ignoring unknown OPENXMB_FIRMWARE_SCENE '{}'", name);
+            return std::nullopt;
+        }
+
         // Visual-harness input script: "seconds:step;seconds:step". A step is a
         // shell action (left, right, up, down, ok, cancel, options, extra), a
         // controller button (start, select, l1, r1) or a right-stick deflection
@@ -477,6 +512,11 @@ namespace app
 #endif
         wave_render = std::make_unique<render::wave_renderer>(device, allocator, win->swapchainExtent);
         procedural_wave_render = std::make_unique<render::procedural_wave_renderer>(device, allocator, win->swapchainExtent);
+        firmware_glass_icon_render =
+            std::make_unique<openxmb::xmb::FirmwareGlassIconRenderer>(device, win->swapchainExtent);
+        firmware_wave_render =
+            std::make_unique<openxmb::xmb::FirmwareWaveRenderer>(device, allocator, win->swapchainExtent);
+        firmware_dialog_blur = std::make_unique<openxmb::xmb::FirmwareDialogBlur>(device, allocator);
         monthly_background_render =
             std::make_unique<openxmb::xmb::MonthlyBackgroundRenderer>(device, win->swapchainExtent);
 
@@ -536,6 +576,26 @@ namespace app
         video_background_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
 #endif
         procedural_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+        try {
+            firmware_glass_icon_render->preload(
+                {shellRenderPass.get()}, win->config.sampleCount,
+                win->pipelineCache.get());
+        } catch(const std::exception& error) {
+            spdlog::error("Firmware glass icon pipeline initialization failed ({}); using engine fallback", error.what());
+        }
+        try {
+            firmware_dialog_blur->preload(win->pipelineCache.get());
+        } catch(const std::exception& error) {
+            spdlog::error("Firmware dialog blur initialization failed ({}); using the compute blur", error.what());
+        }
+        try {
+            firmware_wave_render->preload(
+                {backgroundRenderPass.get()}, win->config.sampleCount,
+                win->pipelineCache.get());
+        } catch(const std::exception& error) {
+            firmware_wave_failed = true;
+            spdlog::error("Firmware-wave Vulkan pipeline initialization failed ({}); falling back to procedural wave", error.what());
+        }
 
         if(config::CONFIG.backgroundType == config::config::background_type::image) {
             backgroundTexture = std::make_unique<texture>(device, allocator);
@@ -784,9 +844,28 @@ namespace app
             video_background_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
 #endif
             procedural_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+            try {
+                firmware_glass_icon_render->preload({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+            } catch(const std::exception& error) {
+                spdlog::error("Firmware glass icon pipeline recreation failed ({})", error.what());
+            }
+            try {
+                firmware_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+                firmware_wave_failed = false;
+            } catch(const std::exception& error) {
+                firmware_wave_failed = true;
+                spdlog::error("Firmware-wave Vulkan pipeline initialization failed ({}); falling back to procedural wave", error.what());
+            }
             renderPassSamples = win->config.sampleCount;
         }
         procedural_wave_render->prepare(static_cast<int>(swapchainImages.size()));
+        if(firmware_glass_icon_render && firmware_glass_icon_render->ready()) {
+            firmware_glass_icon_render->prepare(static_cast<int>(swapchainImages.size()), win->swapchainExtent);
+        }
+        if(firmware_wave_render && !firmware_wave_failed) {
+            firmware_wave_render->prepare(static_cast<int>(swapchainImages.size()), win->swapchainExtent);
+        }
+        if(firmware_dialog_blur) firmware_dialog_blur->prepare(win->swapchainExtent);
 #if OPENXMB_ENABLE_VIDEO_PLAYER
         video_background_render->prepare(imageCount);
 #endif
@@ -1105,6 +1184,102 @@ namespace app
                 const float visibility=games->overlay&&games->overlay->active()?games->overlay->motion().opacity:1.0F;
                 color = vk::ClearColorValue(std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.65f*visibility});
             }
+            // Original draws the firmware's silk lines (lines1) with particles;
+            // Classic draws the same firmware sky and ribbon as one soft sheet
+            // (lines2) without particles.
+            const bool classic_background = config::CONFIG.backgroundType == config::config::background_type::wave;
+            const bool use_firmware_original =
+                !composited &&
+                (config::CONFIG.backgroundType == config::config::background_type::original || classic_background) &&
+                !flow_scene &&
+                firmware_wave_render && firmware_wave_render->ready() && !firmware_wave_failed;
+            openxmb::xmb::FirmwareWaveRenderInput fw_input{};
+            // Glass icons follow the hour's ICONS.mnu whatever the background.
+            glass_scene_icons = openxmb::xmb::resolve_firmware_scene(day_night_hour).icons;
+            if(use_firmware_original) {
+                fw_input.month_zero_based = local_time.month - 1;
+                fw_input.day_of_month = local_time.day;
+                fw_input.local_hour = day_night_hour;
+                fw_input.wave_seconds = config::CONFIG.enabled("power.reduced.motion", false)
+                    ? 0.0
+                    : fixed_wave_seconds_from_environment().value_or(launch_seconds);
+                fw_input.waves_enabled = config::CONFIG.wavesEnabled && procedural_wave_render->waves_enabled;
+                fw_input.sheet_shading = classic_background;
+                fw_input.particles_enabled = !classic_background && config::CONFIG.particlesEnabled &&
+                    !config::CONFIG.enabled("power.reduced.motion", false) &&
+                    procedural_wave_render->particles_enabled;
+                fw_input.use_custom_colour = !config::CONFIG.themeOriginalColour;
+                fw_input.custom_colour = {baseThemeColour.r, baseThemeColour.g, baseThemeColour.b};
+                fw_input.ribbon_gain = original_effect_brightness;
+                fw_input.particle_gain = original_effect_brightness;
+                fw_input.boot_active = boot.background_active;
+                fw_input.boot_exposure_top = static_cast<float>(boot.background_exposure_top);
+                fw_input.boot_exposure_bottom = static_cast<float>(boot.background_exposure_bottom);
+
+                // Resolve firmware scene override (env preset > gameboot swoop > initial_setting > coldboot > music_1)
+                std::optional<double> gameboot_elapsed = fixed_gameboot_seconds_from_environment();
+                if(!gameboot_elapsed) {
+                    // The launch sequence owns the clock; after gameboot5 the
+                    // scene simply holds while the overlay stays up.
+                    for(const auto& overlay : overlays)
+                        if(const auto* boot = dynamic_cast<const app::gameboot_overlay*>(overlay.get()))
+                            gameboot_elapsed = boot->elapsed();
+                }
+
+                if(const auto env_preset = firmware_scene_preset_from_environment()) {
+                    fw_input.use_scene_override = true;
+                    fw_input.scene_override = openxmb::xmb::resolve_firmware_preset(*env_preset, day_night_hour);
+                    fw_input.boot_active = false;
+                    fw_input.ribbon_gain = 1.0F;
+                    fw_input.particle_gain = 1.0F;
+                    if(*env_preset == openxmb::xmb::FirmwareScenePreset::music_1 ||
+                       *env_preset == openxmb::xmb::FirmwareScenePreset::welcome_1 ||
+                       *env_preset == openxmb::xmb::FirmwareScenePreset::welcome_2 ||
+                       *env_preset == openxmb::xmb::FirmwareScenePreset::initial_setting ||
+                       *env_preset == openxmb::xmb::FirmwareScenePreset::coldboot1 ||
+                       *env_preset == openxmb::xmb::FirmwareScenePreset::coldboot2 ||
+                       *env_preset == openxmb::xmb::FirmwareScenePreset::black) {
+                        fw_input.use_custom_colour = false;
+                    }
+                } else if(gameboot_elapsed) {
+                    fw_input.use_scene_override = true;
+                    fw_input.scene_override = openxmb::xmb::resolve_firmware_gameboot_scene(
+                        *gameboot_elapsed, openxmb::xmb::resolve_firmware_scene(day_night_hour));
+                    fw_input.boot_active = false;
+                    fw_input.ribbon_gain = 1.0F;
+                    fw_input.particle_gain = 1.0F;
+                } else if(initial_setup_active) {
+                    fw_input.use_scene_override = true;
+                    fw_input.scene_override = openxmb::xmb::resolve_firmware_preset(
+                        openxmb::xmb::FirmwareScenePreset::initial_setting, day_night_hour);
+                    fw_input.boot_active = false;
+                    fw_input.use_custom_colour = false;
+                    fw_input.ribbon_gain = 1.0F;
+                    fw_input.particle_gain = 1.0F;
+                } else if(boot.background_active || boot.customise < 0.999) {
+                    fw_input.use_scene_override = true;
+                    fw_input.scene_override = openxmb::xmb::resolve_firmware_coldboot_scene(
+                        boot.elapsed_seconds, day_night_hour);
+                    fw_input.boot_active = false;
+                    fw_input.ribbon_gain = static_cast<float>(boot.wave_gain);
+                    fw_input.particle_gain = static_cast<float>(boot.wave_gain);
+                    if(boot.customise < 0.5) {
+                        fw_input.use_custom_colour = false;
+                    }
+                } else if(music_scene || music_mix > 0.001F) {
+                    fw_input.use_scene_override = true;
+                    const auto tod_scene = openxmb::xmb::resolve_firmware_scene(day_night_hour);
+                    const auto music_scene_params = openxmb::xmb::resolve_firmware_preset(
+                        openxmb::xmb::FirmwareScenePreset::music_1, day_night_hour);
+                    const float mix_t = std::clamp(music_mix, 0.0F, 1.0F);
+                    fw_input.scene_override = openxmb::xmb::blend_firmware_scenes(
+                        tod_scene, music_scene_params, mix_t);
+                    fw_input.use_custom_colour = fw_input.use_custom_colour && (mix_t < 0.5F);
+                }
+
+                if(fw_input.use_scene_override) glass_scene_icons = fw_input.scene_override.icons;
+                firmware_wave_render->prerender(commandBuffer, frame, fw_input);
+            }
             std::array<vk::ClearValue, 3> background_clears{color, color, color};
             const auto depth_index = win->config.sampleCount == vk::SampleCountFlagBits::e1 ? 1u : 2u;
             background_clears[depth_index] = vk::ClearDepthStencilValue(1.0F, 0);
@@ -1119,7 +1294,10 @@ namespace app
             commandBuffer.setScissor(0, scissor);
 
             if(!composited) {
-                if(music_scene||music_mix>0.001F||config::CONFIG.backgroundType == config::config::background_type::original) {
+                if(use_firmware_original) {
+                    firmware_wave_render->render(commandBuffer, frame, backgroundRenderPass.get(), fw_input);
+                }
+                else if(music_scene||music_mix>0.001F||config::CONFIG.backgroundType == config::config::background_type::original) {
                     if(can_render_monthly_background) {
                         try {
                             const std::array boot_background{
@@ -1199,7 +1377,20 @@ namespace app
         const bool use_blur_background = !passive_notice && (blur_background || blur_background_progress < 1.0 ||
             use_startup_blur_background || use_menu_blur_background);
         vk::ImageView compositedBackgroundView = backgroundResolve[0]->imageView.get();
-        if(use_blur_background) {
+        // Dialogs blur the frame the way the PS3 does (glutils ScreenCopy ->
+        // ConeFilter x4 -> BlurOutput), LOD rising to the firmware's 3.822 as
+        // the dialog fades in. Startup and menu blurs keep the compute path.
+        const float modal_blur = static_cast<float>(blur_background ? blur_background_progress : 1.0 - blur_background_progress);
+        const float other_blur_radius = std::max(startup_blur_radius,
+            menu_blur_radius * static_cast<float>(win->swapchainExtent.height) / 1080.0F);
+        const bool use_firmware_dialog_blur = use_blur_background && modal_blur > 0.0F &&
+            modal_blur * 20.0F >= other_blur_radius && firmware_dialog_blur && firmware_dialog_blur->ready();
+        if(use_firmware_dialog_blur) {
+            static bool logged_dialog_blur=false;
+            if(!std::exchange(logged_dialog_blur,true)) spdlog::debug("Using the firmware dialog blur");
+            compositedBackgroundView = firmware_dialog_blur->render(commandBuffer, backgroundResolve[0]->imageView.get(),
+                openxmb::xmb::FirmwareDialogBlur::kDialogLod * modal_blur);
+        } else if(use_blur_background) {
             ensure_blur();
             compositedBackgroundView = blurFrame.fullDst->imageView.get();
             commandBuffer.pipelineBarrier(
@@ -1721,14 +1912,25 @@ namespace app
                 ctx.draw_rect(glm::vec2{0.0F, 0.0F}, glm::vec2{1.0F, 1.0F},
                     glm::vec4{0.0F, 0.0F, 0.0F, menu_dim_alpha});
             }
-            image_render->setGlassBackground(compositedBackgroundView);
-            image_render->setGlassMaterial(
+            const auto glass_amb_view =
                 iconGlassAmbientTexture && iconGlassAmbientTexture->loaded
                     ? iconGlassAmbientTexture->imageView.get()
-                    : vk::ImageView{},
+                    : vk::ImageView{};
+            const auto glass_env_view =
                 iconGlassEnvironmentTexture && iconGlassEnvironmentTexture->loaded
                     ? iconGlassEnvironmentTexture->imageView.get()
-                    : vk::ImageView{});
+                    : vk::ImageView{};
+            image_render->setGlassBackground(compositedBackgroundView);
+            image_render->setGlassMaterial(glass_amb_view, glass_env_view);
+            if(firmware_glass_icon_render && firmware_glass_icon_render->ready()) {
+                firmware_glass_icon_render->begin_frame(
+                    commandBuffer, static_cast<int>(frame), shellRenderPass.get(),
+                    compositedBackgroundView, glass_amb_view, glass_env_view);
+                firmware_glass_icon_render->set_scene_icons(glass_scene_icons);
+                openxmb::xmb::FirmwareGlassIconRenderer::set_active(firmware_glass_icon_render.get());
+            } else {
+                openxmb::xmb::FirmwareGlassIconRenderer::set_active(nullptr);
+            }
 
             // Interface/FX debug overlays: draw font atlas for verification
             if(openxmb::debug::interfacefx_debug) {
@@ -1859,13 +2061,24 @@ namespace app
             // Captured once: icons ~10% smaller about the screen centre and
             // roughly a third as opaque.
             const float recede = render_menu && has_overlay ? overlays.back()->menu_recede() : 0.0F;
-            if(recede > 0.0F) {
-                renderer.push_color(glm::vec4(1.0F - 0.65F * recede));
+            const float visibility = render_menu && has_overlay ? std::clamp(overlays.back()->menu_visibility(), 0.0F, 1.0F) : 1.0F;
+            const bool scaled_menu = recede > 0.0F || visibility < 1.0F;
+            if(scaled_menu) {
+                renderer.push_color(glm::vec4((1.0F - 0.65F * recede) * visibility));
                 if(!pushed_zoom) renderer.push_zoom(1.0F - 0.1F * recede);
             }
             // Render the entire XMB UI (menu + time + news) within the zoom scope
+            float menu_glass_alpha = startup_reveal;
+            if(shell_fade_transition || fading_out_message) {
+                menu_glass_alpha *= (1.0f - static_cast<float>(dir_progress));
+            }
+            if(scaled_menu) {
+                menu_glass_alpha *= (1.0F - 0.65F * recede) * visibility;
+            }
+            if(firmware_glass_icon_render) firmware_glass_icon_render->set_color_scale(menu_glass_alpha);
             menu.render(renderer);
-            if(recede > 0.0F) {
+            if(firmware_glass_icon_render) firmware_glass_icon_render->set_color_scale(1.0F);
+            if(scaled_menu) {
                 if(!pushed_zoom) renderer.pop_zoom();
                 renderer.pop_color();
             }
@@ -1874,7 +2087,7 @@ namespace app
             renderer.text_color = glm::vec4(1.0F);
             // The clock box disappeared while an options or choice panel was
             // open (Users > Triangle and Settings > Colour captures).
-            const float clock_alpha = has_choice_overlay() ? 0.0F : 1.0F - menu.options_visibility();
+            const float clock_alpha = (has_choice_overlay() ? 0.0F : 1.0F - menu.options_visibility()) * visibility;
             renderer.push_color(glm::vec4(config::CONFIG.clockColor, clock_alpha));
             if(!render_status_clock(renderer)) {
                 static bool status_bar_time_warning_logged = false;
@@ -2102,11 +2315,20 @@ namespace app
             games->launched_minimized=false;
             games->launch_handoff=game_state::LaunchHandoff{launched.session_id,
                 config::CONFIG.preference("games.launch","Minimise")=="Minimise",false,std::chrono::steady_clock::now()};
+            start_gameboot();
             return result::success;
         } catch(const std::exception& error) {
             emplace_overlay<app::message_overlay>("Cannot start game",error.what(),std::vector<std::string>{"OK"});
             return result::success;
         }
+    }
+
+    bool shell::launch_pending() const {
+        return games && games->launch_handoff.has_value();
+    }
+
+    void shell::start_gameboot() {
+        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now());
     }
 
     std::vector<openxmb::desktop::Game> shell::inserted_discs() const {
@@ -3551,6 +3773,28 @@ namespace app
                     break;
                 } else if(step.starts_with("panel=")) {
                     queue_panel(std::string(step.substr(6)));
+                } else if(step.starts_with("message=")) {
+                    // Capture fixtures for the dialog chrome.
+                    const auto kind=step.substr(8);
+                    if(kind=="input") emplace_overlay<app::message_overlay>("Enter a name for the playlist.","")
+                        ->set_text_field("Playlist Name","New Playlist",[](std::string){});
+                    else if(kind=="yesno") emplace_overlay<app::message_overlay>("",
+                        "Are you sure you want to delete this saved data?", std::vector<std::string>{"Yes","No"});
+                    else emplace_overlay<app::message_overlay>("",
+                        "The database on the system storage will be rebuilt.", std::vector<std::string>{"OK"});
+                } else if(step.starts_with("progress=")) {
+                    // Capture fixture for the progress chrome: a percentage or "busy".
+                    struct fixed_progress final : app::progress_item {
+                        double value;
+                        explicit fixed_progress(double v) : value(v) {}
+                        status init(std::string& message) override {message="Copying...";return status::running;}
+                        status progress(double& progress, std::string& message) override {progress=value;message="Copying...";return status::running;}
+                    };
+                    const auto arg=step.substr(9);double percent=-100;
+                    if(arg!="busy") fast_float::from_chars(arg.data(),arg.data()+arg.size(),percent);
+                    emplace_overlay<app::progress_overlay>("Saved Data Utility",std::make_unique<fixed_progress>(percent/100.0));
+                } else if(step=="gameboot") {
+                    start_gameboot();
                 } else if(step=="in-game") {
                     set_ingame_mode(true);
                 } else if(step=="reset") {
@@ -3696,6 +3940,16 @@ namespace app
         }
 
         const auto menu_result=menu.on_action(event.action);
+        if(firmware_wave_render && firmware_wave_render->ready() &&
+           !(menu_result & result::unsupported)) {
+            switch(event.action) {
+                case action::left:  firmware_wave_render->inject_ui_wind(-1.0F,  0.0F, 1.0F); break;
+                case action::right: firmware_wave_render->inject_ui_wind( 1.0F,  0.0F, 1.0F); break;
+                case action::up:    firmware_wave_render->inject_ui_wind( 0.0F,  1.0F, 1.0F); break;
+                case action::down:  firmware_wave_render->inject_ui_wind( 0.0F, -1.0F, 1.0F); break;
+                default: break;
+            }
+        }
         if((menu_result & result::unsupported) && event.action==action::cancel && games->overlay && games->overlay->active()) {
             games->overlay_dismiss=true;games->overlay_return=true;return;
         }

@@ -68,14 +68,23 @@ inline std::size_t line_capacity(float height,float pitch,float line_height) {
 struct MessageLayout {
     std::size_t capacity;float title_last_baseline,body_top,body_first_baseline,body_pitch,body_bottom,choice_first_baseline;
 };
+// The PS3 message dialog centres the text and its choice row as one block
+// between the dividers, with the choices 70 px under the last text baseline
+// (RenderDoc capture: text baseline 514, OK baseline 584).
+inline constexpr float message_choice_offset=70;
+inline constexpr float message_block_centre=539;
 inline MessageLayout message_layout(std::size_t,std::size_t body_count,std::size_t choices,Metrics title,Metrics body,Metrics choice,float scale) {
-    MessageLayout page{};page.title_last_baseline=382;page.choice_first_baseline=650;
+    MessageLayout page{};page.title_last_baseline=382;
+    const float offset=message_choice_offset*scale;
     page.body_top=382+title.descent+24*scale;
-    page.body_bottom=choices?650-choice.ascent-20*scale:810;
+    page.body_bottom=choices?810-offset+body.descent:810;
     page.body_pitch=body.ascent+body.descent+8*scale;
     page.capacity=std::min(std::max(std::size_t{1},body_count),line_capacity(page.body_bottom-page.body_top,page.body_pitch,body.ascent+body.descent));
-    const float height=body.ascent+body.descent+(page.capacity-1)*page.body_pitch;
-    page.body_first_baseline=page.body_top+(page.body_bottom-page.body_top-height)*0.5F+body.ascent;
+    const float span=(page.capacity-1)*page.body_pitch;
+    const float height=body.ascent+span+(choices?offset+choice.descent:body.descent);
+    const float top=std::clamp(message_block_centre-height*0.5F,page.body_top,page.body_bottom-body.descent-span-body.ascent);
+    page.body_first_baseline=top+body.ascent;
+    page.choice_first_baseline=page.body_first_baseline+span+offset;
     return page;
 }
 struct Window {std::size_t first,last;};

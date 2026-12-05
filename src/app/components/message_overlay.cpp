@@ -83,7 +83,7 @@ namespace app {
         const float divider_alpha = dialog_chrome::smooth01((age - 0.12F) / 0.13F);
 
         xmb_canvas c(renderer);
-        c.rect(0,0,1920,1080,{0,0,0,dialog_chrome::shade_alpha(0.06F)*footer_alpha});
+        c.rect(0,0,1920,1080,{0,0,0,dialog_chrome::shade_alpha(has_field?0.06F:dialog_chrome::message_shade)*footer_alpha});
         dialog_chrome::divider_frame(c, divider_alpha);
         const float ui=config::CONFIG.textScale;
         const float pixels=24*c.scale*ui;
@@ -101,25 +101,24 @@ namespace app {
         const float press=dialog_chrome::press_amount(pressed_at);
         if(has_field) {
             for(std::size_t i=0;i<title_lines.size();++i)
-                c.text(title_lines[i],960,dialog_chrome::prompt_baseline_y+i*title_pitch,dialog_chrome::prompt_size,white,0,true);
+                dialog_chrome::dialog_shadowed_text(c,title_lines[i],960,dialog_chrome::prompt_baseline_y+i*title_pitch,dialog_chrome::prompt_size,content_alpha,0.0F,true);
             dialog_chrome::text_field(c,renderer,dialog_chrome::field_x,dialog_chrome::field_y,dialog_chrome::field_width,dialog_chrome::field_height,
                 field_value,{.focus=field_focused?1.0F:0.0F,.pressed=field_focused?press:0.0F,.alpha=content_alpha});
             dialog_chrome::push_button_row(c,renderer,960,dialog_chrome::field_y+dialog_chrome::field_height+dialog_chrome::field_to_button_gap,
                 choices,field_focused?choices.size():selected,field_focused?choices.size():selected,press,content_alpha);
         } else {
             const auto body_metrics=renderer.text_line_metrics_pixels(pixels)/c.scale;
-            const auto button_metrics=renderer.text_line_metrics_pixels(dialog_chrome::button_text_size*c.scale*ui)/c.scale;
+            const auto button_metrics=renderer.text_line_metrics_pixels(dialog_chrome::choice_text_size*c.scale*ui)/c.scale;
             const auto page=dialog_text::message_layout(title_lines.size(),body_lines.size(),choices.size(),
                 {title_metrics.x,title_metrics.y},{body_metrics.x,body_metrics.y},{button_metrics.x,button_metrics.y},ui);
             for(std::size_t i=0;i<title_lines.size();++i)
-                c.text(title_lines[i],960,page.title_last_baseline-(title_lines.size()-1-i)*title_pitch,dialog_chrome::prompt_size,white,0,true);
+                dialog_chrome::dialog_shadowed_text(c,title_lines[i],960,page.title_last_baseline-(title_lines.size()-1-i)*title_pitch,dialog_chrome::prompt_size,content_alpha,0.0F,true);
             line_count=body_lines.size();visible_lines=page.capacity;
             scroll_line=std::min(scroll_line,line_count>visible_lines?line_count-visible_lines:0);
             for(std::size_t i=0;i<visible_lines&&i+scroll_line<line_count;++i)
-                c.text(body_lines[i+scroll_line],960,page.body_first_baseline+i*page.body_pitch,24,white,0,true);
+                dialog_chrome::dialog_shadowed_text(c,body_lines[i+scroll_line],960,page.body_first_baseline+i*page.body_pitch,24,content_alpha,0.0F,true);
             if(!choices.empty())
-                dialog_chrome::push_button_row(c,renderer,960,page.choice_first_baseline-dialog_chrome::button_height+12,
-                    choices,selected,selected,press,content_alpha);
+                dialog_chrome::text_choice_row(c,renderer,960,page.choice_first_baseline,choices,selected,press,content_alpha);
             if(line_count>visible_lines) {
                 if(scroll_line)c.text("▲",1540,page.body_top+body_metrics.x,20,white);
                 if(scroll_line+visible_lines<line_count)c.text("▼",1540,page.body_bottom,20,white);

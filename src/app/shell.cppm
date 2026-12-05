@@ -42,12 +42,16 @@ namespace openxmb::desktop { struct Game; enum class TrackingQuality; }
 
 #include <glm/vec2.hpp>
 #include "openxmb/xmb/boot_timeline.hpp"
+#include "openxmb/xmb/firmware_wave.hpp"
 
 export module openxmb.app:main;
 
 import openxmb.render;
 import openxmb.utils;
 import openxmb.xmb.captured_wave_renderer;
+import openxmb.xmb.firmware_glass_icon_renderer;
+import openxmb.xmb.firmware_dialog_blur;
+import openxmb.xmb.firmware_wave_renderer;
 import openxmb.xmb.monthly_background_renderer;
 import openxmb.xmb.status_bar_renderer;
 import auroreengine;
@@ -142,6 +146,10 @@ namespace app
             void apply_theme(const openxmb::themes::AppliedTheme& theme);
             std::shared_ptr<openxmb::themes::ThemeLibrary> theme_library();
             void queue_panel(std::string name) { pending_panel = std::move(name); }
+            // True while a launched game has not yet taken over from the shell.
+            [[nodiscard]] bool launch_pending() const;
+            // Plays the game launch sequence (wave swoop, particle burst, wordmark, cue).
+            void start_gameboot();
             void queue_media(std::filesystem::path path) { pending_media = std::move(path); }
 
             void dispatch(const event& event);
@@ -342,9 +350,14 @@ namespace app
             std::unique_ptr<simple_renderer> simple_render;
             std::unique_ptr<render::wave_renderer> wave_render;
             std::unique_ptr<render::procedural_wave_renderer> procedural_wave_render;
+            std::unique_ptr<openxmb::xmb::FirmwareGlassIconRenderer> firmware_glass_icon_render;
+            std::unique_ptr<openxmb::xmb::FirmwareWaveRenderer> firmware_wave_render;
+            std::unique_ptr<openxmb::xmb::FirmwareDialogBlur> firmware_dialog_blur;
+            openxmb::xmb::FirmwareIconParams glass_scene_icons{};
             std::unique_ptr<openxmb::xmb::MonthlyBackgroundRenderer> monthly_background_render;
             openxmb::xmb::StatusBarRenderer status_bar_render;
             bool monthly_background_failed{};
+            bool firmware_wave_failed{};
 
             vk::UniqueRenderPass backgroundRenderPass, shellRenderPass;
             vk::SampleCountFlagBits renderPassSamples{};

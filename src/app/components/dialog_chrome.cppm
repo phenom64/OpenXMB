@@ -22,6 +22,8 @@ module;
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <format>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -126,10 +128,16 @@ inline constexpr float focus_breath_period = 7.0F / 6.0F;
     return {1, 1, 1, light_alpha(srgb_alpha) * alpha};
 }
 
+// The PS3 message dialog (RenderDoc capture, 1920x1080) darkens the blurred
+// frame to 0.545 of its level and draws one-pixel, full-width dividers at
+// sRGB white 0.745 (190 over black, 193 over the red theme).
+inline constexpr float message_shade = 0.455F;
+inline constexpr float divider_level = 0.745F;
+
 inline void divider_frame(const xmb_canvas& c, float alpha) {
     const float hairline=std::max(1.0F,1.0F/c.scale);
-    c.rect(0, divider_top_y, 1920, hairline, light(0.70F, alpha));
-    c.rect(0, divider_bottom_y, 1920, hairline, light(0.70F, alpha));
+    c.rect(0, divider_top_y, 1920, hairline, light(divider_level, alpha));
+    c.rect(0, divider_bottom_y, 1920, hairline, light(divider_level, alpha));
 }
 
 // Rim with an inner glow: sRGB white alpha `rim` along the edge, decaying
@@ -228,6 +236,172 @@ inline void push_button(const xmb_canvas& c, auroreengine::gui_renderer& r, floa
     const auto metrics = r.text_line_metrics_pixels(pixels) / c.scale;
     const float baseline = y + button_height * 0.5F + (metrics.x - metrics.y) * 0.5F;
     c.text(label, x + w * 0.5F, baseline, button_text_size, {1, 1, 1, a}, 0, true);
+}
+
+// Message-dialog choices are bare labels, not push buttons: the focused one
+// sits inside a smooth circular/capsule white halo (fitted directly to the
+// 1920x1080 PS3 RenderDoc dialog capture: ~0.37 linear / ~0.65 sRGB across the
+// inner core including counters like the 'O' hole, feathering smoothly outward
+// ~14 px with no hard pill rim). Unfocused labels are plain shadowed text.
+inline constexpr float choice_text_size = 24.0F;
+inline constexpr float choice_cap_height = 0.75F; // of the text size
+inline constexpr float choice_gap = 64.0F;
+
+inline void dialog_shadowed_text(const xmb_canvas& c, std::string_view text, float cx, float baseline,
+                                 float size, float alpha, float glow = 0.0F, bool centered = true) {
+    if(alpha <= 0.001F) return;
+    const float px_size = size * c.scale * config::CONFIG.textScale;
+    const float bx = c.ox + cx * c.scale;
+    const float by = c.oy + baseline * c.scale;
+    // Crisp dark drop shadow offset (+1.6, +2.0) px matching PS3 XMB dialog text.
+    // Focused choices draw their shadow beneath the white focus halo so the halo
+    // stays velvety smooth inside glyph counters like the 'O' hole.
+    if(glow <= 0.001F) {
+        c.renderer.draw_text_pixels(
+            text, bx + 1.6F * c.scale, by + 2.0F * c.scale, px_size,
+            {0.0F, 0.0F, 0.0F, 0.84F * alpha}, 0.0F, 0.35F, centered);
+    }
+    c.renderer.draw_text_pixels(
+        text, bx, by, px_size,
+        {1.0F, 1.0F, 1.0F, alpha}, glow > 0.001F ? 0.0F : 0.85F, 0.22F * glow, centered);
+}
+
+inline void choice_focus_halo(const xmb_canvas& c, float x, float top, float w, float cap, float level, float alpha) {
+    if(level <= 0.001F || alpha <= 0.001F) return;
+    const float a = level * alpha;
+    // Three concentric soft SDF capsules (all with inner = 1.0 so simple_renderer
+    // never jumps discontinuously at sd == 0) sum to the smooth bell-shouldered
+    // PS3 focus halo (~0.35 linear / ~0.55 sRGB delta in the core, ~14 px radial feather).
+    const float w1 = std::max(w - 6.0F, 2.0F);
+    const float h1 = std::max(cap - 4.0F, 2.0F);
+    c.glow(x + (w - w1) * 0.5F, top + (cap - h1) * 0.5F, w1, h1, {1, 1, 1, 0.14F * a}, h1 * 0.5F, 3.8F, 1.0F);
+
+    const float w2 = std::max(w - 2.0F, 2.0F);
+    const float h2 = cap;
+    c.glow(x + (w - w2) * 0.5F, top, w2, h2, {1, 1, 1, 0.18F * a}, h2 * 0.5F, 2.2F, 1.0F);
+
+    const float w3 = w + 2.0F;
+    const float h3 = cap + 2.0F;
+    c.glow(x - 1.0F, top - 1.0F, w3, h3, {1, 1, 1, 0.05F * a}, h3 * 0.5F, 1.2F, 1.0F);
+}
+
+inline void text_choice_row(const xmb_canvas& c, auroreengine::gui_renderer& r, float cx, float baseline,
+                            const auto& labels, std::size_t focused, float pressed, float alpha) {
+    const float pixels = choice_text_size * c.scale * config::CONFIG.textScale;
+    float total = 0;
+    for(const auto& label : labels) total += r.text_width_pixels(label, pixels) / c.scale;
+    if(!labels.empty()) total += choice_gap * static_cast<float>(labels.size() - 1);
+    float x = cx - total * 0.5F;
+    const float cap = choice_text_size * choice_cap_height * config::CONFIG.textScale;
+    std::size_t index = 0;
+    for(const auto& label : labels) {
+        const float w = r.text_width_pixels(label, pixels) / c.scale;
+        float focus = 0.0F;
+        if(index == focused) {
+            const float breath = 0.86F + 0.14F * focus_breath();
+            focus = breath * (1.0F - 0.65F * std::clamp(pressed, 0.0F, 1.0F));
+            // Drop shadow sits under the glow just like PS3 XMB
+            c.renderer.draw_text_pixels(
+                label, c.ox + (x + w * 0.5F + 1.6F) * c.scale, c.oy + (baseline + 2.0F) * c.scale, pixels,
+                {0.0F, 0.0F, 0.0F, 0.84F * alpha}, 0.0F, 0.35F, true);
+            choice_focus_halo(c, x, baseline - cap - 1.0F, w, cap, focus, alpha);
+        }
+        dialog_shadowed_text(c, label, x + w * 0.5F, baseline, choice_text_size, alpha, focus, true);
+        x += w + choice_gap;
+        ++index;
+    }
+}
+
+// Glass progress bar, rebuilt row for row from the firmware's own bar art
+// (sacd_plugin.rco tex_progress_bar / tex_progress_bar_in, 1080p pixels).
+// The trough is 13 px of translucent glass: bright rims, a darker band under
+// the top rim brightening towards the bottom. The fill sits 3 px inside it,
+// 7 px tall, with a glossy top, a darker waist and a brighter bottom. The
+// firmware fill is lime (the source of the old #838d22 bar); OpenXMB keeps
+// its luminance profile in white and pale blue and adds a bright leading edge.
+inline constexpr float progress_x = 560.0F;
+inline constexpr float progress_y = 555.0F;
+inline constexpr float progress_width = 800.0F;
+inline constexpr float progress_height = 13.0F;
+inline constexpr float progress_inset = 3.0F;
+inline constexpr float progress_fill_height = 7.0F;
+inline constexpr float progress_status_gap = 30.0F;  // status baseline above the trough
+inline constexpr float progress_detail_gap = 40.0F;  // percentage baseline below it
+inline constexpr float progress_segment = 160.0F;    // indeterminate sweep
+
+inline void progress_trough(const xmb_canvas& c, float x, float y, float w, float alpha) {
+    // (sRGB grey, alpha) per texture row.
+    constexpr std::array<std::pair<float, float>, 13> rows{{
+        {192, 59}, {209, 135}, {213, 123}, {176, 105}, {158, 105}, {165, 105}, {177, 105},
+        {192, 105}, {204, 105}, {235, 105}, {233, 129}, {219, 135}, {212, 31}}};
+    std::array<std::pair<float, glm::vec4>, rows.size()> stops{};
+    for(std::size_t i = 0; i < rows.size(); ++i) {
+        const float g = linear(rows[i].first / 255.0F);
+        stops[i] = {(static_cast<float>(i) + 0.5F) / progress_height, {g, g, g, rows[i].second / 255.0F * alpha}};
+    }
+    stops.front().first = 0.0F;
+    stops.back().first = 1.0F;
+    c.gradient_shape(x, y, w, progress_height, stops, 3.0F);
+    // The side rims are as bright as the top and bottom ones (alpha 135 over 105).
+    const glm::vec4 rim{linear(209.0F / 255.0F), linear(209.0F / 255.0F), linear(209.0F / 255.0F), 30.0F / 255.0F * alpha};
+    c.rect(x + 1, y + 2, 2, progress_height - 4, rim);
+    c.rect(x + w - 3, y + 2, 2, progress_height - 4, rim);
+}
+
+// Fill between x0 and x1 (trough coordinates already inset). `edge` adds the
+// bright leading edge at x1.
+inline void progress_fill(const xmb_canvas& c, float x0, float x1, float y, float alpha, bool edge) {
+    if(x1 - x0 < 1.0F) return;
+    // Luminance of the firmware fill rows. Lime carries the firmware bar
+    // against the grey trough; a white fill needs the profile lifted
+    // (0.6 + 0.4 L) to stay luminous, then tinted towards pale blue.
+    constexpr std::array<float, 7> luma{0.90F, 0.72F, 0.60F, 0.51F, 0.49F, 0.58F, 0.72F};
+    constexpr glm::vec3 tint{0.90F, 0.96F, 1.0F};
+    std::array<std::pair<float, glm::vec4>, luma.size()> stops{};
+    for(std::size_t i = 0; i < luma.size(); ++i) {
+        const glm::vec3 srgb = tint * (0.6F + 0.4F * luma[i]);
+        stops[i] = {(static_cast<float>(i) + 0.5F) / progress_fill_height,
+                    {linear(srgb.r), linear(srgb.g), linear(srgb.b), alpha}};
+    }
+    stops.front().first = 0.0F;
+    stops.back().first = 1.0F;
+    c.gradient_shape(x0, y, x1 - x0, progress_fill_height, stops, 1.5F);
+    if(edge) {
+        c.glow(x1 - 2.0F, y, 2.0F, progress_fill_height, {0.85F, 0.93F, 1.0F, 0.45F * alpha}, 1.0F, 2.0F);
+        c.rect(x1 - 2.0F, y, 2.0F, progress_fill_height, {1, 1, 1, 0.9F * alpha}, 1.0F);
+    }
+}
+
+// The bar itself: a known amount in 0..1, or nullopt for an indeterminate
+// sweep across the trough.
+inline void progress_bar(const xmb_canvas& c, float x, float y, float w, std::optional<float> amount, float alpha) {
+    progress_trough(c, x, y, w, alpha);
+    const float left = x + progress_inset, span = w - 2.0F * progress_inset, top = y + progress_inset;
+    if(amount) {
+        const float fraction = std::clamp(*amount, 0.0F, 1.0F);
+        progress_fill(c, left, left + span * fraction, top, alpha, fraction < 1.0F);
+        return;
+    }
+    const float t = static_cast<float>(xmb_canvas::animation_seconds());
+    const float position = 0.5F + 0.5F * std::sin(t * 2.0F);
+    const float start = left + position * (span - progress_segment);
+    progress_fill(c, start, start + progress_segment, top, alpha, true);
+}
+
+// The shared progress block: status above the bar, the bar, the percentage
+// below it (when the amount is known) and an optional detail line under that.
+inline void progress_block(const xmb_canvas& c, std::string_view status, std::optional<float> amount,
+                           std::string_view detail, float alpha) {
+    if(!status.empty())
+        c.text(status, 960, progress_y - progress_status_gap, 24, {1, 1, 1, alpha}, 0, true);
+    progress_bar(c, progress_x, progress_y, progress_width, amount, alpha);
+    float baseline = progress_y + progress_height + progress_detail_gap;
+    if(amount) {
+        c.text(std::format("{:.0f}%", std::clamp(*amount, 0.0F, 1.0F) * 100.0F), 960, baseline, 24, {1, 1, 1, alpha}, 0, true);
+        baseline += 34.0F;
+    }
+    if(!detail.empty())
+        c.text(detail, 960, baseline, 22, {1, 1, 1, 0.72F * alpha}, 0, true);
 }
 
 // A horizontal row of push buttons centred on cx; an out-of-range focused or

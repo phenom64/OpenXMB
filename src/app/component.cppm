@@ -193,6 +193,9 @@ export class component {
         [[nodiscard]] virtual bool staged_entrance() const { return false; }
         // 0..1: how far a non-opaque overlay pushes the live crossbar back.
         [[nodiscard]] virtual float menu_recede() const { return 0.0F; }
+        // 0..1: opacity of the live crossbar, clock and icons beneath a
+        // non-opaque overlay that fades them away (the game launch sequence).
+        [[nodiscard]] virtual float menu_visibility() const { return 1.0F; }
         [[nodiscard]] virtual bool enable_cursor() const { return false; }
     protected:
         void render_controller_buttons(app::shell* xmb, auroreengine::gui_renderer& renderer, float x, float y, std::span<const std::pair<::action, std::string_view>> buttons) const;

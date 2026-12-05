@@ -231,6 +231,15 @@ int main() {
       for(const auto& line:scaled)check(measure(line,28*ui)<=350.001F,"choice wrapping ignored final UI text scale");
       check(text::line_capacity(480,38*ui,28*ui)>=1,"chooser line capacity underflow");
     }
+    {
+      // PS3 message dialog: one line of text and its choice row form a
+      // block centred between the dividers, the choice 70 px lower.
+      const text::Metrics title{23,7},body{21,6},choice{21,6};
+      const auto page=text::message_layout(0,1,1,title,body,choice,1.0F);
+      check(std::abs(page.choice_first_baseline-page.body_first_baseline-70.0F)<0.001F,"choice row sits 70 px under the text");
+      const float top=page.body_first_baseline-body.ascent,bottom=page.choice_first_baseline+choice.descent;
+      check(std::abs((top+bottom)*0.5F-539.0F)<0.001F,"message block is centred between the dividers");
+    }
     const std::vector<float> heights{40,80,40,120,40};
     const auto window=text::choice_window(heights,3,160,0);
     check(window.first<=3 && window.last>3,"selected variable-height choice must remain visible");
