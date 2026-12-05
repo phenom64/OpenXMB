@@ -5251,3 +5251,268 @@ msgstr "此系统上没有可下载的该核心。"
 
 msgid "The core download failed."
 msgstr "核心下载失败。"
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "为您的一个文件夹新建分类。"
+
+msgid "About Me"
+msgstr "关于我"
+
+msgid "Add Folder"
+msgstr "添加文件夹"
+
+msgid "Add Friend"
+msgstr "添加朋友"
+
+msgid "Add Game"
+msgstr "添加游戏"
+
+msgid "Add RPCS3 Folders"
+msgstr "添加 RPCS3 文件夹"
+
+msgid "Add Section"
+msgstr "添加版块"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "添加已安装 RPCS3 的游戏文件夹。"
+
+msgid "Artwork"
+msgstr "美术素材"
+
+msgid "Avatar Image"
+msgstr "头像图片"
+
+msgid "Avatar image file"
+msgstr "头像图片文件"
+
+msgid "Background Image"
+msgstr "背景图片"
+
+msgid "Background image file"
+msgstr "背景图片文件"
+
+msgid "Category"
+msgstr "分类"
+
+msgid "Category name"
+msgstr "分类名称"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "选择程序、其启动参数和美术素材。"
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "选择现有的程序文件，或留空以自动查找。"
+
+msgid "Core"
+msgstr "核心"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "核心文件或名称（留空则按文件类型选择）"
+
+msgid "Current User"
+msgstr "当前用户"
+
+msgid "Delete this friend?"
+msgstr "删除该朋友？"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "删除此版块？文件夹及其文件将被保留。"
+
+msgid "Delete this user? Their data will be archived."
+msgstr "删除此用户？其数据将被归档。"
+
+msgid "Emulators found on this computer."
+msgstr "在此计算机上找到的模拟器。"
+
+msgid "Enter a year from 0 to 9999."
+msgstr "请输入 0 到 9999 之间的年份。"
+
+msgid "Error"
+msgstr "错误"
+
+msgid "Executable file or command"
+msgstr "可执行文件或命令"
+
+msgid "Favourite"
+msgstr "收藏"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "用于搜索游戏的文件夹。游戏不会被移动。"
+
+msgid "Friend's name"
+msgstr "朋友的名称"
+
+msgid "Game Content"
+msgstr "游戏内容"
+
+msgid "Game Folders"
+msgstr "游戏文件夹"
+
+msgid "Game Runners"
+msgstr "游戏运行器"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "游戏内容文件（无需内容的核心请留空）"
+
+msgid "Game content file or Steam app ID"
+msgstr "游戏内容文件或 Steam 应用 ID"
+
+msgid "Game folder"
+msgstr "游戏文件夹"
+
+msgid "Icon Image"
+msgstr "图标图片"
+
+msgid "Icon image file"
+msgstr "图标图片文件"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "来自游戏的图片、您自己的文件或 SteamGridDB。"
+
+msgid "Kept on this computer only."
+msgstr "仅保存在此计算机上。"
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "仅保存在此计算机上，不会发送任何内容。"
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "键盘：方向键、Z X A S。F5 保存，F8 读取。"
+
+msgid "Launch Arguments"
+msgstr "启动参数"
+
+msgid "Libretro Core"
+msgstr "Libretro 核心"
+
+msgid "Look for discs again."
+msgstr "重新查找光盘。"
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "搜索您的游戏文件夹，不会启动任何内容。"
+
+msgid "Mounted disc folder or device"
+msgstr "已挂载的光盘文件夹或设备"
+
+msgid "No Disc"
+msgstr "无光盘"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "未找到 RPCS3 数据文件夹。请手动添加您的游戏文件夹。"
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "未找到音频 CD、DVD 或 Blu-ray。"
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "未找到 libretro 核心。请从游戏选项中下载，或使用 RetroArch 安装核心。"
+
+msgid "No playable disc structure was found at that location."
+msgstr "在该位置未找到可播放的光盘结构。"
+
+msgid "Not Selected"
+msgstr "未选择"
+
+msgid "Offline"
+msgstr "离线"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "Online ID"
+msgstr "在线 ID"
+
+msgid "Open Disc Folder or Device"
+msgstr "打开光盘文件夹或设备"
+
+msgid "Presence"
+msgstr "状态"
+
+msgid "Preview Music"
+msgstr "预览音乐"
+
+msgid "Preview Video"
+msgstr "预览视频"
+
+msgid "Preview music file"
+msgstr "音乐预览文件"
+
+msgid "Preview video file"
+msgstr "视频预览文件"
+
+msgid "Refresh Installed Cores"
+msgstr "刷新已安装核心"
+
+msgid "Release Year"
+msgstr "发行年份"
+
+msgid "Release year"
+msgstr "发行年份"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "从游戏库中移除此游戏？其文件将被保留。"
+
+msgid "Runner"
+msgstr "运行器"
+
+msgid "Saves a picture of the desktop."
+msgstr "保存桌面截图。"
+
+msgid "Search for Games"
+msgstr "搜索游戏"
+
+msgid "Section Name"
+msgstr "版块名称"
+
+msgid "Section folder"
+msgstr "版块文件夹"
+
+msgid "Section icon image file"
+msgstr "版块图标图片文件"
+
+msgid "Start"
+msgstr "开始"
+
+msgid "Start at Login"
+msgstr "登录时启动"
+
+msgid "Steam App ID"
+msgstr "Steam 应用 ID"
+
+msgid "Stop searching this folder for games?"
+msgstr "停止在此文件夹中搜索游戏？"
+
+msgid "Switch to This User"
+msgstr "切换到此用户"
+
+msgid "Take Screenshot"
+msgstr "截图"
+
+msgid "The core is running in its own window."
+msgstr "核心在其自己的窗口中运行。"
+
+msgid "The folder and its files are kept."
+msgstr "文件夹及其文件将被保留。"
+
+msgid "The game's files are kept."
+msgstr "游戏文件将被保留。"
+
+msgid "The setting could not be saved."
+msgstr "无法保存设置。"
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "用户数据将被归档。至少保留一个用户。"
+
+msgid "This item no longer exists."
+msgstr "此项目已不存在。"
+
+msgid "Working Folder"
+msgstr "工作文件夹"
+
+msgid "Working folder"
+msgstr "工作文件夹"
+
+msgid "cores found"
+msgstr "个核心已找到"
+
+msgid "games were added."
+msgstr "个游戏已添加。"

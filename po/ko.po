@@ -5251,3 +5251,268 @@ msgstr "이 시스템에서는 이 코어를 다운로드할 수 없습니다."
 
 msgid "The core download failed."
 msgstr "코어 다운로드에 실패했습니다."
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "폴더 중 하나에 대한 새 카테고리입니다."
+
+msgid "About Me"
+msgstr "내 정보"
+
+msgid "Add Folder"
+msgstr "폴더 추가"
+
+msgid "Add Friend"
+msgstr "친구 추가"
+
+msgid "Add Game"
+msgstr "게임 추가"
+
+msgid "Add RPCS3 Folders"
+msgstr "RPCS3 폴더 추가"
+
+msgid "Add Section"
+msgstr "섹션 추가"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "설치된 RPCS3의 게임 폴더를 추가합니다."
+
+msgid "Artwork"
+msgstr "아트워크"
+
+msgid "Avatar Image"
+msgstr "아바타 이미지"
+
+msgid "Avatar image file"
+msgstr "아바타 이미지 파일"
+
+msgid "Background Image"
+msgstr "배경 이미지"
+
+msgid "Background image file"
+msgstr "배경 이미지 파일"
+
+msgid "Category"
+msgstr "카테고리"
+
+msgid "Category name"
+msgstr "카테고리 이름"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "프로그램, 인수 및 아트워크를 선택하십시오."
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "기존 프로그램 파일을 선택하거나 비워 두면 자동으로 찾습니다."
+
+msgid "Core"
+msgstr "코어"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "코어 파일 또는 이름 (파일 형식으로 선택하려면 비워 두십시오)"
+
+msgid "Current User"
+msgstr "현재 사용자"
+
+msgid "Delete this friend?"
+msgstr "이 친구를 삭제하시겠습니까?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "이 섹션을 삭제하시겠습니까? 폴더와 파일은 유지됩니다."
+
+msgid "Delete this user? Their data will be archived."
+msgstr "이 사용자를 삭제하시겠습니까? 데이터는 보관됩니다."
+
+msgid "Emulators found on this computer."
+msgstr "이 컴퓨터에서 찾은 에뮬레이터입니다."
+
+msgid "Enter a year from 0 to 9999."
+msgstr "0부터 9999 사이의 연도를 입력하십시오."
+
+msgid "Error"
+msgstr "오류"
+
+msgid "Executable file or command"
+msgstr "실행 파일 또는 명령"
+
+msgid "Favourite"
+msgstr "즐겨찾기"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "게임을 검색할 폴더입니다. 게임은 절대 이동되지 않습니다."
+
+msgid "Friend's name"
+msgstr "친구 이름"
+
+msgid "Game Content"
+msgstr "게임 콘텐츠"
+
+msgid "Game Folders"
+msgstr "게임 폴더"
+
+msgid "Game Runners"
+msgstr "게임 실행기"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "게임 콘텐츠 파일 (필요 없는 코어는 비워 두십시오)"
+
+msgid "Game content file or Steam app ID"
+msgstr "게임 콘텐츠 파일 또는 Steam 앱 ID"
+
+msgid "Game folder"
+msgstr "게임 폴더"
+
+msgid "Icon Image"
+msgstr "아이콘 이미지"
+
+msgid "Icon image file"
+msgstr "아이콘 이미지 파일"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "게임 이미지, 직접 가진 파일 또는 SteamGridDB."
+
+msgid "Kept on this computer only."
+msgstr "이 컴퓨터에만 보관됩니다."
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "이 컴퓨터에만 보관됩니다. 아무것도 전송되지 않습니다."
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "키보드: 방향키, Z X A S. F5 저장, F8 불러오기."
+
+msgid "Launch Arguments"
+msgstr "실행 인수"
+
+msgid "Libretro Core"
+msgstr "Libretro 코어"
+
+msgid "Look for discs again."
+msgstr "디스크를 다시 찾습니다."
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "게임 폴더를 검색합니다. 아무것도 실행되지 않습니다."
+
+msgid "Mounted disc folder or device"
+msgstr "마운트된 디스크 폴더 또는 장치"
+
+msgid "No Disc"
+msgstr "디스크 없음"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "RPCS3 데이터 폴더를 찾지 못했습니다. 게임 폴더를 직접 추가하십시오."
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "오디오 CD, DVD 또는 Blu-ray를 찾지 못했습니다."
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "libretro 코어를 찾지 못했습니다. 게임 옵션에서 다운로드하거나 RetroArch로 코어를 설치하십시오."
+
+msgid "No playable disc structure was found at that location."
+msgstr "해당 위치에서 재생 가능한 디스크 구조를 찾지 못했습니다."
+
+msgid "Not Selected"
+msgstr "선택 안 됨"
+
+msgid "Offline"
+msgstr "오프라인"
+
+msgid "Online"
+msgstr "온라인"
+
+msgid "Online ID"
+msgstr "온라인 ID"
+
+msgid "Open Disc Folder or Device"
+msgstr "디스크 폴더 또는 장치 열기"
+
+msgid "Presence"
+msgstr "상태"
+
+msgid "Preview Music"
+msgstr "음악 미리보기"
+
+msgid "Preview Video"
+msgstr "동영상 미리보기"
+
+msgid "Preview music file"
+msgstr "음악 미리보기 파일"
+
+msgid "Preview video file"
+msgstr "동영상 미리보기 파일"
+
+msgid "Refresh Installed Cores"
+msgstr "설치된 코어 새로 고침"
+
+msgid "Release Year"
+msgstr "출시 연도"
+
+msgid "Release year"
+msgstr "출시 연도"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "이 게임을 라이브러리에서 제거하시겠습니까? 파일은 유지됩니다."
+
+msgid "Runner"
+msgstr "실행기"
+
+msgid "Saves a picture of the desktop."
+msgstr "바탕 화면 사진을 저장합니다."
+
+msgid "Search for Games"
+msgstr "게임 검색"
+
+msgid "Section Name"
+msgstr "섹션 이름"
+
+msgid "Section folder"
+msgstr "섹션 폴더"
+
+msgid "Section icon image file"
+msgstr "섹션 아이콘 이미지 파일"
+
+msgid "Start"
+msgstr "시작"
+
+msgid "Start at Login"
+msgstr "로그인 시 시작"
+
+msgid "Steam App ID"
+msgstr "Steam 앱 ID"
+
+msgid "Stop searching this folder for games?"
+msgstr "이 폴더의 게임 검색을 중지하시겠습니까?"
+
+msgid "Switch to This User"
+msgstr "이 사용자로 전환"
+
+msgid "Take Screenshot"
+msgstr "스크린샷 찍기"
+
+msgid "The core is running in its own window."
+msgstr "코어가 자체 창에서 실행 중입니다."
+
+msgid "The folder and its files are kept."
+msgstr "폴더와 파일은 유지됩니다."
+
+msgid "The game's files are kept."
+msgstr "게임 파일은 유지됩니다."
+
+msgid "The setting could not be saved."
+msgstr "설정을 저장할 수 없습니다."
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "사용자 데이터는 보관됩니다. 사용자는 항상 한 명 이상 남겨 둡니다."
+
+msgid "This item no longer exists."
+msgstr "이 항목은 더 이상 존재하지 않습니다."
+
+msgid "Working Folder"
+msgstr "작업 폴더"
+
+msgid "Working folder"
+msgstr "작업 폴더"
+
+msgid "cores found"
+msgstr "코어를 찾았습니다"
+
+msgid "games were added."
+msgstr "게임이 추가되었습니다."

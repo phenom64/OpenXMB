@@ -5515,3 +5515,268 @@ msgstr "No download is available for this core on this system."
 
 msgid "The core download failed."
 msgstr "The core download failed."
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "A new category for one of your folders."
+
+msgid "About Me"
+msgstr "About Me"
+
+msgid "Add Folder"
+msgstr "Add Folder"
+
+msgid "Add Friend"
+msgstr "Add Friend"
+
+msgid "Add Game"
+msgstr "Add Game"
+
+msgid "Add RPCS3 Folders"
+msgstr "Add RPCS3 Folders"
+
+msgid "Add Section"
+msgstr "Add Section"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "Adds the game folders of the installed RPCS3."
+
+msgid "Artwork"
+msgstr "Artwork"
+
+msgid "Avatar Image"
+msgstr "Avatar Image"
+
+msgid "Avatar image file"
+msgstr "Avatar image file"
+
+msgid "Background Image"
+msgstr "Background Image"
+
+msgid "Background image file"
+msgstr "Background image file"
+
+msgid "Category"
+msgstr "Category"
+
+msgid "Category name"
+msgstr "Category name"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "Choose a program, its arguments and its artwork."
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "Choose an existing program file, or leave it empty to find it automatically."
+
+msgid "Core"
+msgstr "Core"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "Core file or name (leave empty to choose by file type)"
+
+msgid "Current User"
+msgstr "Current User"
+
+msgid "Delete this friend?"
+msgstr "Delete this friend?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "Delete this section? The folder and its files are kept."
+
+msgid "Delete this user? Their data will be archived."
+msgstr "Delete this user? Their data will be archived."
+
+msgid "Emulators found on this computer."
+msgstr "Emulators found on this computer."
+
+msgid "Enter a year from 0 to 9999."
+msgstr "Enter a year from 0 to 9999."
+
+msgid "Error"
+msgstr "Error"
+
+msgid "Executable file or command"
+msgstr "Executable file or command"
+
+msgid "Favourite"
+msgstr "Favourite"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "Folders searched for games. Games are never moved."
+
+msgid "Friend's name"
+msgstr "Friend's name"
+
+msgid "Game Content"
+msgstr "Game Content"
+
+msgid "Game Folders"
+msgstr "Game Folders"
+
+msgid "Game Runners"
+msgstr "Game Runners"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "Game content file (leave empty for cores that need none)"
+
+msgid "Game content file or Steam app ID"
+msgstr "Game content file or Steam app ID"
+
+msgid "Game folder"
+msgstr "Game folder"
+
+msgid "Icon Image"
+msgstr "Icon Image"
+
+msgid "Icon image file"
+msgstr "Icon image file"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "Images from the game, your own files or SteamGridDB."
+
+msgid "Kept on this computer only."
+msgstr "Kept on this computer only."
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "Kept on this computer only. Nothing is sent."
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+
+msgid "Launch Arguments"
+msgstr "Launch Arguments"
+
+msgid "Libretro Core"
+msgstr "Libretro Core"
+
+msgid "Look for discs again."
+msgstr "Look for discs again."
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "Looks through your game folders. Nothing is started."
+
+msgid "Mounted disc folder or device"
+msgstr "Mounted disc folder or device"
+
+msgid "No Disc"
+msgstr "No Disc"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "No RPCS3 data folder was found. Add your game folder yourself."
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "No audio CD, DVD or Blu-ray was found."
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+
+msgid "No playable disc structure was found at that location."
+msgstr "No playable disc structure was found at that location."
+
+msgid "Not Selected"
+msgstr "Not Selected"
+
+msgid "Offline"
+msgstr "Offline"
+
+msgid "Online"
+msgstr "Online"
+
+msgid "Online ID"
+msgstr "Online ID"
+
+msgid "Open Disc Folder or Device"
+msgstr "Open Disc Folder or Device"
+
+msgid "Presence"
+msgstr "Presence"
+
+msgid "Preview Music"
+msgstr "Preview Music"
+
+msgid "Preview Video"
+msgstr "Preview Video"
+
+msgid "Preview music file"
+msgstr "Preview music file"
+
+msgid "Preview video file"
+msgstr "Preview video file"
+
+msgid "Refresh Installed Cores"
+msgstr "Refresh Installed Cores"
+
+msgid "Release Year"
+msgstr "Release Year"
+
+msgid "Release year"
+msgstr "Release year"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "Remove this game from the library? Its files are kept."
+
+msgid "Runner"
+msgstr "Runner"
+
+msgid "Saves a picture of the desktop."
+msgstr "Saves a picture of the desktop."
+
+msgid "Search for Games"
+msgstr "Search for Games"
+
+msgid "Section Name"
+msgstr "Section Name"
+
+msgid "Section folder"
+msgstr "Section folder"
+
+msgid "Section icon image file"
+msgstr "Section icon image file"
+
+msgid "Start"
+msgstr "Start"
+
+msgid "Start at Login"
+msgstr "Start at Login"
+
+msgid "Steam App ID"
+msgstr "Steam App ID"
+
+msgid "Stop searching this folder for games?"
+msgstr "Stop searching this folder for games?"
+
+msgid "Switch to This User"
+msgstr "Switch to This User"
+
+msgid "Take Screenshot"
+msgstr "Take Screenshot"
+
+msgid "The core is running in its own window."
+msgstr "The core is running in its own window."
+
+msgid "The folder and its files are kept."
+msgstr "The folder and its files are kept."
+
+msgid "The game's files are kept."
+msgstr "The game's files are kept."
+
+msgid "The setting could not be saved."
+msgstr "The setting could not be saved."
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "The user's data is archived. One user is always kept."
+
+msgid "This item no longer exists."
+msgstr "This item no longer exists."
+
+msgid "Working Folder"
+msgstr "Working Folder"
+
+msgid "Working folder"
+msgstr "Working folder"
+
+msgid "cores found"
+msgstr "cores found"
+
+msgid "games were added."
+msgstr "games were added."

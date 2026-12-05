@@ -5505,3 +5505,268 @@ msgstr "Aucun téléchargement n’est disponible pour ce core sur ce système."
 
 msgid "The core download failed."
 msgstr "Le téléchargement du core a échoué."
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "Une nouvelle catégorie pour un de vos dossiers."
+
+msgid "About Me"
+msgstr "À propos de moi"
+
+msgid "Add Folder"
+msgstr "Ajouter un dossier"
+
+msgid "Add Friend"
+msgstr "Ajouter un ami"
+
+msgid "Add Game"
+msgstr "Ajouter un jeu"
+
+msgid "Add RPCS3 Folders"
+msgstr "Ajouter les dossiers RPCS3"
+
+msgid "Add Section"
+msgstr "Ajouter une rubrique"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "Ajoute les dossiers de jeux de l’installation RPCS3."
+
+msgid "Artwork"
+msgstr "Illustrations"
+
+msgid "Avatar Image"
+msgstr "Image d’avatar"
+
+msgid "Avatar image file"
+msgstr "Fichier d’image d’avatar"
+
+msgid "Background Image"
+msgstr "Image de fond"
+
+msgid "Background image file"
+msgstr "Fichier d’image de fond"
+
+msgid "Category"
+msgstr "Catégorie"
+
+msgid "Category name"
+msgstr "Nom de la catégorie"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "Choisissez un programme, ses arguments et ses illustrations."
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "Choisissez un fichier de programme existant, ou laissez vide pour le rechercher automatiquement."
+
+msgid "Core"
+msgstr "Cœur"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "Fichier ou nom du cœur (laisser vide pour choisir selon le type de fichier)"
+
+msgid "Current User"
+msgstr "Utilisateur actuel"
+
+msgid "Delete this friend?"
+msgstr "Supprimer cet ami ?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "Supprimer cette rubrique ? Le dossier et ses fichiers sont conservés."
+
+msgid "Delete this user? Their data will be archived."
+msgstr "Supprimer cet utilisateur ? Ses données seront archivées."
+
+msgid "Emulators found on this computer."
+msgstr "Émulateurs trouvés sur cet ordinateur."
+
+msgid "Enter a year from 0 to 9999."
+msgstr "Saisissez une année comprise entre 0 et 9999."
+
+msgid "Error"
+msgstr "Erreur"
+
+msgid "Executable file or command"
+msgstr "Fichier exécutable ou commande"
+
+msgid "Favourite"
+msgstr "Favori"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "Dossiers analysés pour trouver des jeux. Les jeux ne sont jamais déplacés."
+
+msgid "Friend's name"
+msgstr "Nom de l’ami"
+
+msgid "Game Content"
+msgstr "Contenu du jeu"
+
+msgid "Game Folders"
+msgstr "Dossiers de jeux"
+
+msgid "Game Runners"
+msgstr "Lanceurs de jeux"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "Fichier de contenu du jeu (laisser vide pour les cœurs qui n’en ont pas besoin)"
+
+msgid "Game content file or Steam app ID"
+msgstr "Fichier de contenu du jeu ou ID d’application Steam"
+
+msgid "Game folder"
+msgstr "Dossier du jeu"
+
+msgid "Icon Image"
+msgstr "Image d’icône"
+
+msgid "Icon image file"
+msgstr "Fichier d’image d’icône"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "Images du jeu, vos propres fichiers ou SteamGridDB."
+
+msgid "Kept on this computer only."
+msgstr "Conservé sur cet ordinateur uniquement."
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "Conservé sur cet ordinateur uniquement. Rien n’est envoyé."
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "Clavier : touches fléchées, Z X A S. F5 enregistre, F8 charge."
+
+msgid "Launch Arguments"
+msgstr "Arguments de lancement"
+
+msgid "Libretro Core"
+msgstr "Cœur libretro"
+
+msgid "Look for discs again."
+msgstr "Rechercher à nouveau des disques."
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "Parcourt vos dossiers de jeux. Rien n’est lancé."
+
+msgid "Mounted disc folder or device"
+msgstr "Dossier ou périphérique du disque monté"
+
+msgid "No Disc"
+msgstr "Aucun disque"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "Aucun dossier de données RPCS3 trouvé. Ajoutez vous-même votre dossier de jeux."
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "Aucun CD audio, DVD ou Blu-ray trouvé."
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "Aucun cœur libretro trouvé. Téléchargez-en un depuis les options d’un jeu ou installez des cœurs avec RetroArch."
+
+msgid "No playable disc structure was found at that location."
+msgstr "Aucune structure de disque lisible trouvée à cet emplacement."
+
+msgid "Not Selected"
+msgstr "Non sélectionné"
+
+msgid "Offline"
+msgstr "Hors ligne"
+
+msgid "Online"
+msgstr "En ligne"
+
+msgid "Online ID"
+msgstr "ID en ligne"
+
+msgid "Open Disc Folder or Device"
+msgstr "Ouvrir le dossier ou le périphérique du disque"
+
+msgid "Presence"
+msgstr "Présence"
+
+msgid "Preview Music"
+msgstr "Aperçu musique"
+
+msgid "Preview Video"
+msgstr "Aperçu vidéo"
+
+msgid "Preview music file"
+msgstr "Fichier d’aperçu musical"
+
+msgid "Preview video file"
+msgstr "Fichier d’aperçu vidéo"
+
+msgid "Refresh Installed Cores"
+msgstr "Actualiser les cœurs installés"
+
+msgid "Release Year"
+msgstr "Année de sortie"
+
+msgid "Release year"
+msgstr "Année de sortie"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "Retirer ce jeu de la bibliothèque ? Ses fichiers sont conservés."
+
+msgid "Runner"
+msgstr "Lanceur"
+
+msgid "Saves a picture of the desktop."
+msgstr "Enregistre une capture du bureau."
+
+msgid "Search for Games"
+msgstr "Rechercher des jeux"
+
+msgid "Section Name"
+msgstr "Nom de la rubrique"
+
+msgid "Section folder"
+msgstr "Dossier de la rubrique"
+
+msgid "Section icon image file"
+msgstr "Fichier d’image d’icône de la rubrique"
+
+msgid "Start"
+msgstr "Démarrer"
+
+msgid "Start at Login"
+msgstr "Démarrer à la connexion"
+
+msgid "Steam App ID"
+msgstr "ID d’application Steam"
+
+msgid "Stop searching this folder for games?"
+msgstr "Arrêter la recherche de jeux dans ce dossier ?"
+
+msgid "Switch to This User"
+msgstr "Passer à cet utilisateur"
+
+msgid "Take Screenshot"
+msgstr "Capture d’écran"
+
+msgid "The core is running in its own window."
+msgstr "Le cœur s’exécute dans sa propre fenêtre."
+
+msgid "The folder and its files are kept."
+msgstr "Le dossier et ses fichiers sont conservés."
+
+msgid "The game's files are kept."
+msgstr "Les fichiers du jeu sont conservés."
+
+msgid "The setting could not be saved."
+msgstr "Le paramètre n’a pas pu être enregistré."
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "Les données de l’utilisateur sont archivées. Un utilisateur est toujours conservé."
+
+msgid "This item no longer exists."
+msgstr "Cet élément n’existe plus."
+
+msgid "Working Folder"
+msgstr "Dossier de travail"
+
+msgid "Working folder"
+msgstr "Dossier de travail"
+
+msgid "cores found"
+msgstr "cœurs trouvés"
+
+msgid "games were added."
+msgstr "jeux ajoutés."

@@ -5251,3 +5251,268 @@ msgstr "このシステム向けのこのコアのダウンロードはありま
 
 msgid "The core download failed."
 msgstr "コアのダウンロードに失敗しました。"
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "フォルダーの一つに対する新しいカテゴリーです。"
+
+msgid "About Me"
+msgstr "自分について"
+
+msgid "Add Folder"
+msgstr "フォルダーを追加"
+
+msgid "Add Friend"
+msgstr "フレンドを追加"
+
+msgid "Add Game"
+msgstr "ゲームを追加"
+
+msgid "Add RPCS3 Folders"
+msgstr "RPCS3 フォルダーを追加"
+
+msgid "Add Section"
+msgstr "セクションを追加"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "インストールされた RPCS3 のゲームフォルダーを追加します。"
+
+msgid "Artwork"
+msgstr "アートワーク"
+
+msgid "Avatar Image"
+msgstr "アバター画像"
+
+msgid "Avatar image file"
+msgstr "アバター画像ファイル"
+
+msgid "Background Image"
+msgstr "背景画像"
+
+msgid "Background image file"
+msgstr "背景画像ファイル"
+
+msgid "Category"
+msgstr "カテゴリー"
+
+msgid "Category name"
+msgstr "カテゴリー名"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "プログラム、その引数、アートワークを選択します。"
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "既存のプログラムファイルを選択するか、空のままにすると自動で検索します。"
+
+msgid "Core"
+msgstr "コア"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "コアファイルまたは名前（空欄のままにするとファイルの種類で選択）"
+
+msgid "Current User"
+msgstr "現在のユーザー"
+
+msgid "Delete this friend?"
+msgstr "このフレンドを削除しますか?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "このセクションを削除しますか?フォルダーとそのファイルは残ります。"
+
+msgid "Delete this user? Their data will be archived."
+msgstr "このユーザーを削除しますか?データはアーカイブされます。"
+
+msgid "Emulators found on this computer."
+msgstr "このコンピューターで見つかったエミュレーター。"
+
+msgid "Enter a year from 0 to 9999."
+msgstr "0 から 9999 までの年を入力してください。"
+
+msgid "Error"
+msgstr "エラー"
+
+msgid "Executable file or command"
+msgstr "実行ファイルまたはコマンド"
+
+msgid "Favourite"
+msgstr "お気に入り"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "ゲームを検索するフォルダー。ゲームが移動されることはありません。"
+
+msgid "Friend's name"
+msgstr "フレンドの名前"
+
+msgid "Game Content"
+msgstr "ゲームコンテンツ"
+
+msgid "Game Folders"
+msgstr "ゲームフォルダー"
+
+msgid "Game Runners"
+msgstr "ゲームランナー"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "ゲームコンテンツファイル（不要なコアは空欄のまま）"
+
+msgid "Game content file or Steam app ID"
+msgstr "ゲームコンテンツファイルまたは Steam アプリ ID"
+
+msgid "Game folder"
+msgstr "ゲームフォルダー"
+
+msgid "Icon Image"
+msgstr "アイコン画像"
+
+msgid "Icon image file"
+msgstr "アイコン画像ファイル"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "ゲームの画像、ご自身のファイル、または SteamGridDB の画像。"
+
+msgid "Kept on this computer only."
+msgstr "このコンピューターにのみ保存されます。"
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "このコンピューターにのみ保存されます。送信されることはありません。"
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "キーボード：矢印キー、Z X A S。F5 で保存、F8 で読み込み。"
+
+msgid "Launch Arguments"
+msgstr "起動引数"
+
+msgid "Libretro Core"
+msgstr "Libretro コア"
+
+msgid "Look for discs again."
+msgstr "ディスクを再検索します。"
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "ゲームフォルダーを検索します。何も起動されません。"
+
+msgid "Mounted disc folder or device"
+msgstr "マウントされたディスクのフォルダーまたはデバイス"
+
+msgid "No Disc"
+msgstr "ディスクなし"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "RPCS3 のデータフォルダーが見つかりませんでした。ゲームフォルダーを手動で追加してください。"
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "オーディオ CD、DVD、Blu-ray は見つかりませんでした。"
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "Libretro コアが見つかりませんでした。ゲームのオプションからダウンロードするか、RetroArch でコアをインストールしてください。"
+
+msgid "No playable disc structure was found at that location."
+msgstr "その場所に再生可能なディスク構造が見つかりませんでした。"
+
+msgid "Not Selected"
+msgstr "未選択"
+
+msgid "Offline"
+msgstr "オフライン"
+
+msgid "Online"
+msgstr "オンライン"
+
+msgid "Online ID"
+msgstr "オンライン ID"
+
+msgid "Open Disc Folder or Device"
+msgstr "ディスクフォルダーまたはデバイスを開く"
+
+msgid "Presence"
+msgstr "プレゼンス"
+
+msgid "Preview Music"
+msgstr "音楽のプレビュー"
+
+msgid "Preview Video"
+msgstr "動画のプレビュー"
+
+msgid "Preview music file"
+msgstr "音楽プレビューファイル"
+
+msgid "Preview video file"
+msgstr "動画プレビューファイル"
+
+msgid "Refresh Installed Cores"
+msgstr "インストール済みコアを更新"
+
+msgid "Release Year"
+msgstr "発売年"
+
+msgid "Release year"
+msgstr "発売年"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "このゲームをライブラリから削除しますか?ファイルは残ります。"
+
+msgid "Runner"
+msgstr "ランナー"
+
+msgid "Saves a picture of the desktop."
+msgstr "デスクトップの画像を保存します。"
+
+msgid "Search for Games"
+msgstr "ゲームを検索"
+
+msgid "Section Name"
+msgstr "セクション名"
+
+msgid "Section folder"
+msgstr "セクションフォルダー"
+
+msgid "Section icon image file"
+msgstr "セクションのアイコン画像ファイル"
+
+msgid "Start"
+msgstr "スタート"
+
+msgid "Start at Login"
+msgstr "ログイン時に起動"
+
+msgid "Steam App ID"
+msgstr "Steam アプリ ID"
+
+msgid "Stop searching this folder for games?"
+msgstr "このフォルダーのゲーム検索を停止しますか?"
+
+msgid "Switch to This User"
+msgstr "このユーザーに切り替える"
+
+msgid "Take Screenshot"
+msgstr "スクリーンショットを撮る"
+
+msgid "The core is running in its own window."
+msgstr "コアは独自のウィンドウで実行されています。"
+
+msgid "The folder and its files are kept."
+msgstr "フォルダーとそのファイルは残ります。"
+
+msgid "The game's files are kept."
+msgstr "ゲームのファイルは残ります。"
+
+msgid "The setting could not be saved."
+msgstr "設定を保存できませんでした。"
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "ユーザーのデータはアーカイブされます。常に 1 人のユーザーが残ります。"
+
+msgid "This item no longer exists."
+msgstr "この項目は存在しません。"
+
+msgid "Working Folder"
+msgstr "作業フォルダー"
+
+msgid "Working folder"
+msgstr "作業フォルダー"
+
+msgid "cores found"
+msgstr "コアが見つかりました"
+
+msgid "games were added."
+msgstr "ゲームが追加されました。"

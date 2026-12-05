@@ -5506,3 +5506,268 @@ msgstr "Dla tego rdzenia nie ma pobrania w tym systemie."
 
 msgid "The core download failed."
 msgstr "Pobieranie rdzenia nie powiodło się."
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "Nowa kategoria dla jednego z Twoich folderów."
+
+msgid "About Me"
+msgstr "O mnie"
+
+msgid "Add Folder"
+msgstr "Dodaj folder"
+
+msgid "Add Friend"
+msgstr "Dodaj znajomego"
+
+msgid "Add Game"
+msgstr "Dodaj grę"
+
+msgid "Add RPCS3 Folders"
+msgstr "Dodaj foldery RPCS3"
+
+msgid "Add Section"
+msgstr "Dodaj sekcję"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "Dodaje foldery gier zainstalowanego RPCS3."
+
+msgid "Artwork"
+msgstr "Grafiki"
+
+msgid "Avatar Image"
+msgstr "Obraz awatara"
+
+msgid "Avatar image file"
+msgstr "Plik obrazu awatara"
+
+msgid "Background Image"
+msgstr "Obraz tła"
+
+msgid "Background image file"
+msgstr "Plik obrazu tła"
+
+msgid "Category"
+msgstr "Kategoria"
+
+msgid "Category name"
+msgstr "Nazwa kategorii"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "Wybierz program, jego argumenty i grafiki."
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "Wybierz istniejący plik programu lub zostaw pole puste, aby wyszukać go automatycznie."
+
+msgid "Core"
+msgstr "Rdzeń"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "Plik lub nazwa rdzenia (zostaw puste, aby wybrać według typu pliku)"
+
+msgid "Current User"
+msgstr "Bieżący użytkownik"
+
+msgid "Delete this friend?"
+msgstr "Usunąć tego znajomego?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "Usunąć tę sekcję? Folder i jego pliki zostaną zachowane."
+
+msgid "Delete this user? Their data will be archived."
+msgstr "Usunąć tego użytkownika? Jego dane zostaną zarchiwizowane."
+
+msgid "Emulators found on this computer."
+msgstr "Emulatory znalezione na tym komputerze."
+
+msgid "Enter a year from 0 to 9999."
+msgstr "Wpisz rok od 0 do 9999."
+
+msgid "Error"
+msgstr "Błąd"
+
+msgid "Executable file or command"
+msgstr "Plik wykonywalny lub polecenie"
+
+msgid "Favourite"
+msgstr "Ulubione"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "Foldery przeszukiwane w poszukiwaniu gier. Gry nigdy nie są przenoszone."
+
+msgid "Friend's name"
+msgstr "Nazwa znajomego"
+
+msgid "Game Content"
+msgstr "Zawartość gry"
+
+msgid "Game Folders"
+msgstr "Foldery gier"
+
+msgid "Game Runners"
+msgstr "Uruchamiacze gier"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "Plik zawartości gry (zostaw puste dla rdzeni, które jej nie wymagają)"
+
+msgid "Game content file or Steam app ID"
+msgstr "Plik zawartości gry lub identyfikator aplikacji Steam"
+
+msgid "Game folder"
+msgstr "Folder gry"
+
+msgid "Icon Image"
+msgstr "Obraz ikony"
+
+msgid "Icon image file"
+msgstr "Plik obrazu ikony"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "Obrazy z gry, własne pliki lub SteamGridDB."
+
+msgid "Kept on this computer only."
+msgstr "Przechowywane tylko na tym komputerze."
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "Przechowywane tylko na tym komputerze. Nic nie jest wysyłane."
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "Klawiatura: klawisze strzałek, Z X A S. F5 zapisuje, F8 wczytuje."
+
+msgid "Launch Arguments"
+msgstr "Argumenty uruchomienia"
+
+msgid "Libretro Core"
+msgstr "Rdzeń libretro"
+
+msgid "Look for discs again."
+msgstr "Szukaj ponownie płyt."
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "Przeszukuje foldery gier. Nic nie zostanie uruchomione."
+
+msgid "Mounted disc folder or device"
+msgstr "Podłączony folder lub urządzenie płyty"
+
+msgid "No Disc"
+msgstr "Brak płyty"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "Nie znaleziono folderu danych RPCS3. Dodaj folder gier ręcznie."
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "Nie znaleziono płyty audio CD, DVD ani Blu-ray."
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "Nie znaleziono rdzeni libretro. Pobierz jeden z opcji gry lub zainstaluj rdzenie w RetroArch."
+
+msgid "No playable disc structure was found at that location."
+msgstr "W tej lokalizacji nie znaleziono odtwarzalnej struktury płyty."
+
+msgid "Not Selected"
+msgstr "Nie wybrano"
+
+msgid "Offline"
+msgstr "Offline"
+
+msgid "Online"
+msgstr "Online"
+
+msgid "Online ID"
+msgstr "Identyfikator online"
+
+msgid "Open Disc Folder or Device"
+msgstr "Otwórz folder lub urządzenie płyty"
+
+msgid "Presence"
+msgstr "Status"
+
+msgid "Preview Music"
+msgstr "Podgląd muzyki"
+
+msgid "Preview Video"
+msgstr "Podgląd wideo"
+
+msgid "Preview music file"
+msgstr "Plik podglądu muzyki"
+
+msgid "Preview video file"
+msgstr "Plik podglądu wideo"
+
+msgid "Refresh Installed Cores"
+msgstr "Odśwież zainstalowane rdzenie"
+
+msgid "Release Year"
+msgstr "Rok premiery"
+
+msgid "Release year"
+msgstr "Rok premiery"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "Usunąć tę grę z biblioteki? Jej pliki zostaną zachowane."
+
+msgid "Runner"
+msgstr "Uruchamiacz"
+
+msgid "Saves a picture of the desktop."
+msgstr "Zapisuje zrzut ekranu pulpitu."
+
+msgid "Search for Games"
+msgstr "Szukaj gier"
+
+msgid "Section Name"
+msgstr "Nazwa sekcji"
+
+msgid "Section folder"
+msgstr "Folder sekcji"
+
+msgid "Section icon image file"
+msgstr "Plik obrazu ikony sekcji"
+
+msgid "Start"
+msgstr "Start"
+
+msgid "Start at Login"
+msgstr "Uruchamiaj przy logowaniu"
+
+msgid "Steam App ID"
+msgstr "Identyfikator aplikacji Steam"
+
+msgid "Stop searching this folder for games?"
+msgstr "Przestać szukać gier w tym folderze?"
+
+msgid "Switch to This User"
+msgstr "Przełącz na tego użytkownika"
+
+msgid "Take Screenshot"
+msgstr "Zrób zrzut ekranu"
+
+msgid "The core is running in its own window."
+msgstr "Rdzeń działa we własnym oknie."
+
+msgid "The folder and its files are kept."
+msgstr "Folder i jego pliki zostaną zachowane."
+
+msgid "The game's files are kept."
+msgstr "Pliki gry zostaną zachowane."
+
+msgid "The setting could not be saved."
+msgstr "Nie udało się zapisać ustawienia."
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "Dane użytkownika zostaną zarchiwizowane. Zawsze zachowywany jest jeden użytkownik."
+
+msgid "This item no longer exists."
+msgstr "Ten element już nie istnieje."
+
+msgid "Working Folder"
+msgstr "Folder roboczy"
+
+msgid "Working folder"
+msgstr "Folder roboczy"
+
+msgid "cores found"
+msgstr "znalezionych rdzeni"
+
+msgid "games were added."
+msgstr "gier dodanych."

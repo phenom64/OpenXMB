@@ -5251,3 +5251,268 @@ msgstr "Tidak ada unduhan untuk core ini di sistem ini."
 
 msgid "The core download failed."
 msgstr "Pengunduhan core gagal."
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "Kategori baru untuk salah satu folder Anda."
+
+msgid "About Me"
+msgstr "Tentang Saya"
+
+msgid "Add Folder"
+msgstr "Tambah Folder"
+
+msgid "Add Friend"
+msgstr "Tambah Teman"
+
+msgid "Add Game"
+msgstr "Tambah Permainan"
+
+msgid "Add RPCS3 Folders"
+msgstr "Tambah Folder RPCS3"
+
+msgid "Add Section"
+msgstr "Tambah Bagian"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "Menambahkan folder permainan dari RPCS3 yang terpasang."
+
+msgid "Artwork"
+msgstr "Artwork"
+
+msgid "Avatar Image"
+msgstr "Gambar Avatar"
+
+msgid "Avatar image file"
+msgstr "File gambar avatar"
+
+msgid "Background Image"
+msgstr "Gambar Latar"
+
+msgid "Background image file"
+msgstr "File gambar latar"
+
+msgid "Category"
+msgstr "Kategori"
+
+msgid "Category name"
+msgstr "Nama kategori"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "Pilih program, argumennya, dan artwork-nya."
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "Pilih file program yang ada, atau biarkan kosong untuk mencarinya secara otomatis."
+
+msgid "Core"
+msgstr "Core"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "File atau nama core (biarkan kosong untuk memilih berdasarkan jenis file)"
+
+msgid "Current User"
+msgstr "Pengguna Saat Ini"
+
+msgid "Delete this friend?"
+msgstr "Hapus teman ini?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "Hapus bagian ini? Folder dan file-filenya akan disimpan."
+
+msgid "Delete this user? Their data will be archived."
+msgstr "Hapus pengguna ini? Datanya akan diarsipkan."
+
+msgid "Emulators found on this computer."
+msgstr "Emulator yang ditemukan di komputer ini."
+
+msgid "Enter a year from 0 to 9999."
+msgstr "Masukkan tahun dari 0 sampai 9999."
+
+msgid "Error"
+msgstr "Kesalahan"
+
+msgid "Executable file or command"
+msgstr "File atau perintah yang dapat dijalankan"
+
+msgid "Favourite"
+msgstr "Favorit"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "Folder yang dicari untuk permainan. Permainan tidak pernah dipindahkan."
+
+msgid "Friend's name"
+msgstr "Nama teman"
+
+msgid "Game Content"
+msgstr "Konten Permainan"
+
+msgid "Game Folders"
+msgstr "Folder Permainan"
+
+msgid "Game Runners"
+msgstr "Peluncur Permainan"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "File konten permainan (biarkan kosong untuk core yang tidak memerlukannya)"
+
+msgid "Game content file or Steam app ID"
+msgstr "File konten permainan atau ID aplikasi Steam"
+
+msgid "Game folder"
+msgstr "Folder permainan"
+
+msgid "Icon Image"
+msgstr "Gambar Ikon"
+
+msgid "Icon image file"
+msgstr "File gambar ikon"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "Gambar dari permainan, file Anda sendiri, atau SteamGridDB."
+
+msgid "Kept on this computer only."
+msgstr "Disimpan hanya di komputer ini."
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "Disimpan hanya di komputer ini. Tidak ada yang dikirim."
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "Keyboard: tombol panah, Z X A S. F5 menyimpan, F8 memuat."
+
+msgid "Launch Arguments"
+msgstr "Argumen Peluncuran"
+
+msgid "Libretro Core"
+msgstr "Core Libretro"
+
+msgid "Look for discs again."
+msgstr "Cari disc lagi."
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "Memeriksa folder permainan Anda. Tidak ada yang dijalankan."
+
+msgid "Mounted disc folder or device"
+msgstr "Folder atau perangkat disc yang dipasang"
+
+msgid "No Disc"
+msgstr "Tanpa Disc"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "Folder data RPCS3 tidak ditemukan. Tambahkan folder permainan Anda sendiri."
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "Tidak ada CD audio, DVD, atau Blu-ray yang ditemukan."
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "Tidak ada core libretro yang ditemukan. Unduh dari opsi permainan, atau pasang core dengan RetroArch."
+
+msgid "No playable disc structure was found at that location."
+msgstr "Tidak ada struktur disc yang dapat diputar di lokasi itu."
+
+msgid "Not Selected"
+msgstr "Tidak Dipilih"
+
+msgid "Offline"
+msgstr "Offline"
+
+msgid "Online"
+msgstr "Online"
+
+msgid "Online ID"
+msgstr "Online ID"
+
+msgid "Open Disc Folder or Device"
+msgstr "Buka Folder atau Perangkat Disc"
+
+msgid "Presence"
+msgstr "Status"
+
+msgid "Preview Music"
+msgstr "Pratinjau Musik"
+
+msgid "Preview Video"
+msgstr "Pratinjau Video"
+
+msgid "Preview music file"
+msgstr "File pratinjau musik"
+
+msgid "Preview video file"
+msgstr "File pratinjau video"
+
+msgid "Refresh Installed Cores"
+msgstr "Segarkan Core Terpasang"
+
+msgid "Release Year"
+msgstr "Tahun Rilis"
+
+msgid "Release year"
+msgstr "Tahun rilis"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "Hapus permainan ini dari pustaka? File-filenya akan disimpan."
+
+msgid "Runner"
+msgstr "Peluncur"
+
+msgid "Saves a picture of the desktop."
+msgstr "Menyimpan gambar desktop."
+
+msgid "Search for Games"
+msgstr "Cari Permainan"
+
+msgid "Section Name"
+msgstr "Nama Bagian"
+
+msgid "Section folder"
+msgstr "Folder bagian"
+
+msgid "Section icon image file"
+msgstr "File gambar ikon bagian"
+
+msgid "Start"
+msgstr "Mulai"
+
+msgid "Start at Login"
+msgstr "Mulai saat Masuk"
+
+msgid "Steam App ID"
+msgstr "Steam App ID"
+
+msgid "Stop searching this folder for games?"
+msgstr "Hentikan pencarian permainan di folder ini?"
+
+msgid "Switch to This User"
+msgstr "Beralih ke Pengguna Ini"
+
+msgid "Take Screenshot"
+msgstr "Ambil Tangkapan Layar"
+
+msgid "The core is running in its own window."
+msgstr "Core berjalan di jendelanya sendiri."
+
+msgid "The folder and its files are kept."
+msgstr "Folder dan file-filenya disimpan."
+
+msgid "The game's files are kept."
+msgstr "File permainan disimpan."
+
+msgid "The setting could not be saved."
+msgstr "Pengaturan tidak dapat disimpan."
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "Data pengguna diarsipkan. Satu pengguna selalu disimpan."
+
+msgid "This item no longer exists."
+msgstr "Item ini sudah tidak ada."
+
+msgid "Working Folder"
+msgstr "Folder Kerja"
+
+msgid "Working folder"
+msgstr "Folder kerja"
+
+msgid "cores found"
+msgstr "core ditemukan"
+
+msgid "games were added."
+msgstr "permainan ditambahkan."

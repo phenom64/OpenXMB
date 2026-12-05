@@ -5505,3 +5505,268 @@ msgstr "इस सिस्टम पर इस कोर के लिए क�
 
 msgid "The core download failed."
 msgstr "कोर डाउनलोड विफल रहा।"
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "आपके किसी फ़ोल्डर के लिए एक नई श्रेणी।"
+
+msgid "About Me"
+msgstr "मेरे बारे में"
+
+msgid "Add Folder"
+msgstr "फ़ोल्डर जोड़ें"
+
+msgid "Add Friend"
+msgstr "दोस्त जोड़ें"
+
+msgid "Add Game"
+msgstr "खेल जोड़ें"
+
+msgid "Add RPCS3 Folders"
+msgstr "RPCS3 फ़ोल्डर जोड़ें"
+
+msgid "Add Section"
+msgstr "अनुभाग जोड़ें"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "इंस्टॉल किए गए RPCS3 के खेल फ़ोल्डर जोड़ता है।"
+
+msgid "Artwork"
+msgstr "आर्टवर्क"
+
+msgid "Avatar Image"
+msgstr "अवतार छवि"
+
+msgid "Avatar image file"
+msgstr "अवतार छवि फ़ाइल"
+
+msgid "Background Image"
+msgstr "पृष्ठभूमि छवि"
+
+msgid "Background image file"
+msgstr "पृष्ठभूमि छवि फ़ाइल"
+
+msgid "Category"
+msgstr "श्रेणी"
+
+msgid "Category name"
+msgstr "श्रेणी का नाम"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "कोई प्रोग्राम, उसके तर्क और आर्टवर्क चुनें।"
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "कोई मौजूदा प्रोग्राम फ़ाइल चुनें, या स्वचालित रूप से खोजने के लिए इसे खाली छोड़ दें।"
+
+msgid "Core"
+msgstr "कोर"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "कोर फ़ाइल या नाम (फ़ाइल प्रकार से चुनने के लिए खाली छोड़ें)"
+
+msgid "Current User"
+msgstr "वर्तमान उपयोगकर्ता"
+
+msgid "Delete this friend?"
+msgstr "यह दोस्त हटाएँ?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "यह अनुभाग हटाएँ? फ़ोल्डर और उसकी फ़ाइलें रखी जाएँगी।"
+
+msgid "Delete this user? Their data will be archived."
+msgstr "यह उपयोगकर्ता हटाएँ? उसका डेटा संग्रहीत किया जाएगा।"
+
+msgid "Emulators found on this computer."
+msgstr "इस कंप्यूटर पर मिले एमुलेटर।"
+
+msgid "Enter a year from 0 to 9999."
+msgstr "0 से 9999 के बीच एक वर्ष दर्ज करें।"
+
+msgid "Error"
+msgstr "त्रुटि"
+
+msgid "Executable file or command"
+msgstr "निष्पादन योग्य फ़ाइल या कमांड"
+
+msgid "Favourite"
+msgstr "पसंदीदा"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "खेलों के लिए खोजे जाने वाले फ़ोल्डर। खेल कभी स्थानांतरित नहीं होते।"
+
+msgid "Friend's name"
+msgstr "दोस्त का नाम"
+
+msgid "Game Content"
+msgstr "खेल सामग्री"
+
+msgid "Game Folders"
+msgstr "खेल फ़ोल्डर"
+
+msgid "Game Runners"
+msgstr "खेल रनर"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "खेल सामग्री फ़ाइल (जिन कोर को इसकी ज़रूरत नहीं, उनके लिए खाली छोड़ें)"
+
+msgid "Game content file or Steam app ID"
+msgstr "खेल सामग्री फ़ाइल या Steam ऐप ID"
+
+msgid "Game folder"
+msgstr "खेल फ़ोल्डर"
+
+msgid "Icon Image"
+msgstr "आइकन छवि"
+
+msgid "Icon image file"
+msgstr "आइकन छवि फ़ाइल"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "खेल की छवियाँ, आपकी अपनी फ़ाइलें या SteamGridDB।"
+
+msgid "Kept on this computer only."
+msgstr "केवल इस कंप्यूटर पर रखा गया।"
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "केवल इस कंप्यूटर पर रखा गया। कुछ भी भेजा नहीं जाता।"
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "कीबोर्ड: तीर कुंजियाँ, Z X A S। F5 सहेजता है, F8 लोड करता है।"
+
+msgid "Launch Arguments"
+msgstr "लॉन्च तर्क"
+
+msgid "Libretro Core"
+msgstr "Libretro कोर"
+
+msgid "Look for discs again."
+msgstr "फिर से डिस्क खोजें।"
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "आपके खेल फ़ोल्डरों में खोजता है। कुछ भी शुरू नहीं होता।"
+
+msgid "Mounted disc folder or device"
+msgstr "माउंट की गई डिस्क फ़ोल्डर या डिवाइस"
+
+msgid "No Disc"
+msgstr "कोई डिस्क नहीं"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "कोई RPCS3 डेटा फ़ोल्डर नहीं मिला। अपना खेल फ़ोल्डर स्वयं जोड़ें।"
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "कोई ऑडियो CD, DVD या Blu-ray नहीं मिली।"
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "कोई libretro कोर नहीं मिला। किसी खेल के विकल्पों से एक डाउनलोड करें, या RetroArch से कोर इंस्टॉल करें।"
+
+msgid "No playable disc structure was found at that location."
+msgstr "उस स्थान पर कोई चलाने योग्य डिस्क संरचना नहीं मिली।"
+
+msgid "Not Selected"
+msgstr "चयनित नहीं"
+
+msgid "Offline"
+msgstr "ऑफ़लाइन"
+
+msgid "Online"
+msgstr "ऑनलाइन"
+
+msgid "Online ID"
+msgstr "ऑनलाइन ID"
+
+msgid "Open Disc Folder or Device"
+msgstr "डिस्क फ़ोल्डर या डिवाइस खोलें"
+
+msgid "Presence"
+msgstr "उपस्थिति"
+
+msgid "Preview Music"
+msgstr "संगीत पूर्वावलोकन"
+
+msgid "Preview Video"
+msgstr "वीडियो पूर्वावलोकन"
+
+msgid "Preview music file"
+msgstr "संगीत पूर्वावलोकन फ़ाइल"
+
+msgid "Preview video file"
+msgstr "वीडियो पूर्वावलोकन फ़ाइल"
+
+msgid "Refresh Installed Cores"
+msgstr "इंस्टॉल किए गए कोर रीफ़्रेश करें"
+
+msgid "Release Year"
+msgstr "रिलीज़ वर्ष"
+
+msgid "Release year"
+msgstr "रिलीज़ वर्ष"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "इस खेल को लाइब्रेरी से हटाएँ? इसकी फ़ाइलें रखी जाएँगी।"
+
+msgid "Runner"
+msgstr "रनर"
+
+msgid "Saves a picture of the desktop."
+msgstr "डेस्कटॉप की तस्वीर सहेजता है।"
+
+msgid "Search for Games"
+msgstr "खेल खोजें"
+
+msgid "Section Name"
+msgstr "अनुभाग का नाम"
+
+msgid "Section folder"
+msgstr "अनुभाग फ़ोल्डर"
+
+msgid "Section icon image file"
+msgstr "अनुभाग आइकन छवि फ़ाइल"
+
+msgid "Start"
+msgstr "शुरू करें"
+
+msgid "Start at Login"
+msgstr "लॉगिन पर शुरू करें"
+
+msgid "Steam App ID"
+msgstr "Steam ऐप ID"
+
+msgid "Stop searching this folder for games?"
+msgstr "इस फ़ोल्डर में खेलों की खोज रोकें?"
+
+msgid "Switch to This User"
+msgstr "इस उपयोगकर्ता पर स्विच करें"
+
+msgid "Take Screenshot"
+msgstr "स्क्रीनशॉट लें"
+
+msgid "The core is running in its own window."
+msgstr "कोर अपनी अलग विंडो में चल रहा है।"
+
+msgid "The folder and its files are kept."
+msgstr "फ़ोल्डर और उसकी फ़ाइलें रखी जाती हैं।"
+
+msgid "The game's files are kept."
+msgstr "खेल की फ़ाइलें रखी जाती हैं।"
+
+msgid "The setting could not be saved."
+msgstr "सेटिंग सहेजी नहीं जा सकी।"
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "उपयोगकर्ता का डेटा संग्रहीत किया जाता है। एक उपयोगकर्ता हमेशा रखा जाता है।"
+
+msgid "This item no longer exists."
+msgstr "यह आइटम अब मौजूद नहीं है।"
+
+msgid "Working Folder"
+msgstr "कार्य फ़ोल्डर"
+
+msgid "Working folder"
+msgstr "कार्य फ़ोल्डर"
+
+msgid "cores found"
+msgstr "कोर मिले"
+
+msgid "games were added."
+msgstr "खेल जोड़े गए।"
