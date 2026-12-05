@@ -239,18 +239,56 @@ inline void push_button(const xmb_canvas& c, auroreengine::gui_renderer& r, floa
 }
 
 // Message-dialog choices are bare labels, not push buttons: the focused one
-// sits in a broad white halo. Around the captured OK (cap height 18 px) the
-// halo fits sRGB white 0.75 * exp(-d / 4.5 px) outside the ink box, which is
-// about 0.55 * exp(-d / 2.5 px) in linear light over the dimmed wave
-// (fitted at the grey of the default theme). Unfocused labels are plain text.
-// The gap between labels was not captured.
+// carries a soft glyph-hugging white bloom (matching PS3's blurred-glyph halo
+// and XMB menu focus glow) over a crisp drop shadow — never a solid pill box.
+// Unfocused labels are plain shadowed text. The gap between labels was not captured.
 inline constexpr float choice_text_size = 24.0F;
 inline constexpr float choice_cap_height = 0.75F; // of the text size
 inline constexpr float choice_gap = 64.0F;
-inline constexpr float choice_halo = 0.55F;
-inline constexpr float choice_halo_falloff = 2.5F;
-// Between the glyphs the captured halo is dimmer than at its edge (165 vs ~190).
-inline constexpr float choice_halo_core = 0.7F;
+
+inline void dialog_shadowed_text(const xmb_canvas& c, std::string_view text, float cx, float baseline,
+                                 float size, float alpha, float glow = 0.0F, bool centered = true) {
+    if(alpha <= 0.001F) return;
+    const float px_size = size * c.scale * config::CONFIG.textScale;
+    const float bx = c.ox + cx * c.scale;
+    const float by = c.oy + baseline * c.scale;
+    if(glow > 0.001F) {
+        // Wide, soft glyph-shaped Gaussian bloom matching the PS3 RenderDoc
+        // dialog capture (sigma ~4.5 px around the actual glyph strokes,
+        // feathering smoothly out to ~10 px with no box/pill silhouette).
+        const float r_outer = 4.8F * c.scale;
+        const float r_diag = 3.4F * c.scale;
+        const float outer_alpha = std::clamp(0.038F * glow, 0.0F, 0.055F) * alpha;
+        const std::array<glm::vec2, 8> outer_ring{{
+            {-r_outer, 0.0F}, {r_outer, 0.0F}, {0.0F, -r_outer}, {0.0F, r_outer},
+            {-r_diag, -r_diag}, {r_diag, -r_diag}, {-r_diag, r_diag}, {r_diag, r_diag}
+        }};
+        for(const auto& off : outer_ring) {
+            c.renderer.draw_text_pixels(
+                text, bx + off.x, by + off.y, px_size,
+                {1.0F, 1.0F, 1.0F, outer_alpha}, 0.0F, 2.0F * glow, centered);
+        }
+        const float r_mid = 2.0F * c.scale;
+        const float mid_alpha = std::clamp(0.068F * glow, 0.0F, 0.095F) * alpha;
+        const std::array<glm::vec2, 4> mid_ring{{
+            {-r_mid, -r_mid}, {r_mid, -r_mid}, {-r_mid, r_mid}, {r_mid, r_mid}
+        }};
+        for(const auto& off : mid_ring) {
+            c.renderer.draw_text_pixels(
+                text, bx + off.x, by + off.y, px_size,
+                {1.0F, 1.0F, 1.0F, mid_alpha}, 0.0F, 1.6F * glow, centered);
+        }
+    }
+    // Crisp dark drop shadow offset (+1.6, +2.0) px matching PS3 XMB dialog text.
+    // Slightly softened when focused so the glyph stays sharp against its bloom.
+    const float shadow_alpha = (glow > 0.001F ? 0.45F : 0.84F) * alpha;
+    c.renderer.draw_text_pixels(
+        text, bx + 1.6F * c.scale, by + 2.0F * c.scale, px_size,
+        {0.0F, 0.0F, 0.0F, shadow_alpha}, 0.0F, 0.35F, centered);
+    c.renderer.draw_text_pixels(
+        text, bx, by, px_size,
+        {1.0F, 1.0F, 1.0F, alpha}, 0.85F, 1.05F * glow, centered);
+}
 
 inline void text_choice_row(const xmb_canvas& c, auroreengine::gui_renderer& r, float cx, float baseline,
                             const auto& labels, std::size_t focused, float pressed, float alpha) {
@@ -262,12 +300,12 @@ inline void text_choice_row(const xmb_canvas& c, auroreengine::gui_renderer& r, 
     std::size_t index = 0;
     for(const auto& label : labels) {
         const float w = r.text_width_pixels(label, pixels) / c.scale;
+        float glow = 0.0F;
         if(index == focused) {
-            const float level = choice_halo * (1.0F - 0.6F * std::clamp(pressed, 0.0F, 1.0F));
-            const float cap = choice_text_size * choice_cap_height * config::CONFIG.textScale;
-            c.glow(x, baseline - cap, w, cap, {1, 1, 1, level * alpha}, cap * 0.5F, choice_halo_falloff, choice_halo_core);
+            const float breath = 0.78F + 0.22F * focus_breath();
+            glow = breath * (1.0F - 0.65F * std::clamp(pressed, 0.0F, 1.0F));
         }
-        c.text(label, x + w * 0.5F, baseline, choice_text_size, {1, 1, 1, alpha}, 0.0F, true);
+        dialog_shadowed_text(c, label, x + w * 0.5F, baseline, choice_text_size, alpha, glow, true);
         x += w + choice_gap;
         ++index;
     }
