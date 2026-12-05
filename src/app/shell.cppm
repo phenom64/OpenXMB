@@ -148,6 +148,8 @@ namespace app
             void queue_panel(std::string name) { pending_panel = std::move(name); }
             // True while a launched game has not yet taken over from the shell.
             [[nodiscard]] bool launch_pending() const;
+            // Play, for the OpenXMB wordmark; null if the face failed to load.
+            [[nodiscard]] font_renderer* wordmark_font() const { return wordmark_font_render.get(); }
             // Plays the game launch sequence (wave swoop, particle burst, wordmark, cue).
             void start_gameboot();
             void queue_media(std::filesystem::path path) { pending_media = std::move(path); }
@@ -346,6 +348,7 @@ namespace app
             using time_point = std::chrono::time_point<std::chrono::steady_clock>;
 
             std::unique_ptr<font_renderer> font_render;
+            std::unique_ptr<font_renderer> wordmark_font_render;
             std::unique_ptr<image_renderer> image_render;
             std::unique_ptr<simple_renderer> simple_render;
             std::unique_ptr<render::wave_renderer> wave_render;
