@@ -3769,6 +3769,13 @@ namespace app
                     break;
                 } else if(step.starts_with("panel=")) {
                     queue_panel(std::string(step.substr(6)));
+                } else if(step.starts_with("message=")) {
+                    // Capture fixtures for the dialog chrome.
+                    const auto kind=step.substr(8);
+                    std::vector<std::string> choices{"OK"};
+                    if(kind=="yesno") choices={"Yes","No"};
+                    emplace_overlay<app::message_overlay>("Delete",
+                        "Are you sure you want to delete this saved data?", std::move(choices));
                 } else if(step=="gameboot") {
                     start_gameboot();
                 } else if(step=="in-game") {
