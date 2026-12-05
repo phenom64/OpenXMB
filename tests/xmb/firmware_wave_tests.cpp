@@ -109,15 +109,16 @@ int main() {
   const auto cb1 = resolve_firmware_preset(FirmwareScenePreset::coldboot1, 12.0F);
   require(cb1.bg_colour1[0] < 0.01F && near(cb1.particle_global_alpha, 0.0F),
           "coldboot1 has black background and hidden particles");
-  require(cb1.fresnel > 1.0F && cb1.ribbon_colour3[0] > 0.5F,
-          "coldboot1 has crisp high-Fresnel silver rim");
+  require(cb1.fresnel > 1.0F && near(cb1.ribbon_colour3[0], 0.0F),
+          "coldboot1 starts from pure black ribbon matching override/coldboot1/BACKGROUND.mnu");
 
   const auto cb2 = resolve_firmware_preset(FirmwareScenePreset::coldboot2, 12.0F);
   require(cb2.bg_colour1[0] > 0.7F && near(cb2.particle_global_alpha, 0.0F),
           "coldboot2 reveals month background before particles appear");
 
-  const auto cb_early = resolve_firmware_coldboot_scene(1.0, 12.0F);
-  require(cb_early.bg_colour1[0] < 0.01F, "coldboot at 1.0s holds coldboot1");
+  const auto cb_early = resolve_firmware_coldboot_scene(1.5, 12.0F);
+  require(cb_early.bg_colour1[0] < 0.01F && cb_early.ribbon_colour3[0] > 0.10F,
+          "coldboot at 1.5s emerges silver ribbon over black sky");
   const auto cb_mid = resolve_firmware_coldboot_scene(4.2, 12.0F);
   require(cb_mid.bg_colour1[0] > 0.1F && cb_mid.bg_colour1[0] < cb2.bg_colour1[0],
           "coldboot at 4.2s smoothly blends coldboot1 -> coldboot2");

@@ -118,6 +118,7 @@ import openxmb.render;
 import openxmb.debug;
 import openxmb.utils;
 import openxmb.xmb.captured_wave_renderer;
+import openxmb.xmb.firmware_glass_icon_renderer;
 import openxmb.xmb.firmware_wave_renderer;
 import openxmb.xmb.monthly_background_renderer;
 import :startup_overlay;
@@ -510,6 +511,8 @@ namespace app
 #endif
         wave_render = std::make_unique<render::wave_renderer>(device, allocator, win->swapchainExtent);
         procedural_wave_render = std::make_unique<render::procedural_wave_renderer>(device, allocator, win->swapchainExtent);
+        firmware_glass_icon_render =
+            std::make_unique<openxmb::xmb::FirmwareGlassIconRenderer>(device, win->swapchainExtent);
         firmware_wave_render =
             std::make_unique<openxmb::xmb::FirmwareWaveRenderer>(device, allocator, win->swapchainExtent);
         monthly_background_render =
@@ -571,6 +574,13 @@ namespace app
         video_background_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
 #endif
         procedural_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+        try {
+            firmware_glass_icon_render->preload(
+                {shellRenderPass.get()}, win->config.sampleCount,
+                win->pipelineCache.get());
+        } catch(const std::exception& error) {
+            spdlog::error("Firmware glass icon pipeline initialization failed ({}); using engine fallback", error.what());
+        }
         try {
             firmware_wave_render->preload(
                 {backgroundRenderPass.get()}, win->config.sampleCount,
@@ -828,6 +838,11 @@ namespace app
 #endif
             procedural_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
             try {
+                firmware_glass_icon_render->preload({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+            } catch(const std::exception& error) {
+                spdlog::error("Firmware glass icon pipeline recreation failed ({})", error.what());
+            }
+            try {
                 firmware_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
                 firmware_wave_failed = false;
             } catch(const std::exception& error) {
@@ -837,6 +852,9 @@ namespace app
             renderPassSamples = win->config.sampleCount;
         }
         procedural_wave_render->prepare(static_cast<int>(swapchainImages.size()));
+        if(firmware_glass_icon_render && firmware_glass_icon_render->ready()) {
+            firmware_glass_icon_render->prepare(static_cast<int>(swapchainImages.size()), win->swapchainExtent);
+        }
         if(firmware_wave_render && !firmware_wave_failed) {
             firmware_wave_render->prepare(static_cast<int>(swapchainImages.size()), win->swapchainExtent);
         }
@@ -1170,7 +1188,7 @@ namespace app
                 fw_input.local_hour = day_night_hour;
                 fw_input.wave_seconds = config::CONFIG.enabled("power.reduced.motion", false)
                     ? 0.0
-                    : fixed_wave_seconds_from_environment().value_or(boot.wave_boot_time_seconds);
+                    : fixed_wave_seconds_from_environment().value_or(launch_seconds);
                 fw_input.waves_enabled = config::CONFIG.wavesEnabled && procedural_wave_render->waves_enabled;
                 fw_input.particles_enabled = config::CONFIG.particlesEnabled &&
                     !config::CONFIG.enabled("power.reduced.motion", false) &&
@@ -1867,14 +1885,24 @@ namespace app
                 ctx.draw_rect(glm::vec2{0.0F, 0.0F}, glm::vec2{1.0F, 1.0F},
                     glm::vec4{0.0F, 0.0F, 0.0F, menu_dim_alpha});
             }
-            image_render->setGlassBackground(compositedBackgroundView);
-            image_render->setGlassMaterial(
+            const auto glass_amb_view =
                 iconGlassAmbientTexture && iconGlassAmbientTexture->loaded
                     ? iconGlassAmbientTexture->imageView.get()
-                    : vk::ImageView{},
+                    : vk::ImageView{};
+            const auto glass_env_view =
                 iconGlassEnvironmentTexture && iconGlassEnvironmentTexture->loaded
                     ? iconGlassEnvironmentTexture->imageView.get()
-                    : vk::ImageView{});
+                    : vk::ImageView{};
+            image_render->setGlassBackground(compositedBackgroundView);
+            image_render->setGlassMaterial(glass_amb_view, glass_env_view);
+            if(firmware_glass_icon_render && firmware_glass_icon_render->ready()) {
+                firmware_glass_icon_render->begin_frame(
+                    commandBuffer, static_cast<int>(frame), shellRenderPass.get(),
+                    compositedBackgroundView, glass_amb_view, glass_env_view);
+                openxmb::xmb::FirmwareGlassIconRenderer::set_active(firmware_glass_icon_render.get());
+            } else {
+                openxmb::xmb::FirmwareGlassIconRenderer::set_active(nullptr);
+            }
 
             // Interface/FX debug overlays: draw font atlas for verification
             if(openxmb::debug::interfacefx_debug) {
@@ -2010,7 +2038,16 @@ namespace app
                 if(!pushed_zoom) renderer.push_zoom(1.0F - 0.1F * recede);
             }
             // Render the entire XMB UI (menu + time + news) within the zoom scope
+            float menu_glass_alpha = startup_reveal;
+            if(shell_fade_transition || fading_out_message) {
+                menu_glass_alpha *= (1.0f - static_cast<float>(dir_progress));
+            }
+            if(recede > 0.0F) {
+                menu_glass_alpha *= (1.0F - 0.65F * recede);
+            }
+            if(firmware_glass_icon_render) firmware_glass_icon_render->set_color_scale(menu_glass_alpha);
             menu.render(renderer);
+            if(firmware_glass_icon_render) firmware_glass_icon_render->set_color_scale(1.0F);
             if(recede > 0.0F) {
                 if(!pushed_zoom) renderer.pop_zoom();
                 renderer.pop_color();

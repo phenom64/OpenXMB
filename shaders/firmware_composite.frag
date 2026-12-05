@@ -47,9 +47,9 @@ vec3 sample_bg_bicubic(vec2 uv) {
 }
 
 void main() {
-    // Ribbon lookup with exact _ScreenOffset = (0.25, 0.25)
+    // Ribbon lookup with exact _ScreenOffset = (0.25, 0.25) and PS3 8-bit rt_e163 hardware ceiling (17/32 = 0.53125)
     vec2 rib_uv = (gl_FragCoord.xy + vec2(0.25)) * pc.resolution.zw;
-    float L = (pc.hdr.w > 0.5) ? texture(u_Ribbon, rib_uv).r : 0.0;
+    float L = (pc.hdr.w > 0.5) ? min(texture(u_Ribbon, rib_uv).r, 0.53125) : 0.0;
 
     // Background texture has row 0 = bottom horizon, row 31 = top sky; flip V from Vulkan top-down UV
     vec2 bg_uv = vec2(in_uv.x, 1.0 - in_uv.y);

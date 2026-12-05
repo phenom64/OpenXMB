@@ -69,7 +69,8 @@ void main() {
         float blur = clamp(v_tex2.x + v_tex2.y, 0.0, 1.0);
         float r = length((v_tex0 - 0.5) * 2.0);
         float w = 0.05 + 0.6345 * blur;
-        float disc = 1.0 - smoothstep(0.5 - w, 0.5 + w, r);
+        float aa = max(w, fwidth(r) * 0.85);
+        float disc = 1.0 - smoothstep(0.5 - aa, 0.5 + aa, r);
         float fuzz = mix(0.85, u.near_control.y, blur_near);
         float ring = 1.0 - exp(-disc * fuzz);
         float shape = mix(disc, ring, blur);

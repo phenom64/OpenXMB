@@ -559,6 +559,7 @@ set(XMS_MODULE_SOURCES
   src/render/components/procedural_wave_renderer.cppm
   src/xmb/presentation/root_scene.cppm
   src/xmb/renderer/captured_wave_renderer.cppm
+  src/xmb/renderer/firmware_glass_icon_renderer.cppm
   src/xmb/renderer/firmware_wave_renderer.cppm
   src/xmb/renderer/monthly_background_renderer.cppm
   src/xmb/renderer/settings_scene_renderer.cppm
@@ -621,6 +622,8 @@ set(XMS_SHADERS
   shaders/firmware_present.frag
   shaders/firmware_particles.vert
   shaders/firmware_particles.frag
+  shaders/firmware_glass_icon.vert
+  shaders/firmware_glass_icon.frag
   shaders/yuv420p_decode.comp
 )
 

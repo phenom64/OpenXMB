@@ -130,8 +130,8 @@ constexpr float kCameraZ = 2.0F;
   s.fovy_deg = 71.796F;
   s.bg_colour1 = {0.0021302F, 0.00213025F, 0.00213032F};
   s.bg_colour2 = {0.00213051F, 0.00213051F, 0.00213082F};
-  s.ribbon_colour3 = {0.82F, 0.82F, 0.85F}; // silver rim emerges cleanly on black
-  s.ribbon_colour4 = {0.90F, 0.90F, 0.92F};
+  s.ribbon_colour3 = {0.0F, 0.0F, 0.0F};
+  s.ribbon_colour4 = {0.0F, 0.0F, 0.0F};
   s.night_blend = 1.0F;
   s.night2day_begin = 4.0F;
   s.night2day_end = 6.0F;
@@ -554,13 +554,28 @@ FirmwareSceneParams resolve_firmware_coldboot_scene(double boot_elapsed_seconds,
     return u * u * (3.0F - 2.0F * u);
   };
 
-  // 0.0s..2.0s: coldboot1 (high-Fresnel silver rim on near-black, glare 1.74, particles off)
-  if (t < 2.0) {
+  // 0.0s..0.8s: coldboot1 pure black before ribbon emerges
+  if (t < 0.8) {
     return cb1;
   }
-  // 2.0s..6.4s: smooth morph coldboot1 -> coldboot2 (monthly sky exposes alongside identity bloom)
+  // 0.8s..2.2s: silver Fresnel ribbon emerges softly on pure black sky
+  if (t < 2.2) {
+    FirmwareSceneParams out = cb1;
+    const float r_t = smoothstep((t - 0.8) / 1.4);
+    out.ribbon_colour3 = lerp3(cb1.ribbon_colour3, cb2.ribbon_colour3, r_t * 0.55F);
+    out.ribbon_colour4 = lerp3(cb1.ribbon_colour4, cb2.ribbon_colour4, r_t * 0.55F);
+    out.glare_thresh = lerpf(0.68F, 0.72F, r_t);
+    out.glare_level = lerpf(0.75F, 1.0F, r_t);
+    return out;
+  }
+  // 2.2s..6.4s: smooth morph into coldboot2 (monthly sky exposes alongside identity bloom)
   if (t < 6.4) {
-    return lerp_scene(cb1, cb2, smoothstep((t - 2.0) / 4.4));
+    FirmwareSceneParams mid = cb1;
+    mid.ribbon_colour3 = lerp3(cb1.ribbon_colour3, cb2.ribbon_colour3, 0.55F);
+    mid.ribbon_colour4 = lerp3(cb1.ribbon_colour4, cb2.ribbon_colour4, 0.55F);
+    mid.glare_thresh = 0.72F;
+    mid.glare_level = 1.0F;
+    return lerp_scene(mid, cb2, smoothstep((t - 2.2) / 4.2));
   }
   // 6.4s..15.9s: hold coldboot2 (month's standard daylight look through warning screen)
   if (t < 15.9) {
@@ -812,7 +827,7 @@ std::array<float, 6> compute_firmware_glare_weights(float glare_level,
     denom += pm;
     pm *= p;
   }
-  const float scale = (glare_level * glare_level) / std::max(denom, 1e-6F);
+  const float scale = (0.35F * std::max(glare_level, 0.0F)) / std::max(denom, 1e-6F);
   pm = 1.0F;
   for (int m = 0; m < 6; ++m) {
     w[static_cast<std::size_t>(m)] = scale * pm;
@@ -871,19 +886,19 @@ void FirmwareWaveSimulation::reset() noexcept {
   ui_wind_vel_ = {0.0F, 0.0F};
   ui_wind_brownian_ = 0.0F;
   last_seconds_ = -1.0;
+  sim_accum_ = 0.0;
   sim_ffd_time_ = 0.0F;
   initialized_ = false;
 }
 
 void FirmwareWaveSimulation::inject_ui_wind(float dir_x, float dir_y,
                                             float strength) noexcept {
-  // Exact PARTICLES_UI.mnu constants: icon wind = 11.3877, brownian = 0.60
-  constexpr float kIconWind = 11.3877F;
-  constexpr float kUiBrownian = 0.60F;
-  const float s = std::clamp(strength, 0.0F, 3.0F);
-  ui_wind_vel_[0] = std::clamp(ui_wind_vel_[0] + dir_x * kIconWind * s, -24.0F, 24.0F);
-  ui_wind_vel_[1] = std::clamp(ui_wind_vel_[1] + dir_y * kIconWind * s, -24.0F, 24.0F);
-  ui_wind_brownian_ = std::min(ui_wind_brownian_ + kUiBrownian * s, 2.5F);
+  // Subtle PARTICLES_UI.mnu breeze scaled to world-space particle velocity so
+  // navigation gently swirls stardust without blowing it out of the ribbon band.
+  const float s = std::clamp(strength, 0.0F, 2.0F);
+  ui_wind_vel_[0] = std::clamp(ui_wind_vel_[0] + dir_x * 0.45F * s, -1.2F, 1.2F);
+  ui_wind_vel_[1] = std::clamp(ui_wind_vel_[1] + dir_y * 0.22F * s, -0.6F, 0.6F);
+  ui_wind_brownian_ = std::min(ui_wind_brownian_ + 0.14F * s, 0.55F);
 }
 
 float FirmwareWaveSimulation::next_rand_neg1_to_1() noexcept {
@@ -965,9 +980,9 @@ void FirmwareWaveSimulation::step_cloth(const FirmwareSceneParams &scene,
       force[i1][2] -= fz;
     }
   }
-  // Structural springs along a: PS3's b=18 driven edge has mean row spacing 0.167,
-  // so keeping rest spacing ~0.18 preserves PS3's exact |nrm| (~1.03) and r0w (~0.072)
-  constexpr float kRestA = 0.18F;
+  // Structural springs along a: keep the 19 rows folded into PS3's sleek ~200px
+  // horizontal silk veil rather than expanding vertically across the screen.
+  constexpr float kRestA = 0.085F;
   for (int a = 0; a < N - 1; ++a) {
     for (int b = 0; b < N; ++b) {
       const std::size_t i0 = static_cast<std::size_t>(a * N + b);
@@ -976,7 +991,7 @@ void FirmwareWaveSimulation::step_cloth(const FirmwareSceneParams &scene,
       const float dy = cloth_pos_[i1][1] - cloth_pos_[i0][1];
       const float dz = cloth_pos_[i1][2] - cloth_pos_[i0][2];
       const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-      const float scale = (k_a * 0.45F) * (1.0F - kRestA / std::max(dist, 1e-5F));
+      const float scale = (k_a * 0.55F) * (1.0F - kRestA / std::max(dist, 1e-5F));
       const float fx = dx * scale;
       const float fy = dy * scale;
       const float fz = dz * scale;
@@ -989,9 +1004,9 @@ void FirmwareWaveSimulation::step_cloth(const FirmwareSceneParams &scene,
     }
   }
 
-  // Stream tension toward +X (END_X = 3.0) + subtle 3D fold perturbation calibrated to
-  // PS3 capA statistics (|nrm| mean ~1.03, r0w median ~0.072, NDC y in [-0.21, +0.45])
-  const float damp = 1.0F - std::clamp(scene.damping * 200.0F, 0.012F, 0.04F);
+  // Stream tension toward +X (END_X = 3.0) + subtle 3D silk pleats calibrated to
+  // PS3 capA statistics (|nrm| p50 ~0.92, r0w p50 ~0.072, NDC y p10..p90 [-0.13, +0.34])
+  const float damp = 1.0F - std::clamp(scene.damping * 240.0F, 0.018F, 0.05F);
   for (int a = 0; a < N; ++a) {
     const float fa = static_cast<float>(a);
     for (int b = 0; b < N - 1; ++b) {
@@ -999,16 +1014,16 @@ void FirmwareWaveSimulation::step_cloth(const FirmwareSceneParams &scene,
       const float frac = static_cast<float>(18 - b) / 18.0F;
       const std::size_t idx = static_cast<std::size_t>(a * N + b);
       const float target_x = frac * (scene.end_amp[0] * 1.09F);
-      const float target_y = -0.18F + 0.36F * frac;
-      const float fx = force[idx][0] + 0.06F * (target_x - cloth_pos_[idx][0]) + 0.012F;
+      const float target_y = -0.10F + 0.14F * frac;
+      const float fx = force[idx][0] + 0.065F * (target_x - cloth_pos_[idx][0]) + 0.012F;
       const float fy = force[idx][1] +
-                       0.045F * (target_y - cloth_pos_[idx][1]) +
-                       pert * (0.28F * std::cos((11.0F / 19.0F) * fa + 0.24F * fb - 0.85F * ffd_time) +
-                               0.14F * std::sin((22.0F / 19.0F) * fa - 0.31F * fb + 0.55F * ffd_time));
+                       0.085F * (target_y - cloth_pos_[idx][1]) +
+                       pert * (0.14F * std::cos((11.0F / 19.0F) * fa + 0.24F * fb - 0.72F * ffd_time) +
+                               0.06F * std::sin((22.0F / 19.0F) * fa - 0.31F * fb + 0.45F * ffd_time));
       const float fz = force[idx][2] +
-                       0.030F * (0.20F - cloth_pos_[idx][2]) +
-                       pert * (0.75F * std::cos((15.0F / 19.0F) * fa - 0.32F * fb + 0.72F * ffd_time) +
-                               0.35F * std::sin((26.0F / 19.0F) * fa + 0.26F * fb - 0.48F * ffd_time));
+                       0.040F * (0.20F - cloth_pos_[idx][2]) +
+                       pert * (0.48F * std::cos((15.0F / 19.0F) * fa - 0.32F * fb + 0.60F * ffd_time) +
+                               0.22F * std::sin((26.0F / 19.0F) * fa + 0.26F * fb - 0.40F * ffd_time));
       cloth_vel_[idx][0] = (cloth_vel_[idx][0] + fx * kSubDt) * damp;
       cloth_vel_[idx][1] = (cloth_vel_[idx][1] + fy * kSubDt) * damp;
       cloth_vel_[idx][2] = (cloth_vel_[idx][2] + fz * kSubDt) * damp;
@@ -1227,8 +1242,8 @@ void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams & /*scene*
   constexpr float kConeRad = 51.8695F * kDegToRad;
 
   constexpr float kMinX = -10.5F, kMaxX = 10.5F;
-  constexpr float kMinY = -3.8F, kMaxY = 3.8F;
-  constexpr float kMinZ = -12.0F, kMaxZ = -2.0F;
+  constexpr float kMinY = -2.2F, kMaxY = 2.4F;
+  constexpr float kMinZ = -9.5F, kMaxZ = -3.4F;
 
   // 1. Emit new particles into dead slots along the ribbon's world-space surface
   emit_accum_ += kEmitPerFrame;
@@ -1266,8 +1281,10 @@ void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams & /*scene*
       const float r1 = lerpf(p10[static_cast<std::size_t>(k)], p11[static_cast<std::size_t>(k)], ub);
       p.pos[static_cast<std::size_t>(k)] = lerpf(r0, r1, ua);
     }
-    // Slight depth jitter matching observed capA z in [-8.95, -2.28]
-    p.pos[2] = std::clamp(p.pos[2] + next_rand_neg1_to_1() * 1.45F, -9.2F, -2.35F);
+    // Match PS3 capA particle depth distribution (p10=-7.65, p50=-6.30, p90=-5.02)
+    // with only rare (~3%) near-camera bokeh floaters so corners aren't cluttered.
+    const float z_spread = (next_rand_0_to_1() < 0.03F) ? 2.2F : 1.05F;
+    p.pos[2] = std::clamp(p.pos[2] + next_rand_neg1_to_1() * z_spread, -8.95F, -3.75F);
 
     // Local surface normal from patch tangents
     const std::array<float, 3> da{p10[0] - p00[0], p10[1] - p00[1], p10[2] - p00[2]};
@@ -1288,7 +1305,7 @@ void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams & /*scene*
     const float azim = next_rand_0_to_1() * 2.0F * kPi;
     const float sc = std::sin(cone_ang);
     const float cc = std::cos(cone_ang);
-    const float speed = (kEmitVelMin + next_rand_0_to_1() * kEmitVelVar) * kEmitVelMul * 8.0F;
+    const float speed = (kEmitVelMin + next_rand_0_to_1() * kEmitVelVar) * kEmitVelMul;
     p.vel = {
         (n[0] * cc + std::cos(azim) * sc) * speed,
         (n[1] * cc + std::sin(azim) * sc) * speed,
@@ -1324,7 +1341,9 @@ void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams & /*scene*
     const float bz = next_rand_neg1_to_1() * extra_brownian * 0.25F;
 
     p.vel[0] += (bx + wx - kFriction * p.vel[0]) * kDt;
-    p.vel[1] += (kGravityY + by + wy - kFriction * p.vel[1]) * kDt;
+    // Gentle vertical tether keeps stardust concentrated along the ribbon band (PS3 y p05..p95 = 313..629px)
+    const float y_restore = -0.18F * (p.pos[1] - 0.15F);
+    p.vel[1] += (kGravityY + by + wy + y_restore - kFriction * p.vel[1]) * kDt;
     p.vel[2] += (bz - kFriction * p.vel[2]) * kDt;
 
     p.pos[0] += p.vel[0] * kDt;
@@ -1407,27 +1426,27 @@ void FirmwareWaveSimulation::update(double seconds,
     sim_ffd_time_ = target_ffd;
     evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
     last_seconds_ = safe_sec;
+    sim_accum_ = 0.0;
     initialized_ = true;
     return;
   }
 
-  // Incremental live 60Hz-paced stepping (frozen timestamps hold exact frame)
+  // Exact 60Hz fixed-timestep accumulator so 30/60/115/240fps all run at 1:1 PS3 speed
   const double delta = safe_sec - last_seconds_;
   if (delta <= 1e-7) {
     return;
   }
-  const int ticks = std::clamp(static_cast<int>(std::round(delta * 60.0)), 1, 8);
-  const float per_tick_ffd = static_cast<float>(delta) * ffd_rate / static_cast<float>(ticks);
-  for (int t = 0; t < ticks; ++t) {
-    sim_ffd_time_ += per_tick_ffd;
+  constexpr double kFixedStep = 1.0 / 60.0;
+  sim_accum_ = std::min(sim_accum_ + delta, 8.0 * kFixedStep);
+  sim_ffd_time_ += static_cast<float>(delta) * ffd_rate;
+  while (sim_accum_ >= kFixedStep) {
     step_cloth(scene, sim_ffd_time_);
-  }
-  evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
-  if (simulate_particles) {
-    for (int t = 0; t < ticks; ++t) {
+    if (simulate_particles) {
       step_particles(scene);
     }
+    sim_accum_ -= kFixedStep;
   }
+  evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
   last_seconds_ = safe_sec;
 }
 

@@ -17,6 +17,7 @@ import auroreengine;
 import glm;
 import openxmb.config;
 import openxmb.utils;
+import openxmb.xmb.firmware_glass_icon_renderer;
 import vulkan_hpp;
 export namespace app {
 // One contained design space for every XMB scene. Text uses baseline anchors.
@@ -96,7 +97,7 @@ struct xmb_canvas {
             w*scale/renderer.frame_size.height,h*scale/renderer.frame_size.height,color);
     }
     void glass_image(const auroreengine::texture& t,float x,float y,float w,float h,glm::vec4 color) const {
-        renderer.draw_image_glass(t,(ox+x*scale)/renderer.frame_size.width,(oy+y*scale)/renderer.frame_size.height,
+        openxmb::xmb::draw_firmware_glass_icon(renderer,t,(ox+x*scale)/renderer.frame_size.width,(oy+y*scale)/renderer.frame_size.height,
             w*scale/renderer.frame_size.height,h*scale/renderer.frame_size.height,color);
     }
     static float pulse() {

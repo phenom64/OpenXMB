@@ -15,6 +15,7 @@ export module openxmb.xmb.settings_scene_renderer;
 
 import auroreengine;
 import openxmb.utils;
+import openxmb.xmb.firmware_glass_icon_renderer;
 import glm;
 
 export namespace openxmb::xmb {
@@ -112,7 +113,7 @@ void draw_icon(auroreengine::gui_renderer &renderer,
   const auto tint =
       glm::vec4(utils::xmb_icon_colour(openxmb::xmb::wall_clock_now()), static_cast<float>(glass ? glass_alpha : row.alpha));
   if (glass && icon.glass_texture != nullptr && icon.glass_texture->loaded)
-    renderer.draw_image_glass(*icon.glass_texture, x, y, extent, extent, tint);
+    draw_firmware_glass_icon(renderer, *icon.glass_texture, x, y, extent, extent, tint);
   else if (icon.texture != nullptr)
     renderer.draw_image_a(*icon.texture, x, y, extent, extent, tint);
 }

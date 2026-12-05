@@ -114,7 +114,7 @@ private:
     std::array<float, 16> mvp{};
     std::array<float, 16> light_pack{};
     std::array<float, 4> front_facing_quat{0.0F, 0.0F, 0.0F, 1.0F};
-    std::array<float, 4> particle_size{0.0536233F, 0.0772033F, 0.874062F, 0.0F};
+    std::array<float, 4> particle_size{0.0464771F, 0.0772033F, 0.874062F, 0.0F};
     std::array<float, 4> focus{4.80505F, 6.12435F, 12.8327F, 16.37399F};
     std::array<float, 4> focus_curves{2.47206F, 1.83324F, 71.846F * 3.14159265359F / 180.0F, 0.0F};
     std::array<float, 4> near_control{13.19F, 3.79F, 0.722F, 0.0F};
@@ -123,7 +123,7 @@ private:
     std::array<float, 4> glare{0.159705F, 5.44386F, 0.99F, 4.44F};
     std::array<float, 4> life_bounds_min{-10.5F, -3.8F, -12.0F, 0.0F};
     std::array<float, 4> life_bounds_max{10.5F, 3.8F, -2.0F, 0.0F};
-    std::array<float, 4> color_gamma{1.0F, 1.0F, 1.0F, 1.0F};
+    std::array<float, 4> color_gamma{1.0F, 0.96F, 0.91F, 0.72F};
     std::array<float, 4> pass_params{1.0F, 0.0F, 1.0F, 0.0F};
   };
 
@@ -1073,7 +1073,7 @@ void FirmwareWaveRenderer::prerender(vk::CommandBuffer cmd, int frame_index,
       cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pl_ribbon_.get(), 0, f.ribbon_set, {});
       const RibbonPush push{
           .line_params = {scene.mipmap_bias, scene.brightness, scene.fresnel, scene.thinness},
-          .extra = {scene.spacing, input.ribbon_gain, 0.0F, 0.0F},
+          .extra = {scene.spacing, input.ribbon_gain, scene.falloff, 0.0F},
       };
       cmd.pushConstants(pl_ribbon_.get(),
                         vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,

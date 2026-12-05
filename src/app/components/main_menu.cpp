@@ -55,6 +55,7 @@ import vulkan_hpp;
 import vma;
 import auroreengine;
 import openxmb.xmb.root_scene;
+import openxmb.xmb.firmware_glass_icon_renderer;
 import openxmb.xmb.settings_scene_renderer;
 
 import openxmb.config;
@@ -655,7 +656,7 @@ void draw_icon(
         glm::vec4(colour,
             static_cast<float>(alpha * xmb_web_icon_glass_alpha));
     if(config::CONFIG.iconGlassRefraction && glass_texture != nullptr && glass_texture->loaded) {
-        renderer.draw_image_glass(*glass_texture, x, y, width, height, tint);
+        openxmb::xmb::draw_firmware_glass_icon(renderer, *glass_texture, x, y, width, height, tint);
     } else {
         const auto flat_alpha =
             extent >= kActiveItemIconExtent - 0.5
@@ -679,7 +680,7 @@ void draw_normalized_icon(
 ) {
     tint *= glm::vec4(utils::xmb_icon_colour(openxmb::xmb::wall_clock_now()), 1.0F);
     if(config::CONFIG.iconGlassRefraction && glass_texture != nullptr && glass_texture->loaded) {
-        renderer.draw_image_glass(*glass_texture, x, y,
+        openxmb::xmb::draw_firmware_glass_icon(renderer, *glass_texture, x, y,
             static_cast<float>(width), static_cast<float>(height), tint);
     } else {
         renderer.draw_image_a(texture, x, y,

@@ -271,6 +271,7 @@ private:
   float ui_wind_brownian_{0.0F};
 
   double last_seconds_{-1.0};
+  double sim_accum_{0.0};
   float sim_ffd_time_{0.0F};
   bool initialized_{false};
 };
