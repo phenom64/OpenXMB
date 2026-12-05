@@ -126,10 +126,16 @@ inline constexpr float focus_breath_period = 7.0F / 6.0F;
     return {1, 1, 1, light_alpha(srgb_alpha) * alpha};
 }
 
+// The PS3 message dialog (RenderDoc capture, 1920x1080) darkens the blurred
+// frame to 0.545 of its level and draws one-pixel, full-width dividers at
+// sRGB white 0.745 (190 over black, 193 over the red theme).
+inline constexpr float message_shade = 0.455F;
+inline constexpr float divider_level = 0.745F;
+
 inline void divider_frame(const xmb_canvas& c, float alpha) {
     const float hairline=std::max(1.0F,1.0F/c.scale);
-    c.rect(0, divider_top_y, 1920, hairline, light(0.70F, alpha));
-    c.rect(0, divider_bottom_y, 1920, hairline, light(0.70F, alpha));
+    c.rect(0, divider_top_y, 1920, hairline, light(divider_level, alpha));
+    c.rect(0, divider_bottom_y, 1920, hairline, light(divider_level, alpha));
 }
 
 // Rim with an inner glow: sRGB white alpha `rim` along the edge, decaying
@@ -228,6 +234,39 @@ inline void push_button(const xmb_canvas& c, auroreengine::gui_renderer& r, floa
     const auto metrics = r.text_line_metrics_pixels(pixels) / c.scale;
     const float baseline = y + button_height * 0.5F + (metrics.x - metrics.y) * 0.5F;
     c.text(label, x + w * 0.5F, baseline, button_text_size, {1, 1, 1, a}, 0, true);
+}
+
+// Message-dialog choices are bare labels, not push buttons: the focused one
+// sits in a broad white halo. Around the captured OK (cap height 18 px) the
+// halo fits sRGB white 0.75 * exp(-d / 4.5 px) outside the ink box, which is
+// about 0.55 * exp(-d / 2.5 px) in linear light over the dimmed wave
+// (fitted at the grey of the default theme). Unfocused labels are plain text.
+// The gap between labels was not captured.
+inline constexpr float choice_text_size = 24.0F;
+inline constexpr float choice_cap_height = 0.75F; // of the text size
+inline constexpr float choice_gap = 64.0F;
+inline constexpr float choice_halo = 0.55F;
+inline constexpr float choice_halo_falloff = 2.5F;
+
+inline void text_choice_row(const xmb_canvas& c, auroreengine::gui_renderer& r, float cx, float baseline,
+                            const auto& labels, std::size_t focused, float pressed, float alpha) {
+    const float pixels = choice_text_size * c.scale * config::CONFIG.textScale;
+    float total = 0;
+    for(const auto& label : labels) total += r.text_width_pixels(label, pixels) / c.scale;
+    if(!labels.empty()) total += choice_gap * static_cast<float>(labels.size() - 1);
+    float x = cx - total * 0.5F;
+    std::size_t index = 0;
+    for(const auto& label : labels) {
+        const float w = r.text_width_pixels(label, pixels) / c.scale;
+        if(index == focused) {
+            const float level = choice_halo * (1.0F - 0.6F * std::clamp(pressed, 0.0F, 1.0F));
+            const float cap = choice_text_size * choice_cap_height * config::CONFIG.textScale;
+            c.glow(x, baseline - cap, w, cap, {1, 1, 1, level * alpha}, cap * 0.5F, choice_halo_falloff);
+        }
+        c.text(label, x + w * 0.5F, baseline, choice_text_size, {1, 1, 1, alpha}, 0.0F, true);
+        x += w + choice_gap;
+        ++index;
+    }
 }
 
 // A horizontal row of push buttons centred on cx; an out-of-range focused or
