@@ -49,6 +49,7 @@ import openxmb.render;
 import openxmb.utils;
 import openxmb.xmb.captured_wave_renderer;
 import openxmb.xmb.firmware_glass_icon_renderer;
+import openxmb.xmb.firmware_dialog_blur;
 import openxmb.xmb.firmware_wave_renderer;
 import openxmb.xmb.monthly_background_renderer;
 import openxmb.xmb.status_bar_renderer;
@@ -350,6 +351,7 @@ namespace app
             std::unique_ptr<render::procedural_wave_renderer> procedural_wave_render;
             std::unique_ptr<openxmb::xmb::FirmwareGlassIconRenderer> firmware_glass_icon_render;
             std::unique_ptr<openxmb::xmb::FirmwareWaveRenderer> firmware_wave_render;
+            std::unique_ptr<openxmb::xmb::FirmwareDialogBlur> firmware_dialog_blur;
             std::unique_ptr<openxmb::xmb::MonthlyBackgroundRenderer> monthly_background_render;
             openxmb::xmb::StatusBarRenderer status_bar_render;
             bool monthly_background_failed{};

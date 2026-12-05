@@ -516,6 +516,7 @@ namespace app
             std::make_unique<openxmb::xmb::FirmwareGlassIconRenderer>(device, win->swapchainExtent);
         firmware_wave_render =
             std::make_unique<openxmb::xmb::FirmwareWaveRenderer>(device, allocator, win->swapchainExtent);
+        firmware_dialog_blur = std::make_unique<openxmb::xmb::FirmwareDialogBlur>(device, allocator);
         monthly_background_render =
             std::make_unique<openxmb::xmb::MonthlyBackgroundRenderer>(device, win->swapchainExtent);
 
@@ -581,6 +582,11 @@ namespace app
                 win->pipelineCache.get());
         } catch(const std::exception& error) {
             spdlog::error("Firmware glass icon pipeline initialization failed ({}); using engine fallback", error.what());
+        }
+        try {
+            firmware_dialog_blur->preload(win->pipelineCache.get());
+        } catch(const std::exception& error) {
+            spdlog::error("Firmware dialog blur initialization failed ({}); using the compute blur", error.what());
         }
         try {
             firmware_wave_render->preload(
@@ -859,6 +865,7 @@ namespace app
         if(firmware_wave_render && !firmware_wave_failed) {
             firmware_wave_render->prepare(static_cast<int>(swapchainImages.size()), win->swapchainExtent);
         }
+        if(firmware_dialog_blur) firmware_dialog_blur->prepare(win->swapchainExtent);
 #if OPENXMB_ENABLE_VIDEO_PLAYER
         video_background_render->prepare(imageCount);
 #endif
@@ -1367,7 +1374,20 @@ namespace app
         const bool use_blur_background = !passive_notice && (blur_background || blur_background_progress < 1.0 ||
             use_startup_blur_background || use_menu_blur_background);
         vk::ImageView compositedBackgroundView = backgroundResolve[0]->imageView.get();
-        if(use_blur_background) {
+        // Dialogs blur the frame the way the PS3 does (glutils ScreenCopy ->
+        // ConeFilter x4 -> BlurOutput), LOD rising to the firmware's 3.822 as
+        // the dialog fades in. Startup and menu blurs keep the compute path.
+        const float modal_blur = static_cast<float>(blur_background ? blur_background_progress : 1.0 - blur_background_progress);
+        const float other_blur_radius = std::max(startup_blur_radius,
+            menu_blur_radius * static_cast<float>(win->swapchainExtent.height) / 1080.0F);
+        const bool use_firmware_dialog_blur = use_blur_background && modal_blur > 0.0F &&
+            modal_blur * 20.0F >= other_blur_radius && firmware_dialog_blur && firmware_dialog_blur->ready();
+        if(use_firmware_dialog_blur) {
+            static bool logged_dialog_blur=false;
+            if(!std::exchange(logged_dialog_blur,true)) spdlog::debug("Using the firmware dialog blur");
+            compositedBackgroundView = firmware_dialog_blur->render(commandBuffer, backgroundResolve[0]->imageView.get(),
+                openxmb::xmb::FirmwareDialogBlur::kDialogLod * modal_blur);
+        } else if(use_blur_background) {
             ensure_blur();
             compositedBackgroundView = blurFrame.fullDst->imageView.get();
             commandBuffer.pipelineBarrier(
