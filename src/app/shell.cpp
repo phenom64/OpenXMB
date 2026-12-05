@@ -1177,9 +1177,13 @@ namespace app
                 const float visibility=games->overlay&&games->overlay->active()?games->overlay->motion().opacity:1.0F;
                 color = vk::ClearColorValue(std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.65f*visibility});
             }
+            // Original draws the firmware's silk lines (lines1) with particles;
+            // Classic draws the same firmware sky and ribbon as one soft sheet
+            // (lines2) without particles.
+            const bool classic_background = config::CONFIG.backgroundType == config::config::background_type::wave;
             const bool use_firmware_original =
                 !composited &&
-                config::CONFIG.backgroundType == config::config::background_type::original &&
+                (config::CONFIG.backgroundType == config::config::background_type::original || classic_background) &&
                 !flow_scene &&
                 firmware_wave_render && firmware_wave_render->ready() && !firmware_wave_failed;
             openxmb::xmb::FirmwareWaveRenderInput fw_input{};
@@ -1191,7 +1195,8 @@ namespace app
                     ? 0.0
                     : fixed_wave_seconds_from_environment().value_or(launch_seconds);
                 fw_input.waves_enabled = config::CONFIG.wavesEnabled && procedural_wave_render->waves_enabled;
-                fw_input.particles_enabled = config::CONFIG.particlesEnabled &&
+                fw_input.sheet_shading = classic_background;
+                fw_input.particles_enabled = !classic_background && config::CONFIG.particlesEnabled &&
                     !config::CONFIG.enabled("power.reduced.motion", false) &&
                     procedural_wave_render->particles_enabled;
                 fw_input.use_custom_colour = !config::CONFIG.themeOriginalColour;

@@ -53,6 +53,9 @@ struct FirmwareWaveRenderInput {
   float boot_exposure_bottom{1.0F};
   bool use_scene_override{false};
   FirmwareSceneParams scene_override{};
+  // Classic background: shade the ribbon as one soft sheet (lines2) instead
+  // of the Original's fine silk lines (lines1).
+  bool sheet_shading{false};
 };
 
 class FirmwareWaveRenderer {
@@ -1085,7 +1088,7 @@ void FirmwareWaveRenderer::prerender(vk::CommandBuffer cmd, int frame_index,
       cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pl_ribbon_.get(), 0, f.ribbon_set, {});
       const RibbonPush push{
           .line_params = {scene.mipmap_bias, scene.brightness, scene.fresnel, scene.thinness},
-          .extra = {scene.spacing, input.ribbon_gain, scene.falloff, 0.0F},
+          .extra = {scene.spacing, input.ribbon_gain, scene.falloff, input.sheet_shading ? 1.0F : 0.0F},
       };
       cmd.pushConstants(pl_ribbon_.get(),
                         vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,

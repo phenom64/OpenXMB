@@ -6,7 +6,7 @@ layout(location = 0) out vec4 out_color;
 
 layout(push_constant) uniform Push {
     vec4 line_params; // x=mipmap_bias, y=brightness, z=fresnel, w=thinness
-    vec4 extra;       // x=spacing, y=gain, z=falloff, w=0
+    vec4 extra;       // x=spacing, y=gain, z=falloff, w=1 for lines2 sheet shading
 } pc;
 
 // Analytic erf approximation (max err < 1.2e-4)
@@ -36,6 +36,12 @@ float stripes_col0(float v) {
 }
 
 void main() {
+    if (pc.extra.w > 0.5) {
+        // lines2.fpo: _Stripes alpha at (u, width) * brightness term + fresnel term.
+        float sheet = v_tc1.y * stripes_col0(v_tc0.y) + v_tc1.x;
+        out_color = vec4(min(max(sheet * pc.extra.y, 0.0), 0.5), 0.0, 0.0, 0.0);
+        return;
+    }
     float stripe = stripes_col0(v_tc0.y);
     float fres_base = freslut1_R(v_tc1.z);
     // Apply LINE1.mnu FALLOFF sharpening (0.169 at capA -> exponent 1.0; 1.003 daytime -> crisper thin silk rim)

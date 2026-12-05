@@ -12,7 +12,7 @@ layout(std430, set = 0, binding = 0) readonly buffer RibbonVertices {
 
 layout(push_constant) uniform Push {
     vec4 line_params; // x=mipmap_bias, y=brightness, z=fresnel, w=thinness
-    vec4 extra;       // x=spacing, y=gain, z=0, w=0
+    vec4 extra;       // x=spacing, y=gain, z=falloff, w=1 for lines2 sheet shading
 } pc;
 
 layout(location = 0) out vec2 v_tc0;
@@ -35,6 +35,18 @@ void main() {
         abs(dot(E, N)) * r0w,
         rv.uv.y
     );
+    if (pc.extra.w > 0.5) {
+        // lines2.vpo: one solid sheet instead of lines1's fine stripes. The
+        // face glows with BRIGHTNESS * |cos| and a FRESNEL term
+        // |cos|^FALLOFF * saturate(5|cos| - 0.5); both scale with the
+        // projected width |N| / |P| * MIPMAP BIAS and the edge fade uv.y.
+        float c = abs(dot(E, N));
+        float width = invLenP * length(nrm) * pc.line_params.x;
+        float fade = rv.uv.y * width;
+        float fres = pc.line_params.z * pow(max(c, 1e-6), pc.extra.z) * clamp(c * 5.0 - 0.5, 0.0, 1.0);
+        v_tc0 = vec2(rv.uv.x, width);
+        v_tc1 = vec4(fres * fade, pc.line_params.y * c * fade, 0.0, 1.0);
+    }
 
     // Flip Y from OpenGL clip space (+Y up) into Vulkan clip space (+Y down)
     // Depth test is disabled, so place Z cleanly inside [0, w] to avoid near/far clip.
