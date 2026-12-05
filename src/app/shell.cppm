@@ -42,6 +42,7 @@ namespace openxmb::desktop { struct Game; enum class TrackingQuality; }
 
 #include <glm/vec2.hpp>
 #include "openxmb/xmb/boot_timeline.hpp"
+#include "openxmb/xmb/firmware_wave.hpp"
 
 export module openxmb.app:main;
 
@@ -352,6 +353,7 @@ namespace app
             std::unique_ptr<openxmb::xmb::FirmwareGlassIconRenderer> firmware_glass_icon_render;
             std::unique_ptr<openxmb::xmb::FirmwareWaveRenderer> firmware_wave_render;
             std::unique_ptr<openxmb::xmb::FirmwareDialogBlur> firmware_dialog_blur;
+            openxmb::xmb::FirmwareIconParams glass_scene_icons{};
             std::unique_ptr<openxmb::xmb::MonthlyBackgroundRenderer> monthly_background_render;
             openxmb::xmb::StatusBarRenderer status_bar_render;
             bool monthly_background_failed{};

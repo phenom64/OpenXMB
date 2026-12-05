@@ -17,7 +17,11 @@
  */
 module;
 
+#include "openxmb/xmb/firmware_wave.hpp"
+
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
@@ -47,6 +51,8 @@ public:
                    vk::ImageView ambient_view, vk::ImageView environment_view) noexcept;
 
   void set_color_scale(float scale) noexcept { color_scale_ = scale; }
+  // ICONS.mnu of the current (blended) scene.
+  void set_scene_icons(const FirmwareIconParams &icons) noexcept { icons_ = icons; }
 
   void render_current(vk::ImageView normal_map_view, float x, float y,
                       float scale_x, float scale_y, glm::vec4 color) noexcept;
@@ -65,6 +71,8 @@ private:
     glm::mat4 matrix{1.0F};
     glm::vec4 color{1.0F};
     glm::vec4 params{0.62F, 16.0F / 9.0F, 1.1574F, 0.42F};
+    glm::vec4 light1{0.0F, 0.0F, 1.0F, 0.0F}; // xyz = LIT1 direction, w = extra time colour mix
+    glm::vec4 light2{0.0F, 0.0F, 1.0F, 0.0F}; // xyz = LIT2 direction
   };
 
   static constexpr std::uint32_t kMaxDrawsPerFrame = 256;
@@ -86,6 +94,7 @@ private:
   int current_frame_{-1};
   vk::RenderPass current_render_pass_{};
   float color_scale_{1.0F};
+  FirmwareIconParams icons_{};
   vk::ImageView background_view_{};
   vk::ImageView ambient_view_{};
   vk::ImageView environment_view_{};
@@ -303,7 +312,24 @@ void FirmwareGlassIconRenderer::render(vk::CommandBuffer cmd, int frame_index,
   push.matrix = glm::translate(glm::mat4(1.0F), glm::vec3(pos, 0.0F));
   push.matrix = glm::scale(push.matrix, glm::vec3(scale_x / aspect_, scale_y, 1.0F));
   push.color = color;
-  push.params = {0.88F, aspect_, 1.24F, 0.45F};
+  // The shader's refraction, exposure and glass constants were calibrated
+  // against override/day; other scenes scale them by their ICONS.mnu ratio.
+  constexpr FirmwareIconParams day{};
+  const float glass = std::clamp(0.45F * icons_.glass / day.glass, 0.0F, 0.9F);
+  push.params = {0.88F, aspect_, 1.24F * icons_.expose / day.expose, glass};
+  // ANG Z/ANG X as Rz(Z) * Rx(X) applied to +Z, mirrored in X for the
+  // icon's view space. The lights stay at the base ICONS.mnu angles the look
+  // was calibrated with; the scenes' own angles (a sun circling the icons
+  // through the day) are kept in FirmwareIconParams but not applied yet.
+  const auto direction = [](float z_deg, float x_deg) {
+    const float z = glm::radians(z_deg), x = glm::radians(x_deg);
+    return glm::vec3(-std::sin(x) * std::sin(z), -std::sin(x) * std::cos(z), std::cos(x));
+  };
+  // TIME COLOR MIX blends the lit glass towards the icon colour; the day
+  // amount is already part of the calibrated look, so only the excess is passed.
+  const float time_mix = std::clamp((icons_.time_color_mix - day.time_color_mix) / (1.0F - day.time_color_mix), 0.0F, 1.0F);
+  push.light1 = glm::vec4(direction(22.8F, -32.4F), time_mix);
+  push.light2 = glm::vec4(direction(60.0F, 135.0F), 0.0F);
   cmd.pushConstants(pipeline_layout_.get(),
                     vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment,
                     0, sizeof(push), &push);

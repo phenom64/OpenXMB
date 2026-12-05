@@ -1194,6 +1194,8 @@ namespace app
                 !flow_scene &&
                 firmware_wave_render && firmware_wave_render->ready() && !firmware_wave_failed;
             openxmb::xmb::FirmwareWaveRenderInput fw_input{};
+            // Glass icons follow the hour's ICONS.mnu whatever the background.
+            glass_scene_icons = openxmb::xmb::resolve_firmware_scene(day_night_hour).icons;
             if(use_firmware_original) {
                 fw_input.month_zero_based = local_time.month - 1;
                 fw_input.day_of_month = local_time.day;
@@ -1275,6 +1277,7 @@ namespace app
                     fw_input.use_custom_colour = fw_input.use_custom_colour && (mix_t < 0.5F);
                 }
 
+                if(fw_input.use_scene_override) glass_scene_icons = fw_input.scene_override.icons;
                 firmware_wave_render->prerender(commandBuffer, frame, fw_input);
             }
             std::array<vk::ClearValue, 3> background_clears{color, color, color};
@@ -1923,6 +1926,7 @@ namespace app
                 firmware_glass_icon_render->begin_frame(
                     commandBuffer, static_cast<int>(frame), shellRenderPass.get(),
                     compositedBackgroundView, glass_amb_view, glass_env_view);
+                firmware_glass_icon_render->set_scene_icons(glass_scene_icons);
                 openxmb::xmb::FirmwareGlassIconRenderer::set_active(firmware_glass_icon_render.get());
             } else {
                 openxmb::xmb::FirmwareGlassIconRenderer::set_active(nullptr);

@@ -6,6 +6,8 @@ layout(push_constant) uniform GlassPush {
     mat4 matrix;
     vec4 color;
     vec4 params; // x = refr_scale, y = aspect, z = expose, w = glass_mix
+    vec4 light1; // xyz = LIT1 direction (ICONS.mnu), w = time colour mix beyond day
+    vec4 light2; // xyz = LIT2 direction
 } pc;
 
 void main() {

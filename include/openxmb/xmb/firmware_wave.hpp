@@ -87,6 +87,17 @@ struct FirmwareParticleParams {
   float glare_p2{4.44F};
 };
 
+// ICONS.mnu: glass icon lighting. Defaults are override/day; every
+// time-of-day override changes the glass amount, the time colour mix and
+// the light angles (the key light swings round with the hour).
+struct FirmwareIconParams {
+  float glass{0.152523F};          // GLASS
+  float time_color_mix{0.486059F}; // TIME COLOR MIX
+  float expose{1.1574F};           // EXPOSE
+  std::array<float, 2> lit1_deg{22.4976F, 289.969F}; // LIT1 ANG Z, LIT1 ANG X
+  std::array<float, 2> lit2_deg{282.47F, 289.969F};  // LIT2 ANG Z, LIT2 ANG X
+};
+
 // Parameters interpolated across the four time-of-day scenes (night, dawn/yoake,
 // day, dusk/higure) from LINE1.mnu, BACKGROUND.mnu, and HDR.mnu.
 struct FirmwareSceneParams {
@@ -136,6 +147,9 @@ struct FirmwareSceneParams {
 
   // PARTICLES.mnu (base file or this scene's override)
   FirmwareParticleParams particles{};
+
+  // ICONS.mnu (this scene's override; scenes without one keep their base's)
+  FirmwareIconParams icons{};
 };
 
 enum class FirmwareScenePreset : std::uint8_t {

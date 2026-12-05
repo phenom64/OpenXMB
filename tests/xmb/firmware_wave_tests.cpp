@@ -216,6 +216,26 @@ int main() {
             "after Finished the wave settles on gameboot4 without particles");
   }
 
+  // 11. Per-time-of-day ICONS.mnu (glass, time colour mix, light angles)
+  {
+    const auto night_icons = resolve_firmware_scene(0.0F).icons;
+    const auto day_icons = resolve_firmware_scene(12.0F).icons;
+    const auto dusk_icons = resolve_firmware_scene(18.0F).icons;
+    require(near(night_icons.glass, 0.0624733F) && near(night_icons.time_color_mix, 0.61799F),
+            "night uses override/night ICONS.mnu");
+    require(near(day_icons.glass, 0.152523F) && near(day_icons.time_color_mix, 0.486059F),
+            "day uses override/day ICONS.mnu");
+    require(near(dusk_icons.glass, 0.0952192F) && near(dusk_icons.lit1_deg[1], 184.98F),
+            "dusk uses override/higure ICONS.mnu");
+    const auto morning = resolve_firmware_scene(9.0F).icons;
+    require(near(morning.glass, (0.0952192F + 0.152523F) * 0.5F),
+            "glass blends between dawn and day");
+    require(std::abs(morning.lit1_deg[1] - (357.462F + (289.969F - 357.462F) * 0.5F)) < 0.01F,
+            "light angles blend the short way round");
+    require(std::abs(resolve_firmware_scene(21.0F).icons.lit1_deg[1] - (184.98F + 92.4901F) * 0.5F) < 0.01F,
+            "evening light sweeps from dusk to night");
+  }
+
   std::cout << "firmware wave contracts passed\n";
   return 0;
 }

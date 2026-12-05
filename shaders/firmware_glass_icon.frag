@@ -1,5 +1,6 @@
 #version 450
-// 1:1 port of Sony PS3 icons.qrc/lib/icons/icons_no_ss_no_shad.fpo + override/day/ICONS.mnu
+// 1:1 port of Sony PS3 icons.qrc/lib/icons/icons_no_ss_no_shad.fpo, calibrated on override/day/ICONS.mnu
+// with each scene's ICONS.mnu (glass, time colour mix, exposure, lights) passed in
 // Real-time chromatic background refraction of the live XMB wave + particles,
 // Fresnel frosted glass transmittance, dual-light diffuse + ambient, live texenv.png
 // studio reflection, dual Blinn-Phong specular, and exponential exposure tonemap.
@@ -11,6 +12,8 @@ layout(push_constant) uniform GlassPush {
     mat4 matrix;
     vec4 color;  // rgb = icon tint, a = opacity
     vec4 params; // x = refr_scale, y = aspect, z = expose, w = glass_mix
+    vec4 light1; // xyz = LIT1 direction (ICONS.mnu), w = time colour mix beyond day
+    vec4 light2; // xyz = LIT2 direction
 } pc;
 
 layout(set = 0, binding = 0) uniform sampler2D uNormalMap;     // (nx*0.5+0.5, ny*0.5+0.5, nz, alpha)
@@ -66,11 +69,9 @@ void main() {
     float fresTrans = 0.667 + 0.333 * fresCore;
     float rim = (1.0 - N.z) * (1.0 - N.z);
 
-    // Exact Sony override/day/ICONS.mnu dual-light setup:
-    //   LIT1: ANG Z=22.5 deg, ANG X=-32.4 deg (upper-right front key)
-    //   LIT2: ANG Z=60.0 deg, ANG X=135.0 deg (lower-left grazing rim kick)
-    const vec3 L1 = normalize(vec3(0.2079, 0.4940, 0.8443));
-    const vec3 L2 = normalize(vec3(-0.6124, -0.3536, -0.7071));
+    // ICONS.mnu lights (base-file LIT1 22.8/-32.4 and LIT2 60/135).
+    const vec3 L1 = normalize(pc.light1.xyz);
+    const vec3 L2 = normalize(pc.light2.xyz);
     const vec3 H1 = normalize(L1 + V);
     const vec3 H2 = normalize(L2 + V);
 
@@ -96,6 +97,8 @@ void main() {
 
     // Add studio reflection + dual specular highlights, then apply Sony's exact
     // exponential exposure curve: 1 - exp(-EXPOSE * E)
+    // TIME COLOR MIX (icons fpo: mix(lit, _ChangingColor.rgb, w)) beyond the day amount.
+    bodyLinear = mix(bodyLinear, pc.color.rgb, pc.light1.w);
     vec3 totalEnergy = bodyLinear * 1.38 + envSample * envWeight + vec3(spec1 + spec2);
     vec3 exposed = 1.0 - exp(-pc.params.z * totalEnergy);
     vec3 finalSrgb = clamp(mix(refracted, exposed, 0.82 + 0.18 * rim), 0.0, 1.0);

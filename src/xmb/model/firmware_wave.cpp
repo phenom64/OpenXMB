@@ -110,6 +110,13 @@ constexpr float kCameraZ = 2.0F;
   return p;
 }
 
+// ICONS.mnu overrides (GLASS, TIME COLOR MIX, EXPOSE, LIT1/LIT2 ANG Z/X).
+[[nodiscard]] constexpr FirmwareIconParams make_icons(float glass, float time_color_mix, float expose,
+                                                      float lit1_z, float lit1_x, float lit2_z,
+                                                      float lit2_x) noexcept {
+  return {glass, time_color_mix, expose, {lit1_z, lit1_x}, {lit2_z, lit2_x}};
+}
+
 [[nodiscard]] constexpr FirmwareSceneParams make_night_scene() noexcept {
   FirmwareSceneParams s{};
   s.spacing = 408.298F;
@@ -129,6 +136,7 @@ constexpr float kCameraZ = 2.0F;
   s.gaussian_rad = {1.1F, 1.36F, 1.5F};
   s.glare_sum_pow = 0.5F;
   s.particles = [] { FirmwareParticleParams p{}; p.far_focus_dist = 4.09678F; return p; }();
+  s.icons = make_icons(0.0624733F, 0.61799F, 1.1574F, 22.4976F, 92.4901F, 282.47F, 84.9909F);
   return s;
 }
 
@@ -151,6 +159,7 @@ constexpr float kCameraZ = 2.0F;
   s.gaussian_rad = {1.23638F, 1.43047F, 1.55683F};
   s.glare_sum_pow = 0.5F;
   s.particles = make_idle_particles(12.0064F, 4.02735F, 0.180536F, false);
+  s.icons = make_icons(0.0952192F, 0.555496F, 1.1574F, 22.4976F, 357.462F, 282.47F, 352.462F);
   return s;
 }
 
@@ -195,6 +204,7 @@ constexpr float kCameraZ = 2.0F;
   s.gaussian_rad = {1.1F, 1.36F, 1.5F};
   s.glare_sum_pow = 0.5F;
   s.particles = make_idle_particles(12.6869F, 4.02735F, 0.18748F, true);
+  s.icons = make_icons(0.0952192F, 0.555496F, 1.1574F, 22.4976F, 184.98F, 282.47F, 179.981F);
   return s;
 }
 
@@ -229,6 +239,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_sum_pow = 0.557478F;
   s.particle_global_alpha = 0.0F;
   s.particles = make_coldboot_particles();
+  s.icons = make_icons(0.127162F, 0.0F, 0.82F, 22.4976F, 289.969F, 282.47F, 284.97F);
   return s;
 }
 
@@ -236,6 +247,7 @@ constexpr float kCameraZ = 2.0F;
   FirmwareSceneParams s = make_day_scene();
   s.particle_global_alpha = 0.0F;
   s.particles = make_coldboot_particles();
+  s.icons = make_icons(0.127162F, 0.0F, 0.82F, 22.4976F, 289.969F, 282.47F, 284.97F);
   return s;
 }
 
@@ -300,6 +312,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_sum_pow = 0.5F;
   s.particle_global_alpha = 1.0F;
   s.particles = make_gameboot_particles();
+  s.icons = make_icons(0.0F, 0.0F, 1.15F, 22.8F, -32.4F, 60.0F, 135.0F);
   return s;
 }
 
@@ -318,6 +331,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_thresh = 0.699812F;
   s.particle_global_alpha = 0.0F;
   s.particles = make_gameboot_particles();
+  s.icons = make_icons(0.0F, 0.0F, 1.15F, 22.8F, -32.4F, 60.0F, 135.0F);
   return s;
 }
 
@@ -377,6 +391,7 @@ constexpr float kCameraZ = 2.0F;
   s.glare_level = 1.8F;
   s.glare_thresh = 0.85F;
   s.particles = make_welcome_particles();
+  s.icons = make_icons(1.0F, 0.597158F, 0.82F, 27.4971F, 92.4901F, 282.47F, 84.9909F);
   return s;
 }
 
@@ -388,6 +403,7 @@ constexpr float kCameraZ = 2.0F;
   s.ribbon_colour3 = {0.0594205F, 0.0594205F, 0.0594205F};
   s.ribbon_colour4 = {0.22837F, 0.22837F, 0.22837F};
   s.particles = make_welcome_particles();
+  s.icons = make_icons(1.0F, 0.0F, 0.82F, 22.4976F, 289.969F, 282.47F, 284.97F);
   return s;
 }
 
@@ -462,6 +478,26 @@ lerp_particles(const FirmwareParticleParams &a, const FirmwareParticleParams &b,
   return o;
 }
 
+// Light angles take the short way round, so the key light sweeps through
+// the hours instead of spinning back across the icon.
+[[nodiscard]] inline float lerp_angle_deg(float a, float b, float u) noexcept {
+  const float delta = std::remainder(b - a, 360.0F);
+  return a + delta * u;
+}
+
+[[nodiscard]] inline FirmwareIconParams lerp_icons(const FirmwareIconParams &a, const FirmwareIconParams &b,
+                                                   float u) noexcept {
+  FirmwareIconParams o{};
+  o.glass = lerpf(a.glass, b.glass, u);
+  o.time_color_mix = lerpf(a.time_color_mix, b.time_color_mix, u);
+  o.expose = lerpf(a.expose, b.expose, u);
+  for (std::size_t i = 0; i < 2; ++i) {
+    o.lit1_deg[i] = lerp_angle_deg(a.lit1_deg[i], b.lit1_deg[i], u);
+    o.lit2_deg[i] = lerp_angle_deg(a.lit2_deg[i], b.lit2_deg[i], u);
+  }
+  return o;
+}
+
 [[nodiscard]] inline FirmwareSceneParams
 lerp_scene(const FirmwareSceneParams &a, const FirmwareSceneParams &b,
            float t) noexcept {
@@ -499,6 +535,7 @@ lerp_scene(const FirmwareSceneParams &a, const FirmwareSceneParams &b,
   out.glare_sum_pow = lerpf(a.glare_sum_pow, b.glare_sum_pow, u);
   out.particle_global_alpha = lerpf(a.particle_global_alpha, b.particle_global_alpha, u);
   out.particles = lerp_particles(a.particles, b.particles, u);
+  out.icons = lerp_icons(a.icons, b.icons, u);
   return out;
 }
 
