@@ -132,6 +132,7 @@ import :initial_setup;
 import :game_presentation;
 import :youtube_setup;
 import :core_download;
+import :gameboot_overlay;
 import :trophy_collection;
 import :game_artwork;
 import :session_xmb;
@@ -1203,14 +1204,12 @@ namespace app
 
                 // Resolve firmware scene override (env preset > gameboot swoop > initial_setting > coldboot > music_1)
                 std::optional<double> gameboot_elapsed = fixed_gameboot_seconds_from_environment();
-                if(!gameboot_elapsed && gameboot_started) {
-                    const double elapsed = std::chrono::duration<double>(
-                        std::chrono::steady_clock::now() - *gameboot_started).count();
-                    if(elapsed <= 1.75) {
-                        gameboot_elapsed = elapsed;
-                    } else {
-                        gameboot_started.reset();
-                    }
+                if(!gameboot_elapsed) {
+                    // The launch sequence owns the clock; after gameboot5 the
+                    // scene simply holds while the overlay stays up.
+                    for(const auto& overlay : overlays)
+                        if(const auto* boot = dynamic_cast<const app::gameboot_overlay*>(overlay.get()))
+                            gameboot_elapsed = boot->elapsed();
                 }
 
                 if(const auto env_preset = firmware_scene_preset_from_environment()) {
@@ -2033,8 +2032,10 @@ namespace app
             // Captured once: icons ~10% smaller about the screen centre and
             // roughly a third as opaque.
             const float recede = render_menu && has_overlay ? overlays.back()->menu_recede() : 0.0F;
-            if(recede > 0.0F) {
-                renderer.push_color(glm::vec4(1.0F - 0.65F * recede));
+            const float visibility = render_menu && has_overlay ? std::clamp(overlays.back()->menu_visibility(), 0.0F, 1.0F) : 1.0F;
+            const bool scaled_menu = recede > 0.0F || visibility < 1.0F;
+            if(scaled_menu) {
+                renderer.push_color(glm::vec4((1.0F - 0.65F * recede) * visibility));
                 if(!pushed_zoom) renderer.push_zoom(1.0F - 0.1F * recede);
             }
             // Render the entire XMB UI (menu + time + news) within the zoom scope
@@ -2042,13 +2043,13 @@ namespace app
             if(shell_fade_transition || fading_out_message) {
                 menu_glass_alpha *= (1.0f - static_cast<float>(dir_progress));
             }
-            if(recede > 0.0F) {
-                menu_glass_alpha *= (1.0F - 0.65F * recede);
+            if(scaled_menu) {
+                menu_glass_alpha *= (1.0F - 0.65F * recede) * visibility;
             }
             if(firmware_glass_icon_render) firmware_glass_icon_render->set_color_scale(menu_glass_alpha);
             menu.render(renderer);
             if(firmware_glass_icon_render) firmware_glass_icon_render->set_color_scale(1.0F);
-            if(recede > 0.0F) {
+            if(scaled_menu) {
                 if(!pushed_zoom) renderer.pop_zoom();
                 renderer.pop_color();
             }
@@ -2057,7 +2058,7 @@ namespace app
             renderer.text_color = glm::vec4(1.0F);
             // The clock box disappeared while an options or choice panel was
             // open (Users > Triangle and Settings > Colour captures).
-            const float clock_alpha = has_choice_overlay() ? 0.0F : 1.0F - menu.options_visibility();
+            const float clock_alpha = (has_choice_overlay() ? 0.0F : 1.0F - menu.options_visibility()) * visibility;
             renderer.push_color(glm::vec4(config::CONFIG.clockColor, clock_alpha));
             if(!render_status_clock(renderer)) {
                 static bool status_bar_time_warning_logged = false;
@@ -2285,12 +2286,20 @@ namespace app
             games->launched_minimized=false;
             games->launch_handoff=game_state::LaunchHandoff{launched.session_id,
                 config::CONFIG.preference("games.launch","Minimise")=="Minimise",false,std::chrono::steady_clock::now()};
-            gameboot_started=std::chrono::steady_clock::now();
+            start_gameboot();
             return result::success;
         } catch(const std::exception& error) {
             emplace_overlay<app::message_overlay>("Cannot start game",error.what(),std::vector<std::string>{"OK"});
             return result::success;
         }
+    }
+
+    bool shell::launch_pending() const {
+        return games && games->launch_handoff.has_value();
+    }
+
+    void shell::start_gameboot() {
+        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now());
     }
 
     std::vector<openxmb::desktop::Game> shell::inserted_discs() const {
@@ -3735,6 +3744,8 @@ namespace app
                     break;
                 } else if(step.starts_with("panel=")) {
                     queue_panel(std::string(step.substr(6)));
+                } else if(step=="gameboot") {
+                    start_gameboot();
                 } else if(step=="in-game") {
                     set_ingame_mode(true);
                 } else if(step=="reset") {

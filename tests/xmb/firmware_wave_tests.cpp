@@ -1,4 +1,5 @@
 #include "openxmb/xmb/firmware_wave.hpp"
+#include "openxmb/xmb/gameboot_timeline.hpp"
 
 #include <algorithm>
 #include <array>
@@ -190,6 +191,21 @@ int main() {
     moved_boot += std::abs(sim_boot.particles()[i].pos_alpha[0] - ref.particles()[i].pos_alpha[0]);
   }
   require(moved_boot > moved_idle * 3.0F, "gameboot3 delta time moves particles much faster");
+
+  // 10. Game launch sequence timeline
+  {
+    using openxmb::xmb::sample_gameboot;
+    require(near(static_cast<float>(sample_gameboot(0.0).menu_visibility), 1.0F) &&
+                sample_gameboot(0.31).menu_visibility <= 0.0 && sample_gameboot(0.31).logo_alpha == 0.0,
+            "gameboot fades the crossbar first, before the wordmark");
+    require(sample_gameboot(2.5).logo_alpha > 0.99 && sample_gameboot(2.5).black_alpha == 0.0,
+            "gameboot holds the wordmark over the dark sky");
+    require(sample_gameboot(1.6).logo_glow > sample_gameboot(2.5).logo_glow,
+            "gameboot wordmark halo flashes as it appears");
+    require(sample_gameboot(4.46).black_alpha > 0.99 && sample_gameboot(4.46).logo_alpha < 0.01 &&
+                !sample_gameboot(4.46).complete && sample_gameboot(4.5).complete,
+            "gameboot ends on black when the cue finishes");
+  }
 
   std::cout << "firmware wave contracts passed\n";
   return 0;

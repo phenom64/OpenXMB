@@ -144,6 +144,10 @@ namespace app
             void apply_theme(const openxmb::themes::AppliedTheme& theme);
             std::shared_ptr<openxmb::themes::ThemeLibrary> theme_library();
             void queue_panel(std::string name) { pending_panel = std::move(name); }
+            // True while a launched game has not yet taken over from the shell.
+            [[nodiscard]] bool launch_pending() const;
+            // Plays the game launch sequence (wave swoop, particle burst, wordmark, cue).
+            void start_gameboot();
             void queue_media(std::filesystem::path path) { pending_media = std::move(path); }
 
             void dispatch(const event& event);
@@ -482,7 +486,6 @@ namespace app
             // Monotonic start time for shader time uniforms (avoid epoch-based float precision loss)
             time_point shader_time_zero { std::chrono::steady_clock::now() };
             openxmb::xmb::BootTimeline startup_timeline;
-            std::optional<time_point> gameboot_started;
             std::optional<events::logical_controller_button> startup_dismiss_button;
             std::optional<unsigned int> startup_dismiss_key;
             double startup_elapsed_seconds() const;
