@@ -3776,7 +3776,9 @@ namespace app
                 } else if(step.starts_with("message=")) {
                     // Capture fixtures for the dialog chrome.
                     const auto kind=step.substr(8);
-                    if(kind=="yesno") emplace_overlay<app::message_overlay>("",
+                    if(kind=="input") emplace_overlay<app::message_overlay>("Enter a name for the playlist.","")
+                        ->set_text_field("Playlist Name","New Playlist",[](std::string){});
+                    else if(kind=="yesno") emplace_overlay<app::message_overlay>("",
                         "Are you sure you want to delete this saved data?", std::vector<std::string>{"Yes","No"});
                     else emplace_overlay<app::message_overlay>("",
                         "The database on the system storage will be rebuilt.", std::vector<std::string>{"OK"});
