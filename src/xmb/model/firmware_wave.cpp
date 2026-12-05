@@ -374,6 +374,11 @@ constexpr float kCameraZ = 2.0F;
   s.glare_sum_pow = 0.738001F;
   s.particle_global_alpha = 1.0F;
   s.particles = make_idle_particles(12.0064F, 3.54129F, 0.201367F, true);
+  // override/music_1/ICONS.mnu predates GLASS and TIME COLOR MIX, so those
+  // stay at day's; its exposure is 1.0 and its lights 36.4/-40.4 and 60/135.
+  s.icons.expose = 1.0F;
+  s.icons.lit1_deg = {36.3998F, -40.4F};
+  s.icons.lit2_deg = {60.0F, 135.0F};
   return s;
 }
 
