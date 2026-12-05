@@ -78,7 +78,10 @@ int main(int argc, char** argv) {
             for(int plane = 1; plane < 3; ++plane)
                 check(planar->planes[plane].width == 48 && planar->planes[plane].height == 32 && planar->planes[plane].bytes.size() == 48 * 32, "Native chroma geometry changed");
             check(native.statistics().native_frames > 0 && native.statistics().rgba_frames == 0, "Native diagnostics did not count bypassed conversions");
-            check(native.statistics().upload_bytes * 8 == rgba.statistics().upload_bytes * 3, "YUV420 uploads must use 62.5 percent fewer bytes");
+            // Each session may have decoded a different number of frames by now, so
+            // compare the bytes uploaded per frame.
+            const auto native_stats = native.statistics(), rgba_stats = rgba.statistics();
+            check(native_stats.upload_bytes * 8 * rgba_stats.frames == rgba_stats.upload_bytes * 3 * native_stats.frames, "YUV420 uploads must use 62.5 percent fewer bytes per frame");
             check(native.statistics().preparation_ms > 0 && rgba.statistics().preparation_ms > 0, "Pipeline preparation measurements missing");
         }
 
