@@ -504,6 +504,13 @@ namespace app
         initial_setup_active=(!win->config.headless&&config::CONFIG.initialSetupRequired)||
             std::getenv("OPENXMB_SETUP_PAGE")||truthy_environment_flag("OPENXMB_FORCE_SETUP");
         font_render = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, device, allocator, win->swapchainExtent, win->gpuFeatures);
+        try {
+            wordmark_font_render = std::make_unique<font_renderer>(config::CONFIG.fallback_font.string(), 64, device, allocator, win->swapchainExtent, win->gpuFeatures);
+            wordmark_font_render->set_preload_texts({"OpenXMB"});
+        } catch(const std::exception& error) {
+            spdlog::warn("Cannot load the wordmark font ({}); the gameboot uses the shell font", error.what());
+            wordmark_font_render.reset();
+        }
         image_render = std::make_unique<image_renderer>(device, win->swapchainExtent, win->gpuFeatures);
         image_render->setAllocator(allocator);
         simple_render = std::make_unique<simple_renderer>(device, allocator, win->swapchainExtent, win->gpuFeatures);
@@ -559,6 +566,7 @@ namespace app
 
         configure_shell_font(*font_render,initial_setup_active);
         add_task(font_render->preload(loader, {shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get(), nullptr, 0x20, 0x1ff));
+        if(wordmark_font_render) add_task(wordmark_font_render->preload(loader, {shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get(), nullptr, 0x20, 0x7f));
         image_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
         simple_render->preload({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
         wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
@@ -806,6 +814,7 @@ namespace app
     {
         phase::prepare(swapchainImages, swapchainViews);
         font_render->set_target_extent(win->swapchainExtent);
+        if(wordmark_font_render) wordmark_font_render->set_target_extent(win->swapchainExtent);
         image_render->set_target_extent(win->swapchainExtent);
         simple_render->set_target_extent(win->swapchainExtent);
 
@@ -830,6 +839,7 @@ namespace app
             procedural_wave_render->prepare(0);
             create_render_passes();
             font_render->rebuild_pipelines({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+            if(wordmark_font_render) wordmark_font_render->rebuild_pipelines({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
             image_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
             simple_render->preload({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
             wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
@@ -872,6 +882,7 @@ namespace app
 
         if(imageCount == 0) {
             font_render->prepare(0);
+            if(wordmark_font_render) wordmark_font_render->prepare(0);
             image_render->prepare(0);
             simple_render->prepare(0);
             wave_render->prepare(0);
@@ -977,6 +988,7 @@ namespace app
         }
 
         font_render->prepare(swapchainViews.size());
+        if(wordmark_font_render) wordmark_font_render->prepare(swapchainViews.size());
         image_render->prepare(swapchainViews.size());
         simple_render->prepare(swapchainViews.size());
         wave_render->prepare(swapchainViews.size());
@@ -1088,6 +1100,7 @@ namespace app
         menu.prepare_icons();
         commandBuffer.begin(vk::CommandBufferBeginInfo());
         font_render->stage_glyphs(commandBuffer);
+        if(wordmark_font_render) wordmark_font_render->stage_glyphs(commandBuffer);
         if(games->presentation) games->presentation->upload(commandBuffer,frame,win);
 #if OPENXMB_ENABLE_VIDEO_PLAYER
         video_background_render->prerender(commandBuffer,frame);
@@ -1362,7 +1375,12 @@ namespace app
             }
             if(games->presentation && !composited) {
                 gui_renderer game_gui(commandBuffer,frame,backgroundRenderPass.get(),win->swapchainExtent,font_render.get(),image_render.get(),simple_render.get());
-                games->presentation->draw_background(game_gui);
+                // Pressing X on a game fades its art out with the crossbar,
+                // so the gameboot plays over the wave.
+                float game_art = 1.0F;
+                for(const auto& overlay : overlays)
+                    if(dynamic_cast<const app::gameboot_overlay*>(overlay.get())) game_art = std::min(game_art, overlay->menu_visibility());
+                games->presentation->draw_background(game_gui, game_art);
             }
             commandBuffer.endRenderPass();
             image_render->setOutputEncoded(false);
@@ -1954,6 +1972,7 @@ namespace app
             commandBuffer.endRenderPass();
         }
         font_render->finish(frame);
+        if(wordmark_font_render) wordmark_font_render->finish(frame);
         image_render->finish(frame);
         simple_render->finish(frame);
         commandBuffer.end();
