@@ -69,6 +69,7 @@ import :users_menu;
 import :user_information;
 import :files_menu;
 import :games_menu;
+import :tool_menus;
 import :desktop_settings;
 import :message_overlay;
 import :text_entry;
@@ -329,6 +330,15 @@ struct ps3_colour_entry {
     return config::CONFIG.backgroundType == config::config::background_type::wave
         ? "classic"
         : "original";
+}
+
+// Console Square is the packaged default typeface; Play is the alternative.
+[[nodiscard]] std::string interface_font_label() {
+    std::error_code error;
+    const auto& c=config::CONFIG;
+    if(std::filesystem::equivalent(c.fontPath,c.default_font,error)) return "Console Square";
+    if(std::filesystem::equivalent(c.fontPath,c.fallback_font,error)) return "Play";
+    return c.fontPath.stem().string();
 }
 
 [[nodiscard]] std::string_view current_ps3_font_value() noexcept {
@@ -719,6 +729,7 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
     const auto previous_route=settings_controller?settings_controller->route().id:std::string{};
     const auto previous_selection=settings_controller?settings_controller->route().selection:0U;
     current_submenu=nullptr;submenu_stack.clear();in_submenu=false;media_depth_from=media_depth_to=0;
+    tool_rows.clear();
     settings_controller.reset();settings_catalog.reset();
     settings_previous_route.reset();
     settings_render_values.clear();settings_render_icons.clear();
@@ -731,6 +742,13 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
     const auto panel_entry = [&](std::string label, std::string section, std::string icon = "icon_category_settings.png") {
         return make_simple<menu::action_menu_entry>(std::move(label), asset_directory/"icons"/icon, loader,
             [xmb = this->xmb, section = std::move(section)] { xmb->open_panel(section); return result::success; });
+    };
+    // Desktop tools open as nested lists, like a folder in Photo.
+    using tool_factory = std::unique_ptr<menu::menu>(*)(std::string, std::filesystem::path, app::shell*, auroreengine::resource_loader&);
+    const auto tool_entry = [&](std::string label, std::string id, std::string icon, tool_factory make) -> std::unique_ptr<menu::menu_entry> {
+        auto row = make(std::move(label), std::filesystem::path(icon), xmb, loader);
+        if(std::ranges::none_of(tool_rows, [&](const auto& tool) { return tool.first == id; })) tool_rows.emplace_back(id, row.get());
+        return row;
     };
     const auto panel_menu = [&](std::string label, std::filesystem::path icon,
                                 std::vector<std::unique_ptr<menu::menu_entry>> rows) {
@@ -746,9 +764,9 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
     };
     {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
-        rows.push_back(panel_entry("Local Profiles", "users", "icon_category_users.png"));
-        rows.push_back(panel_entry("System Tools", "system", "icon_action_poweroff.png"));
-        rows.push_back(panel_entry("Custom Sections", "custom", "icon_files_folder.png"));
+        rows.push_back(tool_entry("Local Profiles", "users", "icon_category_users.png", &menu::tools::profiles));
+        rows.push_back(tool_entry("System Tools", "system", "icon_action_poweroff.png", &menu::tools::system_tools));
+        rows.push_back(tool_entry("Custom Sections", "custom", "icon_files_folder.png", &menu::tools::custom_sections));
         // The PS3 lists Turn Off System, Create New User and the users at the
         // top of the category; the OpenXMB panels follow below them.
         auto users = make_simple<menu::users_menu>("Users", preferred_icon(asset_directory,"xmb_icon_000.png","icon_category_users.png"), loader, xmb, loader);
@@ -785,9 +803,9 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
     }
     {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
-        rows.push_back(panel_entry("Game Library", "games", "icon_category_game.png"));
-        rows.push_back(panel_entry("Emulation", "emulation", "icon_category_game.png"));
-        rows.push_back(panel_entry("Disc Media", "discs", "icon_category_video.png"));
+        rows.push_back(tool_entry("Game Library", "games", "icon_category_game.png", &menu::tools::game_library));
+        rows.push_back(tool_entry("Emulation", "emulation", "icon_category_game.png", &menu::tools::emulation));
+        rows.push_back(tool_entry("Disc Media", "discs", "icon_category_video.png", &menu::tools::discs));
         rows.push_back(make_simple<menu::applications_menu>("Installed Applications", asset_directory/"icons/icon_category_application.png", loader, xmb,loader,::menu::categoryFilter("Game")));
         std::vector<openxmb::desktop::Game> games;
         try { games = openxmb::desktop::Library{}.games(); }
@@ -805,20 +823,20 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
         rows.push_back(make_simple<menu::action_menu_entry>("Internet Browser",
             preferred_icon(asset_directory, "xmb_icon_040.png", "theme/icon_browser.png"), loader,
             [xmb = this->xmb] { xmb->open_panel("browser"); return result::success; }));
-        rows.push_back(panel_entry("System Tools", "system"));
+        rows.push_back(tool_entry("System Tools", "system", "icon_category_settings.png", &menu::tools::system_tools));
         rows.push_back(panel_entry("OpenXMB Settings", "settings"));
         menus.push_back(panel_menu("Network",preferred_icon(asset_directory,"xmb_icon_006.png","icon_category_network.png"),std::move(rows)));
     }
     {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
-        rows.push_back(panel_entry("Local Account", "account", "xmb_icon_psn.png"));
+        rows.push_back(tool_entry("Local Account", "account", "xmb_icon_psn.png", &menu::tools::account));
         rows.push_back(panel_entry("Trophy Collection", "trophies", "theme/icon_trophy.png"));
         menus.push_back(panel_menu("PlayStation Network",preferred_icon(asset_directory,"xmb_icon_psn.png","icon_category_network.png"),std::move(rows)));
     }
     {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
-        rows.push_back(panel_entry("Local Friends", "friends", "icon_category_friends.png"));
-        rows.push_back(panel_entry("Local Account", "account", "xmb_icon_psn.png"));
+        rows.push_back(tool_entry("Local Friends", "friends", "icon_category_friends.png", &menu::tools::friends));
+        rows.push_back(tool_entry("Local Account", "account", "xmb_icon_psn.png", &menu::tools::account));
         menus.push_back(panel_menu("Friends",preferred_icon(asset_directory,"xmb_icon_007.png","icon_category_friends.png"),std::move(rows)));
     }
     try {
@@ -1105,6 +1123,7 @@ void main_menu::seed_settings_dialog_values() {
             if(const auto active=xmb->theme_library()->active();active&&!active->reverted&&!active->id.empty())
                 settings_value_labels[node.id]=active->name;
         }
+        if(node.action_id=="dialog.font") settings_value_labels[node.id]=interface_font_label();
     }
 }
 
@@ -1246,9 +1265,20 @@ bool main_menu::open_settings_dialog_choice_overlay(
     }
     if(plan.target_id=="dialog.font") {
         settings_choice_panel_open=true;auto* host=xmb;
-        host->emplace_overlay<choice_overlay>(::app::detail::localize_ui_choices(std::vector<std::string>{"Original","Choose Font File..."}),0,
-            [this,host](unsigned i){settings_choice_panel_open=false;if(!i){host->set_font_file("default");config::CONFIG.save_config();}
-            else host->emplace_overlay<text_entry_overlay>("Font file",config::CONFIG.fontPath.string(),[host](std::string path){if(std::filesystem::is_regular_file(std::filesystem::u8path(path))){try{host->set_font_file(path);config::CONFIG.save_config();}catch(const std::exception& error){host->emplace_overlay<message_overlay>("Font",error.what());}}else host->emplace_overlay<message_overlay>("Font","Font file not found.");});},[this]{settings_choice_panel_open=false;});return true;
+        const auto current=interface_font_label();
+        const unsigned selected=current=="Console Square"?0U:current=="Play"?1U:2U;
+        const auto node_id=plan.node_id;
+        auto choices=::app::detail::localize_ui_choices(std::vector<std::string>{"Choose Font File..."});
+        choices.insert(choices.begin(),{"Console Square","Play"});
+        host->emplace_overlay<choice_overlay>(std::move(choices),selected,
+            [this,host,node_id](unsigned i){settings_choice_panel_open=false;
+            const auto apply=[this,host,node_id](const std::string& path){
+                try{host->set_font_file(path);config::CONFIG.preferences["theme.typeface"]=interface_font_label();
+                    if(!config_override_read_only())config::CONFIG.save_config();settings_value_labels[node_id]=interface_font_label();}
+                catch(const std::exception& error){host->emplace_overlay<message_overlay>("Font",error.what());}};
+            if(i==0)apply(config::CONFIG.default_font.string());
+            else if(i==1)apply(config::CONFIG.fallback_font.string());
+            else host->emplace_overlay<text_entry_overlay>("Font file",config::CONFIG.fontPath.string(),[host,apply](std::string path){if(std::filesystem::is_regular_file(std::filesystem::u8path(path)))apply(path);else host->emplace_overlay<message_overlay>("Font","Font file not found.");});},[this]{settings_choice_panel_open=false;});return true;
     }
     if(plan.target_id=="dialog.background") {
         settings_choice_panel_open=true;auto* host=xmb;
@@ -1958,6 +1988,21 @@ void main_menu::refresh_session_entries(bool active,bool application,std::string
     if(changed)last_selected_menu_item_transition={};
 }
 
+bool main_menu::open_tool(const std::string& id) {
+    const auto tool = std::ranges::find_if(tool_rows, [&](const auto& value) { return value.first == id; });
+    if(tool == tool_rows.end()) return false;
+    for(std::size_t column = 0; column < menus.size(); ++column) {
+        for(unsigned row = 0; row < menus[column]->get_submenus_count(); ++row) {
+            if(&menus[column]->get_submenu(row) != tool->second) continue;
+            finish_media_transition();
+            while(in_submenu) { back(); finish_media_transition(); }
+            select(static_cast<int>(column));
+            select_menu_item(static_cast<int>(row));
+            return activate_current(action::ok);
+        }
+    }
+    return false;
+}
 void main_menu::show_settings() {
     finish_media_transition();
     while(in_submenu){back();finish_media_transition();}

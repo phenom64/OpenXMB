@@ -123,7 +123,6 @@ import :message_overlay;
 import :programs;
 import :theme_manager;
 import :integration_center;
-import :library_manager;
 import :about;
 import :desktop_settings;
 import :initial_setup;
@@ -153,6 +152,12 @@ namespace app
             spdlog::debug("Preparing shell font '{}'; setup={}",config::CONFIG.fontPath.string(),setup);
             const auto& assets=config::CONFIG.asset_directory;
             std::vector<std::string> fallbacks;
+            // Console Square draws basic Latin only; Play keeps accented
+            // letters, currency and arrows in a matching console style.
+            std::error_code same_error;
+            if(std::filesystem::is_regular_file(config::CONFIG.fallback_font) &&
+               !std::filesystem::equivalent(config::CONFIG.fontPath,config::CONFIG.fallback_font,same_error))
+                fallbacks.push_back(config::CONFIG.fallback_font.string());
             for(const auto* name:{"fonts/NotoSans-Regular.ttf","fonts/NotoSansDevanagari-Regular.ttf","fonts/NotoSansCJK-Regular.ttc"}) {
                 const auto path=assets/name;
                 if(std::filesystem::is_regular_file(path))fallbacks.push_back(path.string());
@@ -3090,13 +3095,16 @@ namespace app
             emplace_overlay<app::trophy_collection>(*loader);
         } else if(name == "youtube") {
             open_youtube();
-        } else if(name == "users" || name == "games" || name == "runners" || name == "custom" || name == "friends" || name == "account") {
-            emplace_overlay<programs::library_manager>(name, *loader,
-                [this](const std::filesystem::path& path) { switch_profile(path); });
-        } else {
+        } else if(name == "browser") {
             emplace_overlay<programs::integration_center>(name, *loader);
+        } else {
+            // Every other tool is a nested XMB list in its category.
+            const auto tool = name == "runners" ? std::string("games") : name == "libretro" ? std::string("emulation") :
+                name == "disc" ? std::string("discs") : name;
+            if(!menu.open_tool(tool)) spdlog::warn("No XMB list for panel {}", name);
         }
     }
+    void shell::leave_submenu() { menu.leave_submenu(); }
 
     void shell::open_media(const std::filesystem::path& path) {
         const auto programs = programs::get_open_infos(path, programs::file_info(path));
@@ -3423,10 +3431,7 @@ namespace app
     }
 
     void shell::tick() {
-        if(std::exchange(games->close_library_pending,false)) {
-            win->waitIdle();
-            std::erase_if(overlays,[](const auto& value) {return dynamic_cast<programs::library_manager*>(value.get())!=nullptr;});
-        }
+        games->close_library_pending=false;
         if(!games->pending_notice.empty() && input_focused()) {
             spdlog::debug("Session notice: {}",games->pending_notice);
             emplace_overlay<app::message_overlay>("Game Session",std::exchange(games->pending_notice,{}),std::vector<std::string>{"OK"});
@@ -3544,6 +3549,8 @@ namespace app
                 } else if(step.starts_with("profile=")) {
                     switch_profile(std::filesystem::u8path(step.substr(8)));
                     break;
+                } else if(step.starts_with("panel=")) {
+                    queue_panel(std::string(step.substr(6)));
                 } else if(step=="in-game") {
                     set_ingame_mode(true);
                 } else if(step=="reset") {

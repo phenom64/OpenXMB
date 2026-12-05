@@ -717,14 +717,14 @@ if(ENABLE_BROWSER AND OPENXMB_BUILD_NATIVE_TESTS)
   add_test(NAME openxmb_browser_freeze_tests COMMAND openxmb_browser_freeze_tests)
 endif()
 target_link_libraries(XMS PRIVATE OpenXMB::MusicCore OpenXMB::Integrations OpenXMB::DesktopCore)
-target_sources(XMS PRIVATE src/programs/library_manager.cpp)
 target_sources(XMS PUBLIC FILE_SET CXX_MODULES FILES
   src/app/xmb_presentation.cppm
   src/app/components/dialog_chrome.cppm
   src/app/components/user_information.cppm
   src/programs/music_player.cppm
   src/programs/integration_center.cppm
-  src/programs/library_manager.cppm
+  src/menu/live_menu.cppm
+  src/menu/tool_menus.cppm
   )
 
 if(ENABLE_VIDEO_PLAYER)
@@ -1180,6 +1180,11 @@ if(UNIX)
         "${OPENXMB_SHELL_INSTALL_DIR}"
         RENAME Play-Regular.ttf
     )
+    openxmb_install_file_if_exists(
+        "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/ConsoleSquare-Regular.otf"
+        "${OPENXMB_SHELL_INSTALL_DIR}"
+        RENAME ConsoleSquare-Regular.otf
+    )
     # Sounds
     # Use clicker sound for tick/OK feedback
     set(_snd_dir "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/AudioServer")
@@ -1253,6 +1258,10 @@ if(UNIX)
       "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/Play-Regular.ttf"
       "${_dev_shell_dir}/Play-Regular.ttf"
     )
+    openxmb_configure_copy_if_exists(
+      "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/ConsoleSquare-Regular.otf"
+      "${_dev_shell_dir}/ConsoleSquare-Regular.otf"
+    )
     # Sounds
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/AudioServer/NSE.clicker.Opt.wav")
       openxmb_configure_copy_if_exists("${_snd_dir}/NSE.clicker.Opt.wav" "${_dev_shell_dir}/sounds/ok.wav")
@@ -1301,6 +1310,10 @@ if(WIN32)
     openxmb_configure_copy_if_exists(
       "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/Play-Regular.ttf"
       "${_win_dev_shell_dir}/Play-Regular.ttf"
+    )
+    openxmb_configure_copy_if_exists(
+      "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/ConsoleSquare-Regular.otf"
+      "${_win_dev_shell_dir}/ConsoleSquare-Regular.otf"
     )
     openxmb_configure_copy_if_exists(
       "${CMAKE_CURRENT_SOURCE_DIR}/config.json"

@@ -57,6 +57,10 @@ class main_menu : public action_receiver {
 
         result on_action(action action) override;
         void show_settings();
+        // Closes the nested list on screen, as Circle does.
+        void leave_submenu() { finish_media_transition(); back(); }
+        // Opens a tool's nested list (Emulation, Game Library...) from anywhere.
+        bool open_tool(const std::string& id);
         void show_session(bool application);
         void refresh_session_entries(bool active,bool application,std::string_view title);
     private:
@@ -133,6 +137,7 @@ class main_menu : public action_receiver {
         bool in_submenu = false;
         menu::menu* current_submenu = nullptr;
         std::vector<menu::menu*> submenu_stack;
+        std::vector<std::pair<std::string, const menu::menu_entry*>> tool_rows;
         time_point last_submenu_transition;
         constexpr static auto transition_submenu_activate_duration = std::chrono::milliseconds(250);
 

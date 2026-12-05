@@ -679,6 +679,14 @@ void config::load_from_json() {
         if(config.contains("preferences") && config["preferences"].is_object())
             for(const auto& [key, value] : config["preferences"].items())
                 if(value.is_string()) preferences[key] = value.get<std::string>();
+        // Console Square became the default typeface in Beta 4. Profiles that
+        // only ever had the packaged Play (saved as its full path) move to it
+        // once; a font the user picked themselves is kept.
+        if(!preferences.contains("theme.typeface")) {
+            std::error_code same_error;
+            if(fontPath.empty() || std::filesystem::equivalent(fontPath, fallback_font, same_error)) setFontPath("default");
+            preferences["theme.typeface"] = "migrated";
+        }
 
         if(const auto completed=preferences.find("setup.completed");completed!=preferences.end()) {
             initialSetupRequired = completed->second != "true";
@@ -936,9 +944,11 @@ void config::setFontPath(std::string path) {
     } else {
         // For "default" or any invalid value, prefer the packaged asset font
         if(path == "default" || !std::filesystem::exists(path)) {
-            auto asset_default = asset_directory / "Play-Regular.ttf";
-            if(std::filesystem::exists(asset_default)) {
-                resolved = asset_default;
+            for(const auto& asset_default : {default_font, fallback_font}) {
+                if(std::filesystem::exists(asset_default)) {
+                    resolved = asset_default;
+                    break;
+                }
             }
         }
 

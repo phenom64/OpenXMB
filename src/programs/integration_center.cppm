@@ -48,13 +48,10 @@ public:
     integration_center(std::string section, auroreengine::resource_loader& loader)
         : section_(std::move(section)), preferences_(openxmb::integrations::load_preferences()) {
         loader_=&loader;
-        if (section_ == "disc") section_ = "discs";
-        if (section_ == "libretro" || section_ == "games") section_ = "emulation";
-        if (section_ != "browser" && section_ != "emulation" && section_ != "discs" && section_ != "system") section_ = "browser";
-        cores_ = openxmb::integrations::discover_libretro_cores();
-        if (preferences_.core.empty() && !cores_.empty()) preferences_.core = cores_.front();
-        if (section_ == "discs") discs_ = openxmb::integrations::discover_discs();
-        if (section_ == "browser") {
+        // Emulation, Disc Media and System Tools are nested XMB lists now
+        // (menu::tools); this program is only the Internet Browser.
+        section_ = "browser";
+        {
             browser_icons_.load(loader,"theme/icon_browser");
             const auto homepage=browser_preference("browser.homepage","https://duckduckgo.com");
             if(openxmb::integrations::validate_browser_url(homepage)) preferences_.browser_url=homepage;
@@ -70,10 +67,6 @@ public:
         if (background_input_) sdl::SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "0");
         if (browser_.dedicated_window && browser_.process_id > 0)
             static_cast<void>(openxmb::integrations::close_browser(browser_));
-        if (core_process_ > 0 && !openxmb::integrations::process_exit_status(core_process_))
-            static_cast<void>(openxmb::integrations::stop_process(core_process_));
-        for (const auto pid : media_processes_) if (!openxmb::integrations::process_exit_status(pid))
-            static_cast<void>(openxmb::integrations::stop_process(pid));
     }
     result tick(app::shell* shell) override {
         shell_ = shell;
@@ -114,12 +107,6 @@ public:
                 const auto scrolled = browser_input(browser_, {BrowserControl::scroll, 0, scroll_axis_, {}});
                 if (!scrolled) message_ = scrolled.message;
                 scrolled_ = now;
-            }
-        }
-        if (core_process_ > 0) {
-            if (const auto status = openxmb::integrations::process_exit_status(core_process_)) {
-                message_ = *status == 0 ? "Emulation session finished. Save RAM is stored automatically." : "The core session could not continue. Check the selected core/content and its BIOS requirements.";
-                core_process_ = -1;
             }
         }
         if (browser_.process_id > 0) {
@@ -197,72 +184,6 @@ public:
             }
         }
         if (selected_action == action::cancel) return result::close | result::back_sound;
-        if (selected_action == action::up) { selected_ = selected_ == 0 ? rows_.size() - 1 : selected_ - 1; return result::success; }
-        if (selected_action == action::down) { selected_ = (selected_ + 1) % rows_.size(); return result::success; }
-        if (selected_action == action::left || selected_action == action::right) {
-            if (section_ == "emulation" && selected_ == 0 && !cores_.empty()) {
-                const auto found = std::ranges::find(cores_, preferences_.core);
-                auto index = found == cores_.end() ? std::size_t{} : static_cast<std::size_t>(found - cores_.begin());
-                index = selected_action == action::right ? (index + 1) % cores_.size() : (index + cores_.size() - 1) % cores_.size();
-                preferences_.core = cores_[index]; persist(); rebuild_rows();
-            }
-            return result::success;
-        }
-        if (selected_action != action::ok || !shell_) return result::unsupported;
-        using namespace openxmb::integrations;
-        if (section_ == "browser") {
-            if (selected_ == 0) edit("Web address", preferences_.browser_url, [this](std::string value) {
-                if (const auto valid = validate_browser_url(value); !valid) { message_ = valid.message; return; }
-                preferences_.browser_url = std::move(value); persist();
-            });
-            else if (selected_ == 1) {
-                const auto opened = open_browser(preferences_.browser_url, browser_); message_ = opened.message;
-                if (opened && browser_.dedicated_window) {
-                    sdl::SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1"); background_input_ = true; browser_controlling_ = true;
-                }
-            } else if (selected_ == 2) {
-                const auto focused = browser_input(browser_, {BrowserControl::pointer, pointer_x_, pointer_y_, {}});
-                message_ = focused.message;
-                if (focused) { sdl::SetHint("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1"); background_input_ = true; browser_controlling_ = true; }
-            } else if (selected_ == 3) browser_text(false);
-            else { message_ = close_browser(browser_).message; browser_controlling_ = false; }
-        } else if (section_ == "emulation") {
-            if (selected_ == 0) edit("Libretro core library", preferences_.core.string(), [this](std::string value) { preferences_.core = std::move(value); persist(); });
-            else if (selected_ == 1) edit("Game/content file (empty for no-content cores)", preferences_.content.string(), [this](std::string value) { preferences_.content = std::move(value); persist(); });
-            else if (selected_ == 2) {
-                if (core_process_ > 0) message_ = "A core is already running. Return to its window or stop the session.";
-                else {
-                    const auto launched = launch_libretro(preferences_.core, preferences_.content);
-                    message_ = launched ? "Core started in its own window. Escape returns here; F5 saves and F8 loads." : launched.message;
-                    if (launched) core_process_ = launched.process_id;
-                }
-            } else if (selected_ == 3) {
-                const auto stopped = stop_process(core_process_); message_ = stopped.message; core_process_ = -1;
-            } else {
-                cores_ = discover_libretro_cores(); message_ = std::to_string(cores_.size()) + " cores found. Left/Right cycles the core field.";
-            }
-        } else if (section_ == "discs") {
-            if (selected_ == 0) { discs_ = discover_discs(); message_ = discs_.empty() ? "No audio CD, mounted DVD, or mounted Blu-ray was found." : std::to_string(discs_.size()) + " playable discs found."; }
-            else if (selected_ == 1) edit("Mounted optical-disc directory or device", disc_path_, [this](std::string value) {
-                disc_path_ = std::move(value);
-                auto disc = probe_disc(disc_path_);
-                if (disc.kind == DiscKind::absent || disc.kind == DiscKind::data) message_ = "No playable disc structure was found at that path.";
-                else { discs_ = {std::move(disc)}; message_ = "Disc ready. Select it to play."; }
-            });
-            else if (selected_ - 2 < discs_.size()) {
-                const auto launched = play_disc(discs_[selected_ - 2]); message_ = launched.message;
-                if (launched) media_processes_.push_back(launched.process_id);
-            }
-        } else {
-            if (selected_ == 0) {
-                const auto now = std::chrono::system_clock::now().time_since_epoch();
-                const auto file = user_data_directory() / "screenshots" / ("OpenXMB-" + std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(now).count()) + ".png");
-                message_ = capture_screenshot(file).message;
-            } else {
-                message_ = set_autostart(!autostart_enabled(), executable_path()).message;
-            }
-        }
-        rebuild_rows();
         return result::success;
     }
     void render(auroreengine::gui_renderer& renderer, app::shell* shell) override {
@@ -296,34 +217,9 @@ public:
                 c.text(message_.empty()?::openxmb::localization::shell_locale::translate("Opening Internet Browser…"):message_,960,450,26,{1,1,1,1},0,true);
                 render_controller_buttons(shell,renderer,0.5F,0.9F,std::array{std::pair{action::ok,std::string_view{"Open / Resume"}},std::pair{action::options,std::string_view{"Address"}},std::pair{action::cancel,std::string_view{"Back"}}});
             }
-            return;
         }
-        const std::string title = section_ == "browser" ? "Internet Browser" : section_ == "emulation" ? "Emulation" : section_ == "discs" ? "Optical Media" : "Desktop Tools";
-        renderer.draw_rect({0.08F, 0.13F}, {0.84F, 0.74F}, {0.025F, 0.035F, 0.055F, 0.94F});
-        renderer.draw_text(::openxmb::localization::shell_locale::translate(title), 0.12F, 0.20F, 0.055F);
-        const auto description = section_ == "browser" ? "Browse in a separate system-browser window with your own keyboard and mouse."
-            : section_ == "emulation" ? "Native libretro software cores. Provide your own core, content and BIOS files."
-            : section_ == "discs" ? "Audio CDs, DVD and Blu-ray folders/devices. Playback uses an installed desktop player."
-            : "Capture your desktop or start OpenXMB automatically when you log in.";
-        renderer.draw_text(::openxmb::localization::shell_locale::translate(description), 0.12F, 0.27F, 0.026F, {0.75F, 0.81F, 0.89F, 1.0F});
-        const auto first = selected_ > 5 ? selected_ - 5 : 0;
-        for (std::size_t index = first; index < rows_.size() && index < first + 6; ++index) {
-            const float y = 0.37F + static_cast<float>(index - first) * 0.061F;
-            if (index == selected_) renderer.draw_rect({0.11F, y - 0.022F}, {0.77F, 0.055F}, {0.20F, 0.36F, 0.54F, 0.8F});
-            const auto shown = rows_[index].size() > 88 ? rows_[index].substr(0, 40) + "..." + rows_[index].substr(rows_[index].size() - 45) : rows_[index];
-            renderer.draw_text(shown, 0.13F, y, 0.032F);
-        }
-        if (section_ == "browser") renderer.draw_text("Stick: pointer  A: click  X: Tab  Y: text  Start: address  Shoulder: Enter  B: return", 0.12F, 0.75F, 0.021F);
-        if (section_ == "emulation") renderer.draw_text("Arrows + Z/X/A/S: play   Space: pause   F5/F8: save/load   F12: screenshot", 0.12F, 0.75F, 0.024F);
-        if (!message_.empty()) {
-            const auto shown = message_.size() > 125 ? message_.substr(0, 122) + "..." : message_;
-            renderer.draw_text(shown, 0.12F, 0.80F, 0.024F, {0.70F, 0.88F, 1.0F, 1.0F});
-        }
-        render_controller_buttons(shell, renderer, 0.5F, 0.93F, std::array{
-            std::pair{action::ok, std::string_view{"Select / Edit"}},
-            std::pair{action::cancel, std::string_view{"Back"}}});
     }
-    bool is_opaque() const override { return section_=="browser"; }
+    bool is_opaque() const override { return true; }
 private:
     void toggle_browser_options() {
         if(browser_options_open_) {close_browser_options();return;}
@@ -566,26 +462,10 @@ private:
             accept(std::move(changed)); rebuild_rows();
         }));
     }
-    void rebuild_rows() {
-        using namespace openxmb::integrations;
-        rows_.clear();
-        if (section_ == "browser") rows_ = {"Address: " + preferences_.browser_url, "Open browser window", "Control browser with gamepad", "Type into browser field...", "Close dedicated browser session"};
-        else if (section_ == "emulation") rows_ = {"Core: " + (preferences_.core.empty() ? std::string{"Select a core library"} : preferences_.core.string()), "Content: " + (preferences_.content.empty() ? std::string{"None (no-content core)"} : preferences_.content.string()), "Start emulation", "Stop emulation", "Refresh installed cores (Left/Right cycles core)"};
-        else if (section_ == "discs") {
-            rows_ = {"Refresh optical media", "Open disc directory/device..."};
-            for (const auto& disc : discs_) rows_.push_back(std::string{disc_kind_name(disc.kind)} + ": " + disc.label);
-        } else rows_ = {"Take screenshot", std::string{"Start OpenXMB at login: "} + (autostart_enabled() ? "On" : "Off")};
-        selected_ = std::min(selected_, rows_.size() - 1);
-    }
-    std::string section_, message_, disc_path_;
+    void rebuild_rows() {}
+    std::string section_, message_;
     openxmb::integrations::Preferences preferences_;
     openxmb::integrations::BrowserSession browser_;
-    std::vector<std::filesystem::path> cores_;
-    std::vector<openxmb::integrations::DiscInfo> discs_;
-    std::vector<std::int64_t> media_processes_;
-    std::vector<std::string> rows_;
-    std::size_t selected_{};
-    std::int64_t core_process_{-1};
     app::shell* shell_{};
     bool browser_controlling_{},background_input_{},primary_down_{},browser_started_{},browser_editing_{},previous_blur_{},browser_blur_saved_{},browser_options_open_{},browser_info_{};
     std::size_t browser_option_{};

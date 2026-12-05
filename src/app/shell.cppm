@@ -107,6 +107,7 @@ namespace app
             void reload_language();
             void reload_menu();
             void queue_menu_reload() { menu_reload_pending = true; }
+            void leave_submenu();
             void highlight_game(std::shared_ptr<const openxmb::desktop::Game> game);
             const texture* game_preview_icon(std::string_view identity) const;
             result launch_game(const openxmb::desktop::Game& game);
