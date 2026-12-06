@@ -31,6 +31,7 @@ module;
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -43,6 +44,7 @@ namespace openxmb::desktop { struct Game; enum class TrackingQuality; }
 #include <glm/vec2.hpp>
 #include "openxmb/xmb/boot_timeline.hpp"
 #include "openxmb/xmb/firmware_wave.hpp"
+#include "openxmb/xmb/gameboot_logo.hpp"
 
 export module openxmb.app:main;
 
@@ -155,7 +157,8 @@ namespace app
             // Brings the XMB back from a finished game: black, sparkles, ribbon, crossbar, art.
             void start_session_return(bool held = false);
             // Plays the game launch sequence (wave swoop, particle burst, wordmark, cue).
-            void start_gameboot();
+            void start_gameboot(openxmb::xmb::GamebootBrand brand = openxmb::xmb::GamebootBrand::openxmb,
+                                const std::filesystem::path& rpcs3_hint = {});
             void queue_media(std::filesystem::path path) { pending_media = std::move(path); }
 
             void dispatch(const event& event);
@@ -430,6 +433,9 @@ namespace app
             std::unique_ptr<texture> cursorTexture;
             std::unique_ptr<texture> iconGlassAmbientTexture;
             std::unique_ptr<texture> iconGlassEnvironmentTexture;
+            std::shared_ptr<texture> ps3GamebootLogoTexture;
+            std::future<void> ps3GamebootLogoReady;
+            std::shared_ptr<texture> ensure_ps3_gameboot_logo(const std::filesystem::path& rpcs3_hint);
 
             sdl::mix::unique_chunk ok_sound;
             sdl::mix::unique_chunk question_sound;

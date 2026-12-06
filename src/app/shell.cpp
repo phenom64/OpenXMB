@@ -61,6 +61,7 @@ module;
 #include <glm/vec2.hpp>
 
 #include "openxmb/xmb/boot_timeline.hpp"
+#include "openxmb/xmb/gameboot_logo.hpp"
 #include "openxmb/xmb/session_return_timeline.hpp"
 #include "openxmb/xmb/background.hpp"
 #include "openxmb/music/player.hpp"
@@ -487,6 +488,9 @@ namespace app
 
     shell::~shell()
     {
+        if(ps3GamebootLogoReady.valid()) {
+            try {ps3GamebootLogoReady.wait();} catch(...) {}
+        }
         // Retire only confirmed exits; retained live-child storage survives.
         try {games->retire_rpcs3_config();} catch(...) {}
 #ifdef _WIN32
@@ -508,7 +512,7 @@ namespace app
         font_render = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, device, allocator, win->swapchainExtent, win->gpuFeatures);
         try {
             wordmark_font_render = std::make_unique<font_renderer>(config::CONFIG.fallback_font.string(), 64, device, allocator, win->swapchainExtent, win->gpuFeatures);
-            wordmark_font_render->set_preload_texts({"OpenXMB"});
+            wordmark_font_render->set_preload_texts({"OpenXMB", "PLAYSTATION 3"});
         } catch(const std::exception& error) {
             spdlog::warn("Cannot load the wordmark font ({}); the gameboot uses the shell font", error.what());
             wordmark_font_render.reset();
@@ -2354,7 +2358,11 @@ namespace app
             games->launched_minimized=false;
             games->launch_handoff=game_state::LaunchHandoff{launched.session_id,
                 config::CONFIG.preference("games.launch","Minimise")=="Minimise",false,std::chrono::steady_clock::now()};
-            start_gameboot();
+            const auto brand=openxmb::xmb::resolve_gameboot_brand(plan.runner,game.platform);
+            std::filesystem::path rpcs3_hint;
+            if(games->rpcs3_config) rpcs3_hint=games->rpcs3_config->dev_hdd0.parent_path();
+            else if(plan.runner=="rpcs3"&&!arguments.empty()) rpcs3_hint=std::filesystem::u8path(arguments.front()).parent_path();
+            start_gameboot(brand,rpcs3_hint);
             return result::success;
         } catch(const std::exception& error) {
             emplace_overlay<app::message_overlay>("Cannot start game",error.what(),std::vector<std::string>{"OK"});
@@ -2375,8 +2383,56 @@ namespace app
             }
         emplace_overlay<app::session_return_overlay>(now,held);
     }
-    void shell::start_gameboot() {
-        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now());
+    std::shared_ptr<texture> shell::ensure_ps3_gameboot_logo(const std::filesystem::path& rpcs3_hint) {
+        if(ps3GamebootLogoTexture) return ps3GamebootLogoTexture;
+        if(!loader) return {};
+        std::vector<std::filesystem::path> roots;
+        if(const char* override_rco = std::getenv("OPENXMB_PS3_GAMEBOOT_RCO"); override_rco && *override_rco)
+            roots.emplace_back(std::filesystem::u8path(override_rco));
+        if(!rpcs3_hint.empty()) roots.push_back(rpcs3_hint);
+        const auto configured_exe = config::CONFIG.preference("runner.rpcs3.path");
+        std::filesystem::path rpcs3_exe;
+        if(!configured_exe.empty()) {
+            rpcs3_exe = std::filesystem::u8path(configured_exe);
+            if(rpcs3_exe.has_parent_path()) roots.push_back(rpcs3_exe.parent_path());
+        }
+        for(const auto& game_root : openxmb::desktop::rpcs3_game_roots(rpcs3_exe)) {
+            if(game_root.has_parent_path()) {
+                roots.push_back(game_root.parent_path());
+                if(game_root.parent_path().has_parent_path())
+                    roots.push_back(game_root.parent_path().parent_path());
+            }
+        }
+        const auto rco = openxmb::xmb::find_ps3_gameboot_rco(roots);
+        if(!rco) {
+            spdlog::debug("PS3 gameboot logo: no local custom_render_plugin.rco found; using text fallback");
+            return {};
+        }
+        auto decoded = openxmb::xmb::load_ps3_gameboot_logo_from_rco_file(*rco);
+        if(!decoded) {
+            spdlog::warn("PS3 gameboot logo: could not decode ps3logo from {}", rco->string());
+            return {};
+        }
+        try {
+            auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
+            auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
+            ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
+                std::memcpy(dst, rgba->data(), std::min(cap, rgba->size()));
+            });
+            ps3GamebootLogoTexture = std::move(tex);
+            spdlog::info("PS3 gameboot logo loaded ({}x{}) from {}", decoded->width, decoded->height, rco->string());
+            return ps3GamebootLogoTexture;
+        } catch(const std::exception& error) {
+            spdlog::warn("PS3 gameboot logo upload failed: {}", error.what());
+            return {};
+        }
+    }
+
+    void shell::start_gameboot(openxmb::xmb::GamebootBrand brand, const std::filesystem::path& rpcs3_hint) {
+        std::shared_ptr<texture> logo;
+        if(brand == openxmb::xmb::GamebootBrand::ps3)
+            logo = ensure_ps3_gameboot_logo(rpcs3_hint);
+        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo));
     }
 
     std::vector<openxmb::desktop::Game> shell::inserted_discs() const {
@@ -2476,6 +2532,7 @@ namespace app
             games->shell_is_session_xmb=false;games->close_library_pending=true;
             games->launched_minimized=false;
             games->launch_handoff=game_state::LaunchHandoff{launched.session_id,true,false,std::chrono::steady_clock::now()};
+            start_gameboot(openxmb::xmb::GamebootBrand::openxmb);
             queue_menu_reload();
         } catch(const std::exception& error) {emplace_overlay<app::message_overlay>("Cannot start application",error.what(),std::vector<std::string>{"OK"});}
         return result::success;
@@ -2792,12 +2849,16 @@ namespace app
                     return record.id==handoff.session&&record.state==openxmb::desktop::SessionState::running;
                 });
             }
+            const bool gameboot_holding = std::ranges::any_of(overlays, [](const auto& overlay) {
+                const auto* boot = dynamic_cast<const app::gameboot_overlay*>(overlay.get());
+                return boot != nullptr && !boot->ready_for_handoff();
+            });
             if(!running)games->launch_handoff.reset();
             else if(!handoff.focused&&now-handoff.started>std::chrono::seconds(120)) {
                 spdlog::warn("Launch handoff timed out for session '{}'; keeping the XMB visible",handoff.session);
                 games->launch_handoff.reset();
                 games->pending_notice="The application started, but its window is not ready. OpenXMB has stayed open.";
-            } else if(active&&active->capabilities.focus&&active->window&&now>=handoff.next_attempt) {
+            } else if(!gameboot_holding&&active&&active->capabilities.focus&&active->window&&now>=handoff.next_attempt) {
                 handoff.next_attempt=now+std::chrono::milliseconds(100);
                 const auto& target=*active->window;
                 if(openxmb::integrations::session_window_focused(target)) {
@@ -3846,7 +3907,9 @@ namespace app
                     if(arg!="busy") fast_float::from_chars(arg.data(),arg.data()+arg.size(),percent);
                     emplace_overlay<app::progress_overlay>("Saved Data Utility",std::make_unique<fixed_progress>(percent/100.0));
                 } else if(step=="gameboot") {
-                    start_gameboot();
+                    start_gameboot(openxmb::xmb::GamebootBrand::openxmb);
+                } else if(step=="gameboot=ps3") {
+                    start_gameboot(openxmb::xmb::GamebootBrand::ps3);
                 } else if(step=="return") {
                     start_session_return();
                 } else if(step=="in-game") {

@@ -1,4 +1,5 @@
 #include "openxmb/xmb/firmware_wave.hpp"
+#include "openxmb/xmb/gameboot_logo.hpp"
 #include "openxmb/xmb/gameboot_timeline.hpp"
 #include "openxmb/xmb/session_return_timeline.hpp"
 
@@ -263,6 +264,25 @@ int main() {
             "the return sky starts black");
     require(near(day_sky.bg_colour1[0], noon.bg_colour1[0]) && near(day_sky.bg_colour2[2], noon.bg_colour2[2]),
             "the return sky ends on the time of day");
+  }
+
+  // 13. Platform-aware gameboot branding & bounded RCO decoder
+  {
+    require(resolve_gameboot_brand("rpcs3", "PS3") == GamebootBrand::ps3,
+            "RPCS3 runner selects PS3 gameboot brand");
+    require(resolve_gameboot_brand("native", "PlayStation 3") == GamebootBrand::ps3,
+            "PlayStation 3 platform selects PS3 gameboot brand");
+    require(resolve_gameboot_brand("steam", "PC") == GamebootBrand::openxmb,
+            "Steam/PC selects OpenXMB gameboot brand");
+    require(resolve_gameboot_brand("youtube", "") == GamebootBrand::openxmb,
+            "Apps select OpenXMB gameboot brand");
+    require(gameboot_fallback_wordmark(GamebootBrand::ps3) == "PLAYSTATION 3",
+            "PS3 fallback wordmark is PLAYSTATION 3");
+    require(gameboot_fallback_wordmark(GamebootBrand::openxmb) == "OpenXMB",
+            "OpenXMB fallback wordmark is OpenXMB");
+    const std::array<std::uint8_t, 16> garbage{};
+    require(!decode_ps3_gameboot_logo_rco(garbage).has_value(),
+            "garbage bytes are rejected cleanly by RCO decoder");
   }
 
   std::cout << "firmware wave contracts passed\n";

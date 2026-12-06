@@ -362,6 +362,8 @@ if(NOT WIN32)
   target_compile_options(argparseModule PRIVATE -pthread)
 endif()
 
+find_package(ZLIB REQUIRED)
+
 # Backend-neutral OpenXMB model and presentation substrate. Keeping this out of
 # the module/Vulkan graph makes the asset parser, clocks, and layout testable by
 # Clang, GCC, and MSVC in isolation.
@@ -372,12 +374,13 @@ add_library(openxmb_shell_core STATIC
   src/xmb/model/wave_data.cpp
   src/xmb/presentation/background.cpp
   src/xmb/presentation/boot_timeline.cpp
+  src/xmb/presentation/gameboot_logo.cpp
   src/xmb/presentation/layout.cpp
   src/xmb/presentation/status_bar.cpp
 )
 add_library(OpenXMB::ShellCore ALIAS openxmb_shell_core)
 target_compile_features(openxmb_shell_core PUBLIC cxx_std_23)
-target_link_libraries(openxmb_shell_core PUBLIC FastFloat::fast_float)
+target_link_libraries(openxmb_shell_core PUBLIC FastFloat::fast_float PRIVATE ZLIB::ZLIB)
 target_include_directories(openxmb_shell_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
@@ -1130,6 +1133,7 @@ set(OPENXMB_ICON_ASSET_MAP
 set(OPENXMB_SOUND_ASSETS
   NSE.questionMark.wav
   NSE.questionMark.ogg
+  NSE.startup.GameBoot.wav
   NSE.ui.Confirm.wav
   NSE.ui.Confirm.ogg
   NSE.ui.Cancel.wav

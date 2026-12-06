@@ -21,10 +21,14 @@ module;
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstring>
+#include <filesystem>
+#include <memory>
 #include <optional>
 #include <string_view>
 
 #include "openxmb/harness_clock.hpp"
+#include "openxmb/xmb/gameboot_logo.hpp"
 #include "openxmb/xmb/gameboot_timeline.hpp"
 
 export module openxmb.app:gameboot_overlay;
@@ -47,12 +51,23 @@ namespace app {
 export class gameboot_overlay final : public component, public action_receiver {
 public:
   // The shell's wave reads elapsed() so both follow one clock.
-  explicit gameboot_overlay(std::chrono::steady_clock::time_point start) : start_(start) {}
+  explicit gameboot_overlay(
+      std::chrono::steady_clock::time_point start,
+      openxmb::xmb::GamebootBrand brand = openxmb::xmb::GamebootBrand::openxmb,
+      std::shared_ptr<auroreengine::texture> logo_texture = {})
+      : start_(start), brand_(brand), logo_texture_(std::move(logo_texture)) {}
   ~gameboot_overlay() override {
     auto* chunk = static_cast<sdl::mix::Chunk*>(sound_);
     if(channel_ >= 0 && sdl::mix::GetChunk(channel_) == chunk && sdl::mix::Playing(channel_))
       sdl::mix::HaltChannel(channel_);
     if(chunk) sdl::mix::FreeChunk(chunk);
+  }
+
+  // True once anim_gameboot_Finished has fired and the screen is fully black,
+  // so launch_handoff can safely focus the game window and minimise the shell.
+  [[nodiscard]] bool ready_for_handoff() const {
+    const auto s = sample();
+    return s.finished && s.black_alpha >= 1.0;
   }
 
   // Opaque once the crossbar has faded, so the menus stop drawing beneath.
@@ -86,25 +101,37 @@ public:
     const float w = static_cast<float>(renderer.frame_size.width);
     const float h = static_cast<float>(renderer.frame_size.height);
     if(s.logo_alpha > 0.001) {
-      // The OpenXMB wordmark sits where the firmware shows its logo: centred,
-      // about 39 px cap height, set in Play at its own spacing.
-      auto* play = host != nullptr ? host->wordmark_font() : nullptr;
-      auroreengine::gui_renderer font_ctx(renderer.get_command_buffer(), renderer.get_frame(), renderer.get_render_pass(),
-          renderer.frame_size, play != nullptr ? play : renderer.get_font_renderer(),
-          renderer.get_image_renderer(), renderer.get_simple_renderer());
-      constexpr std::string_view wordmark = "OpenXMB";
       const float unit = h / 1080.0F;
-      const float pixels = 56.0F * unit * static_cast<float>(s.logo_scale);
+      const float scale = static_cast<float>(s.logo_scale);
       const float alpha = static_cast<float>(s.logo_alpha);
-      const float x = w * 0.5F - font_ctx.text_width_pixels(wordmark, pixels) * 0.5F;
-      const float baseline = h * 0.5F + pixels * 0.36F;
-      // A faint halo keeps the wordmark luminous over the black sky
-      // without blurring its edges.
-      const float r = 3.0F * unit;
-      for(const auto& offset : std::array<glm::vec2, 4>{{{-r, 0}, {r, 0}, {0, -r}, {0, r}}})
-        font_ctx.draw_text_pixels(wordmark, x + offset.x, baseline + offset.y, pixels,
-                                  {0.9F, 0.94F, 1.0F, alpha * 0.06F}, 0.0F, 1.0F);
-      font_ctx.draw_text_pixels(wordmark, x, baseline, pixels, {1.0F, 1.0F, 1.0F, alpha}, 0.0F, 0.3F);
+      if(logo_texture_ && logo_texture_->loaded.load(std::memory_order_acquire) &&
+         logo_texture_->width > 0 && logo_texture_->height > 0) {
+        // Firmware ps3logo plane from the user's local custom_render_plugin.rco:
+        // 1200 x 128 centred, scaled and faded on the exact anim_gameboot curves.
+        // gui_renderer::draw_image takes normalized [0..1] viewport coordinates.
+        const float lw = static_cast<float>(logo_texture_->width) * unit * scale;
+        const float lh = static_cast<float>(logo_texture_->height) * unit * scale;
+        renderer.draw_image(logo_texture_->imageView.get(),
+                            ((w - lw) * 0.5F) / w, ((h - lh) * 0.5F) / h, lw / w, lh / h,
+                            {1.0F, 1.0F, 1.0F, alpha});
+      } else {
+        // Fallback wordmark (OpenXMB for PC/Steam/apps, PLAYSTATION 3 if PS3
+        // firmware custom_render_plugin.rco is unavailable).
+        auto* play = host != nullptr ? host->wordmark_font() : nullptr;
+        auroreengine::gui_renderer font_ctx(renderer.get_command_buffer(), renderer.get_frame(), renderer.get_render_pass(),
+            renderer.frame_size, play != nullptr ? play : renderer.get_font_renderer(),
+            renderer.get_image_renderer(), renderer.get_simple_renderer());
+        const std::string_view wordmark = openxmb::xmb::gameboot_fallback_wordmark(brand_);
+        const float base_px = brand_ == openxmb::xmb::GamebootBrand::ps3 ? 48.0F : 56.0F;
+        const float pixels = base_px * unit * scale;
+        const float x = w * 0.5F - font_ctx.text_width_pixels(wordmark, pixels) * 0.5F;
+        const float baseline = h * 0.5F + pixels * 0.36F;
+        const float r = 3.0F * unit;
+        for(const auto& offset : std::array<glm::vec2, 4>{{{-r, 0}, {r, 0}, {0, -r}, {0, r}}})
+          font_ctx.draw_text_pixels(wordmark, x + offset.x, baseline + offset.y, pixels,
+                                    {0.9F, 0.94F, 1.0F, alpha * 0.06F}, 0.0F, 1.0F);
+        font_ctx.draw_text_pixels(wordmark, x, baseline, pixels, {1.0F, 1.0F, 1.0F, alpha}, 0.0F, 0.3F);
+      }
     }
     if(s.black_alpha > 0.0)
       renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, static_cast<float>(s.black_alpha)});
@@ -122,10 +149,24 @@ private:
   [[nodiscard]] openxmb::xmb::GamebootSample sample() const { return openxmb::xmb::sample_gameboot(elapsed()); }
 
   void play_cue() {
-    const auto path = (config::CONFIG.asset_directory / "sounds/NSE.startup.GameBoot.wav").string();
-    auto* chunk = sdl::mix::LoadWAV(path.c_str());
+    const std::array candidates{
+      config::CONFIG.asset_directory / "sounds/NSE.startup.GameBoot.wav",
+      config::CONFIG.asset_directory / "sounds/gameboot.wav",
+      config::CONFIG.asset_directory / "sounds/startup.wav",
+    };
+    sdl::mix::Chunk* chunk = nullptr;
+    std::string loaded_path;
+    for(const auto& candidate : candidates) {
+      const auto path = candidate.string();
+      chunk = sdl::mix::LoadWAV(path.c_str());
+      if(chunk) {
+        loaded_path = path;
+        break;
+      }
+    }
     if(!chunk) {
-      spdlog::debug("gameboot_overlay: cannot load {}", path);
+      spdlog::warn("gameboot_overlay: cannot load gameboot sound from {}",
+                   (config::CONFIG.asset_directory / "sounds").string());
       return;
     }
     sound_ = chunk;
@@ -133,9 +174,16 @@ private:
                           std::clamp(config::CONFIG.number("audio.effects", 100) / 100.0, 0.0, 1.0);
     sdl::mix::VolumeChunk(chunk, static_cast<int>(112 * volume));
     channel_ = sdl::mix::PlayChannel(-1, chunk, 0);
+    if(channel_ == -1) {
+      spdlog::warn("gameboot_overlay: PlayChannel failed for {}: {}", loaded_path, sdl::mix::GetError());
+    } else {
+      spdlog::debug("gameboot_overlay: playing {}", loaded_path);
+    }
   }
 
   std::chrono::steady_clock::time_point start_;
+  openxmb::xmb::GamebootBrand brand_{openxmb::xmb::GamebootBrand::openxmb};
+  std::shared_ptr<auroreengine::texture> logo_texture_;
   long long ticks_{0};
   void* sound_{nullptr};
   int channel_{-1};
