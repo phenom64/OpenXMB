@@ -469,13 +469,31 @@ struct BackgroundGuideWatcher::Impl {
     wc.lpszClassName = kRawClass;
     RegisterClassW(&wc);
     HWND hwnd = CreateWindowExW(0, kRawClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, &state);
+    bool registered_consumer_raw = false;
     if (hwnd) {
-      std::array<RAWINPUTDEVICE, 3> rids{};
-      // Gamepad, Joystick, and Consumer Control (Xbox BT / 8BitDo / Switch AC Home)
-      rids[0] = {0x01, 0x05, RIDEV_INPUTSINK, hwnd};
-      rids[1] = {0x01, 0x04, RIDEV_INPUTSINK, hwnd};
-      rids[2] = {0x0C, 0x01, RIDEV_INPUTSINK, hwnd};
-      RegisterRawInputDevices(rids.data(), static_cast<UINT>(rids.size()), sizeof(RAWINPUTDEVICE));
+      // NEVER register Generic Desktop Gamepad (0x01/0x05) or Joystick (0x01/0x04) here!
+      // Win32 RegisterRawInputDevices is per-process: registering 0x01/0x05 or 0x01/0x04
+      // overwrites SDL2's RAWINPUT target HWND and breaks all controller navigation in
+      // OpenXMB / In-Game XMB. SDL2 (with SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1)
+      // already receives gamepad/joystick reports; we only register Consumer Control
+      // (0x0C/0x01) for Bluetooth Xbox/8BitDo AC Home (0x0223), and only if unclaimed.
+      bool consumer_already_claimed = false;
+      UINT reg_count = 0;
+      if (GetRegisteredRawInputDevices(nullptr, &reg_count, sizeof(RAWINPUTDEVICE)) == 0 && reg_count > 0) {
+        std::vector<RAWINPUTDEVICE> existing(reg_count);
+        if (GetRegisteredRawInputDevices(existing.data(), &reg_count, sizeof(RAWINPUTDEVICE)) != static_cast<UINT>(-1)) {
+          for (UINT i = 0; i < reg_count; ++i) {
+            if (existing[i].usUsagePage == 0x0CU && existing[i].usUsage == 0x01U) {
+              consumer_already_claimed = true;
+              break;
+            }
+          }
+        }
+      }
+      if (!consumer_already_claimed) {
+        RAWINPUTDEVICE rid{0x0C, 0x01, RIDEV_INPUTSINK, hwnd};
+        registered_consumer_raw = RegisterRawInputDevices(&rid, 1, sizeof(RAWINPUTDEVICE)) != FALSE;
+      }
     }
 
     active.store(true, std::memory_order_release);
@@ -510,11 +528,10 @@ struct BackgroundGuideWatcher::Impl {
     }
 
     if (hwnd) {
-      std::array<RAWINPUTDEVICE, 3> rids{};
-      rids[0] = {0x01, 0x05, RIDEV_REMOVE, nullptr};
-      rids[1] = {0x01, 0x04, RIDEV_REMOVE, nullptr};
-      rids[2] = {0x0C, 0x01, RIDEV_REMOVE, nullptr};
-      RegisterRawInputDevices(rids.data(), static_cast<UINT>(rids.size()), sizeof(RAWINPUTDEVICE));
+      if (registered_consumer_raw) {
+        RAWINPUTDEVICE rid{0x0C, 0x01, RIDEV_REMOVE, nullptr};
+        RegisterRawInputDevices(&rid, 1, sizeof(RAWINPUTDEVICE));
+      }
       DestroyWindow(hwnd);
     }
     if (hid_mod) FreeLibrary(hid_mod);

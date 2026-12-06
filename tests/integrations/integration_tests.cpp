@@ -6,6 +6,12 @@
 #include <iostream>
 #include <stdexcept>
 #include <thread>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 using namespace openxmb::integrations;
 namespace {
@@ -67,6 +73,41 @@ int main(int argc, char** argv) {
       const auto idempotent = patch_vdf_section_key(patched, "InstallConfigStore", "Controller_CheckGuideButton", "0");
       require(idempotent == patched, "patch_vdf_section_key must be idempotent");
     }
+#ifdef _WIN32
+    {
+      // Verify BackgroundGuideWatcher NEVER hijacks or removes SDL2's process-wide
+      // RAWINPUT Gamepad (0x01/0x05) or Joystick (0x01/0x04) registrations!
+      HWND sdl_sim = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
+      require(sdl_sim != nullptr, "could not create SDL RawInput simulation window");
+      RAWINPUTDEVICE sdl_rids[2]{{0x01, 0x05, RIDEV_INPUTSINK, sdl_sim}, {0x01, 0x04, RIDEV_INPUTSINK, sdl_sim}};
+      require(RegisterRawInputDevices(sdl_rids, 2, sizeof(RAWINPUTDEVICE)) != FALSE, "could not register simulated SDL RawInput devices");
+      auto check_sdl_intact = [sdl_sim]() -> bool {
+        UINT count = 0;
+        if (GetRegisteredRawInputDevices(nullptr, &count, sizeof(RAWINPUTDEVICE)) != 0 || count == 0) return false;
+        std::vector<RAWINPUTDEVICE> list(count);
+        if (GetRegisteredRawInputDevices(list.data(), &count, sizeof(RAWINPUTDEVICE)) == static_cast<UINT>(-1)) return false;
+        bool has_gamepad = false, has_joystick = false;
+        for (UINT i = 0; i < count; ++i) {
+          if (list[i].usUsagePage == 0x01 && list[i].usUsage == 0x05 && list[i].hwndTarget == sdl_sim) has_gamepad = true;
+          if (list[i].usUsagePage == 0x01 && list[i].usUsage == 0x04 && list[i].hwndTarget == sdl_sim) has_joystick = true;
+        }
+        return has_gamepad && has_joystick;
+      };
+      require(check_sdl_intact(), "simulated SDL RawInput baseline missing");
+      {
+        BackgroundGuideWatcher watcher;
+        require(watcher.start(), "BackgroundGuideWatcher failed to start");
+        for (int i = 0; i < 100 && !watcher.running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        require(watcher.running(), "BackgroundGuideWatcher did not become active");
+        require(check_sdl_intact(), "BackgroundGuideWatcher hijacked SDL2 RawInput Gamepad/Joystick target HWND!");
+        watcher.stop();
+        require(check_sdl_intact(), "BackgroundGuideWatcher::stop() removed SDL2 RawInput Gamepad/Joystick registration!");
+      }
+      RAWINPUTDEVICE remove_rids[2]{{0x01, 0x05, RIDEV_REMOVE, nullptr}, {0x01, 0x04, RIDEV_REMOVE, nullptr}};
+      RegisterRawInputDevices(remove_rids, 2, sizeof(RAWINPUTDEVICE));
+      DestroyWindow(sdl_sim);
+    }
+#endif
     if (argc > 1) {
       const auto helper = launch_process({argv[1], "probe", (root / "dvd").string()});
       require(static_cast<bool>(helper), "companion command did not launch");

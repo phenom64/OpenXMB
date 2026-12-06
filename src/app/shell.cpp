@@ -4821,8 +4821,13 @@ namespace app
         if(win->config.headless&&controller)return;
         if(static_cast<int>(button)==SDL_CONTROLLER_BUTTON_GUIDE && has_running_session()) {
             note_input_device(controller);
-            const bool accepted=games->guide_edges.edge(GuideTiming::Source::sdl,true,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()));
-            spdlog::debug("Guide event: source=SDL pressed=true accepted={}",accepted);
+            // GameInput v0 uses ExclusiveForegroundGuideButton and does not fire while
+            // another app owns focus; treat background SDL Guide events as background
+            // source so DualSense/DS4/Switch/Xbox controllers still open In-Game XMB
+            // even after a prior foreground GameInput Guide event.
+            const auto source = input_focused() ? GuideTiming::Source::sdl : GuideTiming::Source::background;
+            const bool accepted=games->guide_edges.edge(source,true,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()));
+            spdlog::debug("Guide event: source=SDL({}) pressed=true accepted={}",input_focused()?"fg":"bg",accepted);
             if(accepted)toggle_session_xmb();
             return;
         }
@@ -4841,7 +4846,10 @@ namespace app
         if(win->config.headless&&controller)return;
         spdlog::trace("Button up: {}", fmt::underlying(button));
         if(static_cast<int>(button)==SDL_CONTROLLER_BUTTON_GUIDE) {
-            static_cast<void>(games->guide_edges.edge(GuideTiming::Source::sdl,false,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count())));return;
+            const auto ts = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+            static_cast<void>(games->guide_edges.edge(GuideTiming::Source::sdl,false,ts));
+            static_cast<void>(games->guide_edges.edge(GuideTiming::Source::background,false,ts));
+            return;
         }
         button_timing.release(static_cast<unsigned>(button));
         if(!input_focused())return;
