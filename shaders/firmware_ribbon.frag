@@ -58,12 +58,12 @@ void main() {
     float ndotv = clamp(v_tc1.z, 0.0, 1.0);
     float grazing = 1.0 - ndotv;
     float falloff_sharp = 1.0 + 0.14 * clamp(pc.extra.z - 0.169, 0.0, 1.0);
-    float broadFold = pow(grazing, 2.35 * falloff_sharp) * 0.72;
-    float razorCrease = pow(grazing, 5.8 * falloff_sharp) * 1.55;
+    float broadFold = pow(grazing, 2.25 * falloff_sharp) * 0.92;
+    float razorCrease = pow(grazing, 5.5 * falloff_sharp) * 1.95;
     float fresFold = broadFold + razorCrease;
 
-    // Delicate translucent silk body (0.44x) + crisp grazing fold creases
-    float bodyLum = v_tc1.y * stripe * 0.44;
+    // Translucent layered silk body (0.56x) + crisp grazing fold creases
+    float bodyLum = v_tc1.y * stripe * 0.56;
     float creaseLum = v_tc1.x * fresFold * (0.90 + 0.10 * fineThreads);
     float lum = (bodyLum + creaseLum) * v_tc1.w * pc.extra.y;
     // Output directly to R16F with additive blending (capped at 0.5 matching _Encode LUT)

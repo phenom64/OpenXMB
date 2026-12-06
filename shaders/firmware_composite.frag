@@ -58,7 +58,26 @@ void main() {
     // colour1 is top-of-screen (in_uv.y = 0), colour2 is bottom-of-screen (in_uv.y = 1)
     vec3 vgrad = mix(pc.colour1.rgb, pc.colour2.rgb, in_uv.y);
     vec3 hgrad = mix(pc.colour3.rgb, pc.colour4.rgb, in_uv.x);
-    vec3 C = L * hgrad + bg * vgrad;
+
+    // On standard XMB (neutral hgrad where colour3 == colour4), apply a photographic soft-knee
+    // and subtle sky-hue silk scattering so every fold is richly visible and blended with the
+    // XMB sky colour (+0.06 body, +0.13 folds, +0.22 creases) without ever blowing out white
+    // when multi-layer folds pinch tightly together. Music Visualiser (colour3 != colour4)
+    // bypasses this completely and keeps its exact calibrated pearl-rose -> royal-magenta curve.
+    float isNeutralXmb = 1.0 - clamp(length(pc.colour3.rgb - pc.colour4.rgb) * 4.0, 0.0, 1.0);
+    float L_xmb = (L * 2.35) / (1.0 + 7.2 * L);
+    float L_final = mix(L, L_xmb, isNeutralXmb);
+
+    vec3 bgCol = bg * vgrad;
+    float bgMax = max(bgCol.r, max(bgCol.g, bgCol.b));
+    vec3 skyHue = (bgMax > 0.04)
+        ? mix(vec3(1.0), bgCol / max(bgMax, 1e-4), smoothstep(0.04, 0.22, bgMax))
+        : vec3(1.0);
+    float specWhite = smoothstep(0.13, 0.25, L_xmb);
+    vec3 xmbSilkTint = mix(mix(vec3(1.0), skyHue, 0.42), vec3(1.0), specWhite * 0.62);
+    vec3 ribbonTint = mix(hgrad, hgrad * xmbSilkTint, isNeutralXmb);
+
+    vec3 C = L_final * ribbonTint + bgCol;
 
     // Exact half-texel black-level shift from RSX ExposeTex0/1 (0-ULP match)
     vec3 c_eff = clamp((C * 8.0 - 0.5) / 127.0, 0.0, 1.0) * 16.0;
