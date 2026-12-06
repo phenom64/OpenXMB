@@ -287,6 +287,8 @@ namespace app
         std::optional<openxmb::integrations::SessionWindowTarget> target;
         std::uintptr_t shell_handle{};
         bool hotkey_registered{};
+        bool home_hotkey_registered{};
+        std::chrono::steady_clock::time_point last_toggle_at{};
         std::optional<std::chrono::steady_clock::time_point> shell_focus_requested;
         openxmb::desktop::TrackingQuality tracking{openxmb::desktop::TrackingQuality::unknown};
         std::chrono::steady_clock::time_point window_probe_at{};
@@ -546,6 +548,7 @@ namespace app
         try {games->retire_rpcs3_config();} catch(...) {}
 #ifdef _WIN32
         if(games->hotkey_registered) UnregisterHotKey(reinterpret_cast<HWND>(games->shell_handle),0x4f58);
+        if(games->home_hotkey_registered) UnregisterHotKey(reinterpret_cast<HWND>(games->shell_handle),0x4f59);
         if(games->shell_handle) SDL_SetWindowsMessageHook(nullptr,nullptr);
 #endif
         games.reset();
@@ -2895,7 +2898,14 @@ namespace app
         const auto active=games->sessions.active_session();
         return active?active->descriptor.title:std::string{};
     }
-    void shell::toggle_session_xmb() { games->toggle_requested=!games->toggle_requested; }
+    void shell::toggle_session_xmb() {
+        const auto now = std::chrono::steady_clock::now();
+        if(now - games->last_toggle_at < std::chrono::milliseconds(300)) {
+            return;
+        }
+        games->last_toggle_at = now;
+        games->toggle_requested = !games->toggle_requested;
+    }
     void shell::save_session_screenshot() { spdlog::debug("Session screenshot requested");games->screenshot_requested=true; }
     void shell::quit_session() {
         const auto active=games->sessions.active_session();
@@ -3102,8 +3112,8 @@ namespace app
                 games->shell_handle=reinterpret_cast<std::uintptr_t>(info.info.win.window);
                 SDL_SetWindowsMessageHook([](void* context,void* hwnd,unsigned message,Uint64 parameter,Sint64) {
                     auto* host=static_cast<shell*>(context);
-                    if(message==WM_HOTKEY && parameter==0x4f58 && reinterpret_cast<std::uintptr_t>(hwnd)==host->games->shell_handle) {
-                        spdlog::debug("In-game XMB keyboard shortcut received");
+                    if(message==WM_HOTKEY && (parameter==0x4f58 || parameter==0x4f59) && reinterpret_cast<std::uintptr_t>(hwnd)==host->games->shell_handle) {
+                        spdlog::debug("In-game XMB keyboard shortcut received (id=0x{:x})", static_cast<unsigned>(parameter));
                         host->toggle_session_xmb();
                     }
                 },this);
@@ -3114,6 +3124,8 @@ namespace app
             }
         }
         const auto chord=active?config::CONFIG.preference("session.hotkey","Ctrl+Shift+F1"):std::string{};
+        const bool want_home_secondary = active && chord != "Home" &&
+            (active->descriptor.kind == openxmb::desktop::SessionKind::game || active->descriptor.runner == "youtube");
         if(games->shell_handle && chord!=games->hotkey_setting) {
             const auto hwnd=reinterpret_cast<HWND>(games->shell_handle);
             if(games->hotkey_registered) UnregisterHotKey(hwnd,0x4f58);
@@ -3127,6 +3139,16 @@ namespace app
                 else if(chord=="Home") { mods = MOD_NOREPEAT; key = VK_HOME; }
                 games->hotkey_registered=RegisterHotKey(hwnd,0x4f58,mods,key)!=FALSE;
                 if(!games->hotkey_registered) games->pending_notice="The In-Game XMB shortcut is already in use. Choose another shortcut in Game Settings. Guide may also work when the system allows it.";
+            }
+        }
+        if(games->shell_handle && want_home_secondary != games->home_hotkey_registered) {
+            const auto hwnd = reinterpret_cast<HWND>(games->shell_handle);
+            if(games->home_hotkey_registered) {
+                UnregisterHotKey(hwnd, 0x4f59);
+                games->home_hotkey_registered = false;
+            }
+            if(want_home_secondary) {
+                games->home_hotkey_registered = RegisterHotKey(hwnd, 0x4f59, MOD_NOREPEAT, VK_HOME) != FALSE;
             }
         }
 #endif
@@ -3442,7 +3464,8 @@ namespace app
                             // smoked-glass In-Game XMB even when Windows minimises them.
                             if(games->overlay_backdrop_ready.valid()) games->overlay_backdrop_ready.wait();
                             if(games->overlay_backdrop) { win->waitIdle(); games->overlay_backdrop.reset(); }
-                            if(loader && overlay_bounds->width >= 64 && overlay_bounds->height >= 64 &&
+                            if(active->descriptor.kind == openxmb::desktop::SessionKind::game &&
+                               loader && overlay_bounds->width >= 64 && overlay_bounds->height >= 64 &&
                                overlay_bounds->width <= 7680 && overlay_bounds->height <= 4320) {
                                 const int cw = static_cast<int>(overlay_bounds->width);
                                 const int ch = static_cast<int>(overlay_bounds->height);
@@ -4729,7 +4752,11 @@ namespace app
         else if(chord=="Ctrl+Shift+F3")shortcut=SDL_SCANCODE_F3;
         else if(chord=="Ctrl+Shift+F4")shortcut=SDL_SCANCODE_F4;
         else if(chord=="Home") { shortcut=SDL_SCANCODE_HOME; chord_needs_mods = false; }
-        if(!held && has_running_session() && scan==shortcut && (!chord_needs_mods || ((key.mod&KMOD_CTRL) && (key.mod&KMOD_SHIFT)))) {toggle_session_xmb();return;}
+        const bool home_pressed = (scan == SDL_SCANCODE_HOME) && ((key.mod & (KMOD_CTRL | KMOD_ALT)) == 0);
+        if(!held && has_running_session() &&
+           ((scan==shortcut && (!chord_needs_mods || ((key.mod&KMOD_CTRL) && (key.mod&KMOD_SHIFT)))) || home_pressed)) {
+            toggle_session_xmb();return;
+        }
         for(std::size_t i=0;i<input_bindings::actions.size();++i) if(scan==static_cast<unsigned>(input_bindings::read(config::CONFIG.preferences,false,i))) {
             if(held&&i>=4)return;
             dispatch(event{static_cast<action>(i+1),events::key_down{scan}});return;

@@ -175,7 +175,7 @@ int main(int argc, char *argv[]) try {
     initialize_windows_logging();
     SetUnhandledExceptionFilter(log_windows_exception);
 #endif
-    spdlog::flush_on(spdlog::level::err);
+    spdlog::flush_on(spdlog::level::warn);
     spdlog::cfg::load_env_levels();
     spdlog::cfg::load_argv_levels(argc, argv);
     startup_trace("logging initialized");
@@ -261,6 +261,9 @@ int main(int argc, char *argv[]) try {
     spdlog::debug("Config loaded");
 
     SDL_SetMainReady();
+    // Allow SDL to keep receiving controller Guide/Home button events while a game or
+    // YouTube app owns foreground focus (cross-platform: Windows, Linux, macOS).
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 
     auroreengine::window_config window_config;
     window_config.name = "OpenXMB";

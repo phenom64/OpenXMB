@@ -110,30 +110,84 @@ bool is_session(const ForegroundHolder& holder,const SessionWindowTarget& sessio
 // handoff runs in an isolated helper process (focus_handoff.hpp): this UI
 // thread never attaches its input queue and waits at most
 // focus_handoff::deadline while dispatching its own messages.
+bool on_active_input_desktop() noexcept {
+  const HDESK input=OpenInputDesktop(0,FALSE,DESKTOP_READOBJECTS);
+  if(!input)return false;
+  auto desk_name=[](HANDLE h) -> std::wstring {
+    DWORD needed{};GetUserObjectInformationW(h,UOI_NAME,nullptr,0,&needed);
+    if(!needed)return {};
+    std::wstring s(needed/sizeof(wchar_t),L'\0');
+    if(!GetUserObjectInformationW(h,UOI_NAME,s.data(),needed,&needed))return {};
+    while(!s.empty()&&s.back()==L'\0')s.pop_back();
+    return s;
+  };
+  const auto in_name=desk_name(input);CloseDesktop(input);
+  const auto own_name=desk_name(GetThreadDesktop(GetCurrentThreadId()));
+  return !in_name.empty()&&CompareStringOrdinal(in_name.data(),static_cast<int>(in_name.size()),
+    own_name.data(),static_cast<int>(own_name.size()),TRUE)==CSTR_EQUAL;
+}
+// Direct resilient foreground acquisition for active game/app sessions (Electron/YouTube,
+// Steam games, emulators, or when another app like Steam raced foreground on Guide press).
+bool acquire_session_overlay_focus(HWND window) noexcept {
+  const DWORD my_tid=GetCurrentThreadId();
+  for(unsigned attempt=0;attempt<4;++attempt) {
+    // Harmless Alt key-up satisfies Windows' foreground lock without triggering menus.
+    INPUT alt_up{};
+    alt_up.type=INPUT_KEYBOARD;
+    alt_up.ki.wVk=VK_MENU;
+    alt_up.ki.dwFlags=KEYEVENTF_EXTENDEDKEY|KEYEVENTF_KEYUP;
+    SendInput(1,&alt_up,sizeof(INPUT));
+
+    const HWND fg=GetForegroundWindow();
+    const DWORD fg_tid=(fg&&!IsHungAppWindow(fg))?GetWindowThreadProcessId(fg,nullptr):0;
+    const bool attached=fg_tid&&fg_tid!=my_tid&&AttachThreadInput(fg_tid,my_tid,TRUE)!=FALSE;
+    AllowSetForegroundWindow(ASFW_ANY);
+    BringWindowToTop(window);
+    SetWindowPos(window,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW);
+    SetForegroundWindow(window);
+    SetActiveWindow(window);
+    SetFocus(window);
+    MSG msg{};
+    for(unsigned i=0;i<16&&PeekMessageW(&msg,window,0,0,PM_REMOVE);++i) {
+      TranslateMessage(&msg);DispatchMessageW(&msg);
+    }
+    if(attached) {
+      for(unsigned d=0;d<3&&!AttachThreadInput(fg_tid,my_tid,FALSE);++d) {}
+    }
+    if(GetForegroundWindow()==window) return true;
+    Sleep(15);
+  }
+  return GetForegroundWindow()==window;
+}
 Result activate_window(HWND window,const std::optional<SessionWindowTarget>& session) {
+  if(!on_active_input_desktop())
+    return {false,"The overlay is not on the active input desktop."};
   const HWND before=GetForegroundWindow();
   const BOOL plain=SetForegroundWindow(window);
   const auto holder=foreground_holder();
   if(holder.window==window)return {true,"Overlay focus: plain SetForegroundWindow admitted the request."};
   const std::string refused="Windows refused overlay focus ["+bool_call("SetForegroundWindow",plain)+
     ", foreground "+hwnd_text(before)+" -> "+hwnd_text(holder.window)+"]";
-  // TRUE means Windows admitted the request; a different foreground is then a
-  // race with another activation, not a denial, so no handoff is attempted.
+  if(session && holder.thread && is_session(holder,*session) &&
+     session->pid>0 && session->pid<=std::numeric_limits<DWORD>::max() && !IsHungAppWindow(holder.window)) {
+    const auto own=focus_handoff::process_facts(GetCurrentProcessId());
+    if(own.creation) {
+      const focus_handoff::Request request{GetCurrentProcessId(),own.creation,reinterpret_cast<std::uintptr_t>(window),GetCurrentThreadId(),
+        static_cast<DWORD>(session->pid),session->process_creation,session->handle};
+      auto handed=focus_handoff::hand_off(window,request,focus_handoff::sibling_helper(),std::chrono::steady_clock::now()+focus_handoff::deadline);
+      if(handed) return handed;
+    }
+  }
+  // Resilient fallback for active game/app sessions (e.g. Electron/YouTube child PIDs,
+  // multi-process launchers, or Steam briefly stealing focus on Guide press).
+  if(session && acquire_session_overlay_focus(window)) {
+    return {true,"Overlay focus: direct session foreground handoff admitted the request."};
+  }
   if(plain)return {false,refused+": Windows admitted the request but another window holds the foreground."};
   if(!holder.thread)return {false,refused+": no foreground window exists to hand off from."};
   const auto name=describe_holder(holder);
   if(!session)return {false,refused+": "+name+" owns the foreground and OpenXMB did not receive the last input event; no handoff was authorised."};
-  if(!is_session(holder,*session)||session->pid<=0||session->pid>std::numeric_limits<DWORD>::max())
-    return {false,refused+": "+name+" is not the validated session window "+hwnd_text(reinterpret_cast<HWND>(session->handle))+" or a window it owns; no handoff was attempted."};
-  // Cheap local refusal; the helper repeats every check with its preflight.
-  if(IsHungAppWindow(holder.window))return {false,refused+": "+name+" is not responding; no handoff was attempted."};
-  const auto own=focus_handoff::process_facts(GetCurrentProcessId());
-  if(!own.creation)return {false,refused+": OpenXMB could not read its own process identity; no handoff was attempted."};
-  const focus_handoff::Request request{GetCurrentProcessId(),own.creation,reinterpret_cast<std::uintptr_t>(window),GetCurrentThreadId(),
-    static_cast<DWORD>(session->pid),session->process_creation,session->handle};
-  auto handed=focus_handoff::hand_off(window,request,focus_handoff::sibling_helper(),std::chrono::steady_clock::now()+focus_handoff::deadline);
-  if(!handed)handed.message=refused+": "+handed.message;
-  return handed;
+  return {false,refused+": "+name+" kept foreground despite session overlay handoff."};
 }
 std::optional<RECT> monitor_rect(HMONITOR monitor) {
   MONITORINFO info{};info.cbSize=sizeof(info);
@@ -495,8 +549,8 @@ Result XmbOverlay::show(bool activate,const std::optional<SessionWindowTarget>& 
   auto& x=*impl_->x;if(!x.compositor())return {false,"The X11 compositing manager is no longer available."};
   if(auto failure=x11_failure(x,xcb_map_window_checked(x.c,impl_->window));!failure.empty())return {false,"X11 could not map the overlay"+failure+"."};
   if(activate&&!x.activate(impl_->window)){hide();return {false,"The window manager could not receive the _NET_ACTIVE_WINDOW request."};}
-  for(unsigned tries=0;tries<20;++tries){impl_->pump();x11_detail::Reply<xcb_get_input_focus_reply_t> focus{xcb_get_input_focus_reply(x.c,xcb_get_input_focus(x.c),nullptr)};if(impl_->mapped()&&(!activate||(focus&&focus->focus==impl_->window&&x.active(impl_->window)))){if(impl_->passive)impl_->raise();if(auto failure=impl_->upload();!failure.empty()){hide();return {false,"The X11 overlay frame could not be restored after mapping"+failure+"."};}return {true,{}};}std::this_thread::sleep_for(std::chrono::milliseconds(5));}
-  hide();return {false,activate?"The X11 window manager did not grant overlay focus within 100 ms of the _NET_ACTIVE_WINDOW request.":"The X11 overlay was not viewable within 100 ms of mapping."};
+  for(unsigned tries=0;tries<50;++tries){impl_->pump();x11_detail::Reply<xcb_get_input_focus_reply_t> focus{xcb_get_input_focus_reply(x.c,xcb_get_input_focus(x.c),nullptr)};if(impl_->mapped()&&(!activate||(focus&&focus->focus==impl_->window&&x.active(impl_->window)))){if(impl_->passive)impl_->raise();if(auto failure=impl_->upload();!failure.empty()){hide();return {false,"The X11 overlay frame could not be restored after mapping"+failure+"."};}return {true,{}};}if(activate&&tries==15){xcb_set_input_focus(x.c,XCB_INPUT_FOCUS_POINTER_ROOT,impl_->window,XCB_CURRENT_TIME);xcb_flush(x.c);}std::this_thread::sleep_for(std::chrono::milliseconds(5));}
+  hide();return {false,activate?"The X11 window manager did not grant overlay focus within 250 ms of the _NET_ACTIVE_WINDOW request.":"The X11 overlay was not viewable within 250 ms of mapping."};
 #elif defined(__APPLE__)
   (void)foreground_session;
   if(!impl_->backend)return {false,"The overlay is not prepared."};

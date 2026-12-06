@@ -119,11 +119,9 @@ struct GuideInput::Impl {
     input = verified;
 
     // Installed v0 defines DisableBackgroundGuideButton=0x4 and
-    // ExclusiveForegroundGuideButton=0x8. Leave background disabling unset;
-    // v0 has no EnableBackgroundGuideButton (the modern 0x80 flag). Runtime
-    // versions have different background defaults, so delivery is best effort.
-    // Exclusivity applies only while our own process is foreground, and only
-    // to Guide. It never requests foreground ownership over another app.
+    // ExclusiveForegroundGuideButton=0x8. Keep v0 policy strictly compliant;
+    // BackgroundGuideWatcher (XInputGetStateEx + RawHID Consumer/Gamepad) and
+    // SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS handle background Guide presses.
     input->SetFocusPolicy(GameInputExclusiveForegroundGuideButton);
     configured = true;
     const auto input_now = input->GetCurrentTimestamp();

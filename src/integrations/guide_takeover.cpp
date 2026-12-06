@@ -167,6 +167,44 @@ namespace {
   return true;
 }
 
+[[nodiscard]] bool set_steam_reg_startup_mode(DWORD mode, bool save_backup) noexcept {
+  HKEY key{};
+  if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", 0, nullptr, 0,
+                      KEY_QUERY_VALUE | KEY_SET_VALUE, nullptr, &key, nullptr) != ERROR_SUCCESS) {
+    return false;
+  }
+  if (save_backup) {
+    DWORD existing = 0, type = 0, size = sizeof(existing);
+    if (RegQueryValueExW(key, L"OpenXMBBackupStartupMode", nullptr, &type, nullptr, nullptr) != ERROR_SUCCESS &&
+        RegQueryValueExW(key, L"StartupMode", nullptr, &type, reinterpret_cast<BYTE*>(&existing), &size) == ERROR_SUCCESS &&
+        type == REG_DWORD) {
+      RegSetValueExW(key, L"OpenXMBBackupStartupMode", 0, REG_DWORD,
+                     reinterpret_cast<const BYTE*>(&existing), sizeof(existing));
+    }
+  }
+  const bool ok = RegSetValueExW(key, L"StartupMode", 0, REG_DWORD,
+                                 reinterpret_cast<const BYTE*>(&mode), sizeof(mode)) == ERROR_SUCCESS;
+  RegCloseKey(key);
+  return ok;
+}
+
+void restore_steam_reg_startup_mode() noexcept {
+  HKEY key{};
+  if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", 0,
+                    KEY_QUERY_VALUE | KEY_SET_VALUE, &key) != ERROR_SUCCESS) {
+    return;
+  }
+  DWORD backup = 0, type = 0, size = sizeof(backup);
+  if (RegQueryValueExW(key, L"OpenXMBBackupStartupMode", nullptr, &type,
+                       reinterpret_cast<BYTE*>(&backup), &size) == ERROR_SUCCESS &&
+      type == REG_DWORD) {
+    RegSetValueExW(key, L"StartupMode", 0, REG_DWORD,
+                   reinterpret_cast<const BYTE*>(&backup), sizeof(backup));
+    RegDeleteValueW(key, L"OpenXMBBackupStartupMode");
+  }
+  RegCloseKey(key);
+}
+
 [[nodiscard]] bool game_bar_guide_enabled() noexcept {
   DWORD data = 1, type = 0, size = sizeof(data);
   if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\GameBar",
@@ -291,20 +329,38 @@ struct BackgroundGuideWatcher::Impl {
         it = device_ids.emplace(dev, std::pair{info.hid.dwVendorId, info.hid.dwProductId}).first;
       }
       const auto [vid, pid] = it->second;
-      if (vid != 0x054CU) return; // Sony Interactive Entertainment
-
       const std::uint8_t* report = raw->data.hid.bRawData;
       const UINT len = raw->data.hid.dwSizeHid;
-      std::optional<bool> ps_button;
-      if (pid == 0x0CE6U || pid == 0x0DF2U) {
-        if (report[0] == 0x01U && len >= 11U) ps_button = (report[10] & 0x01U) != 0;
-        else if (report[0] == 0x31U && len >= 12U) ps_button = (report[11] & 0x01U) != 0;
-      } else if (pid == 0x05C4U || pid == 0x09CCU || pid == 0x0BA0U) {
-        if (report[0] == 0x01U && len >= 8U) ps_button = (report[7] & 0x01U) != 0;
-        else if (report[0] == 0x11U && len >= 10U) ps_button = (report[9] & 0x01U) != 0;
+      std::optional<bool> guide_button;
+
+      if (vid == 0x054CU) { // Sony DualSense / DualSense Edge / DualShock 4
+        if (pid == 0x0CE6U || pid == 0x0DF2U) {
+          if (report[0] == 0x01U && len >= 11U) guide_button = (report[10] & 0x01U) != 0;
+          else if (report[0] == 0x31U && len >= 12U) guide_button = (report[11] & 0x01U) != 0;
+        } else if (pid == 0x05C4U || pid == 0x09CCU || pid == 0x0BA0U) {
+          if (report[0] == 0x01U && len >= 8U) guide_button = (report[7] & 0x01U) != 0;
+          else if (report[0] == 0x11U && len >= 10U) guide_button = (report[9] & 0x01U) != 0;
+        }
+      } else if (vid == 0x057EU && pid == 0x2009U) { // Nintendo Switch Pro Controller
+        if (report[0] == 0x30U && len >= 5U) guide_button = (report[4] & 0x10U) != 0;
+        else if (report[0] == 0x3FU && len >= 3U) guide_button = (report[2] & 0x10U) != 0;
+      } else if (vid == 0x045EU) { // Xbox One / Series Bluetooth Consumer Control AC Home (0x0223)
+        if (report[0] == 0x02U && len >= 3U) {
+          const std::uint16_t usage = static_cast<std::uint16_t>(report[1]) | (static_cast<std::uint16_t>(report[2]) << 8);
+          guide_button = (usage == 0x0223U);
+        }
+      } else {
+        // Generic Bluetooth / 8BitDo / third-party controllers sending HID Consumer Control AC Home (0x0223)
+        if (len >= 3U && len <= 8U && report[0] == 0x02U) {
+          const std::uint16_t usage = static_cast<std::uint16_t>(report[1]) | (static_cast<std::uint16_t>(report[2]) << 8);
+          if (usage == 0x0223U || usage == 0x0000U) {
+            guide_button = (usage == 0x0223U);
+          }
+        }
       }
-      if (ps_button.has_value()) {
-        hid_pressed[dev] = *ps_button;
+
+      if (guide_button.has_value()) {
+        hid_pressed[dev] = *guide_button;
         update_combined();
       }
     }
@@ -345,12 +401,12 @@ struct BackgroundGuideWatcher::Impl {
     RegisterClassW(&wc);
     HWND hwnd = CreateWindowExW(0, kRawClass, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, wc.hInstance, &state);
     if (hwnd) {
-      RAWINPUTDEVICE rid{};
-      rid.usUsagePage = 0x01;
-      rid.usUsage = 0x05;
-      rid.dwFlags = RIDEV_INPUTSINK;
-      rid.hwndTarget = hwnd;
-      RegisterRawInputDevices(&rid, 1, sizeof(rid));
+      std::array<RAWINPUTDEVICE, 3> rids{};
+      // Gamepad, Joystick, and Consumer Control (Xbox BT / 8BitDo / Switch AC Home)
+      rids[0] = {0x01, 0x05, RIDEV_INPUTSINK, hwnd};
+      rids[1] = {0x01, 0x04, RIDEV_INPUTSINK, hwnd};
+      rids[2] = {0x0C, 0x01, RIDEV_INPUTSINK, hwnd};
+      RegisterRawInputDevices(rids.data(), static_cast<UINT>(rids.size()), sizeof(RAWINPUTDEVICE));
     }
 
     active.store(true, std::memory_order_release);
@@ -385,12 +441,11 @@ struct BackgroundGuideWatcher::Impl {
     }
 
     if (hwnd) {
-      RAWINPUTDEVICE rid{};
-      rid.usUsagePage = 0x01;
-      rid.usUsage = 0x05;
-      rid.dwFlags = RIDEV_REMOVE;
-      rid.hwndTarget = nullptr;
-      RegisterRawInputDevices(&rid, 1, sizeof(rid));
+      std::array<RAWINPUTDEVICE, 3> rids{};
+      rids[0] = {0x01, 0x05, RIDEV_REMOVE, nullptr};
+      rids[1] = {0x01, 0x04, RIDEV_REMOVE, nullptr};
+      rids[2] = {0x0C, 0x01, RIDEV_REMOVE, nullptr};
+      RegisterRawInputDevices(rids.data(), static_cast<UINT>(rids.size()), sizeof(RAWINPUTDEVICE));
       DestroyWindow(hwnd);
     }
     if (xinput_mod) FreeLibrary(xinput_mod);
@@ -613,6 +668,9 @@ GuideTakeoverResult apply_guide_takeover(bool restart_steam_if_running) {
   };
 
   bool ok = gb_ok;
+  // Clear HKCU\Software\Valve\Steam\StartupMode (4 = Big Picture) so restarting
+  // Steam silently NEVER pops up Steam / Big Picture over OpenXMB!
+  static_cast<void>(set_steam_reg_startup_mode(0u, true));
   const auto global_cfg = *root / "config" / "config.vdf";
   std::error_code ec;
   if (fs::is_regular_file(global_cfg, ec) && !ec) {
@@ -621,6 +679,7 @@ GuideTakeoverResult apply_guide_takeover(bool restart_steam_if_running) {
       out = patch_vdf_section_key(out, "Steam", "ControllerGuideButtonFocusesSteam", "0");
       out = patch_vdf_section_key(out, "Steam", "StartupMode", "0");
       out = patch_vdf_section_key(out, "Steam", "BigPictureInForeground", "0");
+      out = patch_vdf_section_key(out, "BigPicture", "GuideButtonFocusesSteam", "0");
       return out;
     }) && ok;
   }
@@ -629,12 +688,19 @@ GuideTakeoverResult apply_guide_takeover(bool restart_steam_if_running) {
       auto out = patch_vdf_section_key(s, "system", "InGameOverlayEnabled", "0");
       out = patch_vdf_section_key(out, "system", "EnableGameOverlay", "0");
       out = patch_vdf_section_key(out, "system", "StartupMode", "0");
+      out = patch_vdf_section_key(out, "system", "GuideButtonFocusesSteam", "0");
+      out = patch_vdf_section_key(out, "Steam", "GuideButtonFocusesSteam", "0");
+      out = patch_vdf_section_key(out, "Steam", "ControllerGuideButtonFocusesSteam", "0");
       return out;
     }) && ok;
   }
 
+  const HWND previous_fg = GetForegroundWindow();
   if (was_running && restart_steam_if_running && fs::is_regular_file(steam_exe)) {
     res.steam_restarted = run_steam_args(steam_exe, L"-silent -nofriendsui");
+    if (previous_fg && IsWindow(previous_fg)) {
+      SetForegroundWindow(previous_fg);
+    }
   }
   res.success = ok;
   res.message = ok ? (res.steam_restarted
@@ -677,6 +743,7 @@ GuideTakeoverResult restore_guide_takeover(bool restart_steam_if_running) {
       if (!ec) fs::remove(bak, ec);
     }
   };
+  restore_steam_reg_startup_mode();
   restore_file(*root / "config" / "config.vdf");
   for (const auto& vdf : steam_localconfigs(*root)) restore_file(vdf);
 
