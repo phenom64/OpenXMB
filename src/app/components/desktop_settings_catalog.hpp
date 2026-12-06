@@ -127,7 +127,7 @@ inline const std::vector<Entry>& entries() {
         {"Network","browser.zoom","Page Zoom","Default browser page scale.",{"0.8","1.0","1.25","1.5","2.0"}},
         {"Network","browser.downloads","Downloads Folder","Directory for browser downloads."},
         {"Network","browser.clear","Clear Browsing Data","Remove browser cookies and cached site data."},
-        {"Game","games.guide.takeover","Guide Button Takeover (Steam & Game Bar)","Use the Guide / PS button for In-Game XMB in Steam games."},
+        {"Game","games.guide.takeover","Guide Button Takeover","Use the Guide / PS button for In-Game XMB in Steam games."},
         {"Game","games.cores.download","Download Libretro Cores","Download and update RetroArch cores directly from OpenXMB."},
         {"Game","games.folder","Game Library Folder","Choose the folder scanned for games."},
         {"Game","games.rescan","Rescan Game Library","Refresh the configured game library."},

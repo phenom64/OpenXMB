@@ -193,7 +193,7 @@ public:
             // The native surface is hidden while an overlay is open; draw the
             // still image of the page where it was so the page stays visible.
             if(snapshot_ready_&&snapshot_texture_&&snapshot_texture_->loaded.load(std::memory_order_acquire)&&browser_freeze_.showing(std::chrono::steady_clock::now()))
-                c.image(*snapshot_texture_,414,76,1094,928);
+                c.image(*snapshot_texture_,40,76,1840,928);
             c.rect(0,0,1920,74,{0,0,0,0.22F});c.rect(0,74,1920,2,{1,1,1,0.42F});
             c.rect(0,1004,1920,76,{1,1,1,0.12F});c.rect(0,1004,1920,2,{1,1,1,0.5F});
             browser_icons_.draw(c,"theme/icon_browser",53,38,42,0.85F);

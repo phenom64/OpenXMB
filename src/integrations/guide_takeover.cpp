@@ -619,6 +619,8 @@ GuideTakeoverResult apply_guide_takeover(bool restart_steam_if_running) {
     ok = backup_and_patch(global_cfg, [](const std::string& s) {
       auto out = patch_vdf_section_key(s, "Steam", "GuideButtonFocusesSteam", "0");
       out = patch_vdf_section_key(out, "Steam", "ControllerGuideButtonFocusesSteam", "0");
+      out = patch_vdf_section_key(out, "Steam", "StartupMode", "0");
+      out = patch_vdf_section_key(out, "Steam", "BigPictureInForeground", "0");
       return out;
     }) && ok;
   }
@@ -626,12 +628,13 @@ GuideTakeoverResult apply_guide_takeover(bool restart_steam_if_running) {
     ok = backup_and_patch(vdf, [](const std::string& s) {
       auto out = patch_vdf_section_key(s, "system", "InGameOverlayEnabled", "0");
       out = patch_vdf_section_key(out, "system", "EnableGameOverlay", "0");
+      out = patch_vdf_section_key(out, "system", "StartupMode", "0");
       return out;
     }) && ok;
   }
 
   if (was_running && restart_steam_if_running && fs::is_regular_file(steam_exe)) {
-    res.steam_restarted = run_steam_args(steam_exe, L"-silent");
+    res.steam_restarted = run_steam_args(steam_exe, L"-silent -nofriendsui");
   }
   res.success = ok;
   res.message = ok ? (res.steam_restarted

@@ -121,9 +121,9 @@ struct Browser {
   void resize(bool force=false) {
     RECT bounds{};GetClientRect(parent,&bounds);
     const double scale=std::min(bounds.right/1920.0,bounds.bottom/1080.0);
-    const int x=static_cast<int>((bounds.right-1920*scale)/2)+static_cast<int>(414*scale);
+    const int x=static_cast<int>((bounds.right-1920*scale)/2)+static_cast<int>(40*scale);
     const int y=static_cast<int>((bounds.bottom-1080*scale)/2)+static_cast<int>(76*scale);
-    const int width=std::max(1,static_cast<int>(1094*scale)),height=std::max(1,static_cast<int>(928*scale));
+    const int width=std::max(1,static_cast<int>(1840*scale)),height=std::max(1,static_cast<int>(928*scale));
     const RECT next{x,y,x+width,y+height};
     if(force||!EqualRect(&next,&last_bounds)) {
       SetWindowPos(host,HWND_TOP,x,y,width,height,SWP_NOACTIVATE);

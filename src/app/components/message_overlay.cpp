@@ -101,7 +101,9 @@ namespace app {
         const float divider_alpha = dialog_chrome::smooth01((age - 0.12F) / 0.13F);
 
         xmb_canvas c(renderer);
-        c.rect(0,0,1920,1080,{0,0,0,dialog_chrome::shade_alpha(has_field?0.06F:dialog_chrome::message_shade)*footer_alpha});
+        const bool in_game = xmb && xmb->get_ingame_mode();
+        const float shade = in_game ? 0.22F : dialog_chrome::shade_alpha(has_field?0.06F:dialog_chrome::message_shade);
+        c.rect(0,0,1920,1080,{0,0,0,shade*footer_alpha});
         dialog_chrome::divider_frame(c, divider_alpha);
         const float ui=config::CONFIG.textScale;
         const float pixels=24*c.scale*ui;

@@ -438,7 +438,6 @@ private:
     music::Visualizer mode = music::Visualizer::globe;
     if (cur == "Wave") { next = "Gaia"; mode = music::Visualizer::globe; visualizer_notice_text_ = "Gaia visualiser"; }
     else if (cur == "Gaia") { next = "Canyon"; mode = music::Visualizer::spectrum; visualizer_notice_text_ = "Canyon visualiser"; }
-    else if (cur == "Canyon" || cur == "Flow") { next = "Off"; mode = music::Visualizer::waves; visualizer_notice_text_ = "Visualiser off"; }
     else { next = "Wave"; mode = music::Visualizer::waves; visualizer_notice_text_ = "Wave visualiser"; }
     config::CONFIG.preferences["music.visualizer"] = next;
     config::CONFIG.save_config();

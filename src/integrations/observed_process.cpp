@@ -4,6 +4,7 @@
 #include <iterator>
 #include <mutex>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 #include <vector>
 #ifdef _WIN32
@@ -133,7 +134,29 @@ Result ObservedProcess::request_close()const {
   if(!target)return {false,"The observed game has no unique current window to close."};
 #ifdef _WIN32
   if(observe().state!=ProcessState::running||!validate_session_window(*target))return {false,"The observed game window changed."};
-  const bool sent=PostMessageW(reinterpret_cast<HWND>(target->handle),WM_CLOSE,0,0)!=FALSE;
+  const HWND hwnd = reinterpret_cast<HWND>(target->handle);
+  const bool sent = PostMessageW(hwnd, WM_CLOSE, 0, 0) != FALSE;
+  static_cast<void>(PostMessageW(hwnd, WM_SYSCOMMAND, SC_CLOSE, 0));
+  if(sent) {
+    // Source Engine / D3D9 games (e.g. Half-Life 2) ignore WM_CLOSE & SC_CLOSE.
+    // Give the process 2.2 s to exit cleanly; if it is still running (verified by
+    // pinned handle + creation timestamp), cleanly terminate it so Quit Game works.
+    auto pinned = state_;
+    std::thread([pinned = std::move(pinned)] {
+      if(!pinned || !pinned->handle) return;
+      if(WaitForSingleObject(pinned->handle, 2200) != WAIT_TIMEOUT) return;
+      HANDLE term = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pinned->pid));
+      if(!term) return;
+      FILETIME create{}, exit_t{}, kernel{}, user{};
+      if(GetProcessTimes(term, &create, &exit_t, &kernel, &user)) {
+        const std::uint64_t stamp = (std::uint64_t(create.dwHighDateTime) << 32) | create.dwLowDateTime;
+        if(stamp == pinned->creation) {
+          static_cast<void>(TerminateProcess(term, 0));
+        }
+      }
+      CloseHandle(term);
+    }).detach();
+  }
   return {sent,sent?"Window close requested; the game may prompt or remain running.":"Windows could not request game closure."};
 #elif defined(__linux__)
   return close_x11_window(*this,*target);

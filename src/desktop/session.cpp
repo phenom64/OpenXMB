@@ -222,6 +222,7 @@ struct SessionManager::Impl {
     std::shared_ptr<integrations::ObservedProcess> observed;
     Clock::time_point started,deadline,next_poll{};
     bool steam_seen_running{};
+    bool user_requested_quit{};
     bool dirty{true};std::uint64_t revision{};std::mutex save_mutex;
   };
   mutable std::mutex mutex;
@@ -251,12 +252,16 @@ struct SessionManager::Impl {
     integrations::ExecutableMatch match;
     std::optional<integrations::SessionWindowTarget> window;
     std::uint32_t steam_app_id{};
+    bool user_quit{};
+    bool ran_past_prelauncher{};
     {
       std::lock_guard lock(mutex);
       if(entry->snapshot.descriptor.observation)
         steam_app_id = entry->snapshot.descriptor.observation->steam_app_id;
+      user_quit = entry->user_requested_quit;
+      ran_past_prelauncher = observed && (Clock::now() - entry->started >= std::chrono::seconds(4));
     }
-    const bool steam_running = steam_app_id != 0 && integrations::steam_app_running(steam_app_id);
+    const bool steam_running = !user_quit && steam_app_id != 0 && integrations::steam_app_running(steam_app_id);
     try {
       if(watch) {
         match=observed?integrations::ExecutableMatch{integrations::ExecutableMatchState::matched,observed,{}}:watch->poll(stop.get_token());
@@ -271,9 +276,11 @@ struct SessionManager::Impl {
         }
         if(match.process){
           observation=match.process->observe();
-          // If a Steam pre-launcher exited while Steam still reports the app
-          // running, re-acquire the real game window instead of dropping the session.
-          if(steam_running && observation.state != integrations::ProcessState::running) {
+          // Only re-acquire a foreground window if a SHORT-LIVED pre-launcher (< 4 s)
+          // exited while Steam still reports the app running. Once the real game
+          // exited (or user requested Quit), end the session immediately instead of
+          // hanging for 30-40 s waiting for Steam's registry flag to clear!
+          if(steam_running && !ran_past_prelauncher && observation.state != integrations::ProcessState::running) {
             if(auto fg = integrations::observe_foreground_steam_game()) {
               match = {integrations::ExecutableMatchState::matched, std::move(fg), {}};
               observation = match.process->observe();
@@ -298,9 +305,10 @@ struct SessionManager::Impl {
     if(discover&&stopping)return;
     if(steam_running) e.steam_seen_running = true;
     if(watch) {
-      if(steam_running && snapshot.awaiting_observation) {
-        // Keep the observation window open while Steam confirms the app is active.
-        e.deadline = std::max(e.deadline, Clock::now() + std::chrono::seconds(30));
+      if(steam_running && snapshot.awaiting_observation && !e.observed) {
+        // Keep the initial launch observation window open while Steam confirms
+        // the app is booting, capped modestly so an aborted launch cannot linger.
+        e.deadline = std::max(e.deadline, Clock::now() + std::chrono::seconds(8));
       }
       if(snapshot.awaiting_observation&&Clock::now()>=e.deadline) {
         match.state=integrations::ExecutableMatchState::unavailable;match.message="No unique new matching Steam game was observed before the launch timeout.";
@@ -480,9 +488,11 @@ integrations::Result SessionManager::quit(const std::string& session_id, integra
       if(snapshot.descriptor.tracking==TrackingQuality::provider_observed) {
         if(mode!=integrations::ProcessStopMode::request_close)return {false,"An observed Steam game can only receive a graceful window close request; force stop is unavailable."};
         if(!snapshot.capabilities.graceful_close)return {false,"The observed game has no unique current window to close."};
+        entry->user_requested_quit = true;
         observed=entry->observed;
       }else if(snapshot.descriptor.tracking==TrackingQuality::direct_child) {
         if(mode==integrations::ProcessStopMode::request_close&&!snapshot.capabilities.graceful_close)return {false,"The owned game has no unique current window to close."};
+        entry->user_requested_quit = true;
         owned=entry->process;
       }
       else return {false,"A forwarding launcher is not a game process; quit from the game itself."};

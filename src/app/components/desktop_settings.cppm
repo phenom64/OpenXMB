@@ -390,7 +390,7 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
         const auto st = openxmb::integrations::inspect_guide_takeover();
         if(!st.supported) { show_error(shell, "Automatic Guide takeover is only needed on Windows."); return; }
         shell->emplace_overlay<choice_overlay>(
-            std::vector<std::string>{"Enable for Steam & Game Bar", "Restore Original Settings"},
+            std::vector<std::string>{"Enable Takeover", "Restore Defaults"},
             st.needs_setup() ? 0u : 1u,
             [shell](unsigned idx) {
                 const auto res = idx == 0 ? openxmb::integrations::apply_guide_takeover(true)

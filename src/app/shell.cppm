@@ -128,6 +128,7 @@ namespace app
             void eject_media_disc(const openxmb::desktop::MediaDisc& disc);
             result launch_application(std::string identity,std::string title,const std::vector<std::string>& argv,const std::filesystem::path& cwd,std::string runner,openxmb::desktop::TrackingQuality tracking);
             void open_youtube();
+            void install_youtube();
             void show_youtube_information();
             void offer_libretro_cores(std::vector<std::string> names,std::string reason);
             void update_libretro_cores();

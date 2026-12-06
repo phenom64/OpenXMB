@@ -177,7 +177,11 @@ public:
              app::shell* host,fs::path root,std::string profile)
       :game_(std::move(game)),cache_(std::move(cache)),host_(host),origin_root_(std::move(root)),origin_profile_(std::move(profile)) {}
   std::string_view get_name() const override {return game_->title;}
-  std::string_view get_description() const override {return game_->title_id;}
+  std::string_view get_description() const override {
+    if (game_->runner == "steam") return "Steam";
+    if (!game_->title_id.empty()) return game_->title_id;
+    return game_->platform;
+  }
   const auroreengine::texture& get_icon() const override {
     if(host_)if(const auto* animated=host_->game_preview_icon(game_->id))return *animated;
     return cache_->icon(*game_);

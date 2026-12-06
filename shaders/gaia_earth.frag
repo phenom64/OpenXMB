@@ -102,7 +102,7 @@ vec3 renderStars(vec3 rd, float treble) {
 // Physical single-scattering Rayleigh + Mie atmosphere integral along ray [t0, t1]
 void computeAtmosphere(vec3 ro, vec3 rd, float t0, float t1, vec3 sunDir,
                        out vec3 scatter, out vec3 transmittance) {
-    const int kSteps = 10;
+    const int kSteps = 14;
     const int kLightSteps = 4;
     float dt = (t1 - t0) / float(kSteps);
 
@@ -114,18 +114,20 @@ void computeAtmosphere(vec3 ro, vec3 rd, float t0, float t1, vec3 sunDir,
     for (int i = 0; i < kSteps; ++i) {
         float t = t0 + (float(i) + 0.5) * dt;
         vec3 pos = ro + rd * t;
-        float h = max(length(pos) - kEarthRadius, 0.0);
+        float rLen = length(pos);
+        float h = max(rLen - kEarthRadius, 0.0);
         float dR = exp(-h / kHRayleigh) * dt;
         float dM = exp(-h / kHMie) * dt;
         odR += dR;
         odM += dM;
 
-        // Optical depth toward Sun
+        // Smooth penumbra terminator instead of a hard step-cutoff shadow (eliminates left-limb banding)
+        float bSun = dot(pos, sunDir);
+        float minRayDist = (bSun < 0.0) ? length(pos - sunDir * bSun) : rLen;
+        float sunVis = smoothstep(kEarthRadius * 0.985, kEarthRadius * 1.012, minRayDist);
+        if (sunVis <= 0.001) continue;
+
         vec2 lightHit = intersectSphere(pos, sunDir, kAtmRadius);
-        vec2 earthShadow = intersectSphere(pos, sunDir, kEarthRadius * 0.996);
-        if (earthShadow.x > 0.0 && earthShadow.x < lightHit.y) {
-            continue;
-        }
         float ldt = max(lightHit.y, 0.0) / float(kLightSteps);
         float lodR = 0.0;
         float lodM = 0.0;
@@ -136,7 +138,7 @@ void computeAtmosphere(vec3 ro, vec3 rd, float t0, float t1, vec3 sunDir,
             lodM += exp(-lh / kHMie) * ldt;
         }
         vec3 tau = kRayleighBeta * (odR + lodR) + kMieBeta * 1.15 * (odM + lodM);
-        vec3 atten = exp(-tau);
+        vec3 atten = exp(-tau) * sunVis;
         sumR += atten * dR;
         sumM += atten * dM;
     }

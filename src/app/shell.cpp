@@ -228,8 +228,10 @@ namespace app
         float notice_scale{1.0F};
         std::uint64_t notice_unavailable{};
         std::shared_ptr<std::vector<openxmb::integrations::OverlayInput>> overlay_input=std::make_shared<std::vector<openxmb::integrations::OverlayInput>>();
-        bool overlay_dismiss{},overlay_return{},overlay_return_after_dismiss{},screenshot_status{};
+        bool overlay_dismiss{},overlay_return{},overlay_return_after_dismiss{},screenshot_status{},screenshot_passive_notice{};
         std::optional<std::chrono::steady_clock::time_point> screenshot_status_started;
+        std::chrono::steady_clock::time_point gameboot_topmost_at{};
+        bool initial_focus_claimed{};
         struct PendingCapture {
             std::string session;openxmb::integrations::SessionWindowTarget target;
             std::chrono::steady_clock::time_point due,deadline;
@@ -258,7 +260,7 @@ namespace app
         struct LaunchHandoff {
             std::string session;
             bool minimize{},focused{};
-            std::chrono::steady_clock::time_point started,next_attempt{};
+            std::chrono::steady_clock::time_point started,next_attempt{},hold_until{};
         };
         std::optional<LaunchHandoff> launch_handoff;
         struct DeferredAppLaunch {
@@ -1309,7 +1311,16 @@ namespace app
             if(passive_notice) color = vk::ClearColorValue(std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.0f});
             else if(ingame_mode) {
                 const float visibility=games->overlay&&games->overlay->active()?games->overlay->motion().opacity:1.0F;
-                color = vk::ClearColorValue(std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.65f*visibility});
+                float scrim = 0.65f;
+#ifdef _WIN32
+                // Legacy D3D9 exclusive-fullscreen games (e.g. Half-Life 2) auto-minimize
+                // when Windows activates the overlay; darken the smoked-glass backdrop so
+                // the desktop behind them does not bleed through.
+                if(games->target && IsIconic(reinterpret_cast<HWND>(games->target->handle))) {
+                    scrim = 0.92f;
+                }
+#endif
+                color = vk::ClearColorValue(std::array<float, 4>{0.0f, 0.0f, 0.0f, scrim*visibility});
             }
             // Original draws the firmware's silk lines (lines1) with particles;
             // Classic draws the same firmware sky and ribbon as one soft sheet
@@ -1573,7 +1584,7 @@ namespace app
         const auto menu_blur_radius = background_only||passive_notice ? 0.0F : media_motion::backdrop(menu.background_blur_px(),opaque_scene);
         const auto menu_dim_alpha = background_only||passive_notice ? 0.0F : media_motion::backdrop(menu.background_dim_alpha(),opaque_scene);
         const bool use_menu_blur_background = menu_blur_radius > 0.05F;
-        const bool use_blur_background = !passive_notice && (blur_background || blur_background_progress < 1.0 ||
+        const bool use_blur_background = !passive_notice && !ingame_mode && (blur_background || blur_background_progress < 1.0 ||
             use_startup_blur_background || use_menu_blur_background);
         vk::ImageView compositedBackgroundView = backgroundResolve[0]->imageView.get();
         // Dialogs blur the frame the way the PS3 does (glutils ScreenCopy ->
@@ -2200,6 +2211,25 @@ namespace app
         };
         if(games->notice&&games->notice->active()) {
             // The passive host's framebuffer is exactly the banner.
+            if(games->screenshot_passive_notice && games->screenshot_status) {
+                const auto now = std::chrono::steady_clock::now();
+                if(!games->screenshot_status_started) games->screenshot_status_started = now;
+                const float elapsed = std::chrono::duration<float>(now - *games->screenshot_status_started).count();
+                const float fade_in = std::clamp(elapsed / 0.18F, 0.0F, 1.0F);
+                const float fade_out = std::clamp((3.0F - elapsed) / 0.28F, 0.0F, 1.0F);
+                const float alpha = fade_in * fade_out;
+                const float h = static_cast<float>(renderer.frame_size.height);
+                const float s = games->notice_scale;
+                renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.06F, 0.07F, 0.10F, 0.86F * alpha});
+                renderer.draw_text_pixels(::openxmb::localization::shell_locale::translate("Screenshot saved"),
+                    24.0F * s, h * 0.58F, 24.0F * s, {1.0F, 1.0F, 1.0F, alpha}, 0.7F);
+                if(elapsed >= 3.0F) {
+                    games->screenshot_status = false;
+                    games->screenshot_passive_notice = false;
+                    games->screenshot_status_started.reset();
+                }
+                return;
+            }
             draw_trophy_notice(0,0,static_cast<float>(renderer.frame_size.width),static_cast<float>(renderer.frame_size.height),games->notice_scale);
             return;
         }
@@ -2765,6 +2795,26 @@ namespace app
         dlg->set_icon(yt_icon);
     }
 
+    void shell::install_youtube() {
+        const auto yt_icon = config::CONFIG.asset_directory / "icons/services/youtube.png";
+        if(openxmb::desktop::youtube_arch() == openxmb::desktop::YoutubeArch::unknown) {
+            auto* err = emplace_overlay<app::message_overlay>(
+                "YouTube",
+                "Automatic YouTube installation is not available for this processor.",
+                std::vector<std::string>{"OK"});
+            err->set_icon(yt_icon);
+            return;
+        }
+        auto* dlg = emplace_overlay<app::message_overlay>(
+            "YouTube",
+            "Download and install the OpenXMB-managed YouTube application now?",
+            std::vector<std::string>{"Yes", "No"},
+            [this, root = openxmb::desktop::default_data_root()](unsigned index) {
+                if(index == 0) emplace_overlay<app::youtube_setup>(root);
+            });
+        dlg->set_icon(yt_icon);
+    }
+
     void shell::offer_libretro_cores(std::vector<std::string> names,std::string reason) {
         const auto target=openxmb::desktop::host_core_target();
         std::erase_if(names,[&](const std::string& name) {return openxmb::desktop::libretro_core_url(name,target).empty();});
@@ -2861,9 +2911,32 @@ namespace app
             set_ingame_mode(false);games->shell_is_session_xmb=false;held_scancodes.fill(false);button_timing.clear();
             return true;
         };
+        const auto force_shell_foreground = [&] {
+            SDL_RestoreWindow(win->win.get());
+            SDL_RaiseWindow(win->win.get());
+#ifdef _WIN32
+            if(games->shell_handle) {
+                const HWND hwnd = reinterpret_cast<HWND>(games->shell_handle);
+                ShowWindow(hwnd, SW_RESTORE);
+                BringWindowToTop(hwnd);
+                const HWND fg = GetForegroundWindow();
+                const DWORD fg_tid = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
+                const DWORD my_tid = GetCurrentThreadId();
+                const bool attached = fg_tid && fg_tid != my_tid && AttachThreadInput(fg_tid, my_tid, TRUE) != FALSE;
+                SetForegroundWindow(hwnd);
+                SetActiveWindow(hwnd);
+                SetFocus(hwnd);
+                if(attached) AttachThreadInput(fg_tid, my_tid, FALSE);
+                SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+                SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            }
+#endif
+        };
         const auto restore_shell=[&] {
+            // Restore & cover the fullscreen shell BEFORE closing the translucent
+            // overlay so the Windows taskbar never flashes between them.
+            force_shell_foreground();
             if(!close_overlay())return;
-            SDL_RestoreWindow(win->win.get());SDL_RaiseWindow(win->win.get());
             games->shell_is_session_xmb=shell_focused();
             if(!games->shell_is_session_xmb) games->shell_focus_requested=std::chrono::steady_clock::now();
         };
@@ -2892,10 +2965,13 @@ namespace app
             return std::nullopt;
         };
         if(games->shell_focus_requested) {
+            const auto current_active = games->sessions.active_session();
             if(shell_focused()) {games->shell_is_session_xmb=true;games->shell_focus_requested.reset();}
             else if(std::chrono::steady_clock::now()-*games->shell_focus_requested>std::chrono::seconds(1)) {
                 games->shell_focus_requested.reset();
-                games->pending_notice="Your system did not give OpenXMB focus. Select its window using the system window switcher.";
+                if(current_active) {
+                    games->pending_notice="Your system did not give OpenXMB focus. Select its window using the system window switcher.";
+                }
             }
         }
         auto active=games->sessions.active_session();
@@ -2987,8 +3063,8 @@ namespace app
             if(!active)games->target.reset();queue_menu_reload();
             if(ended) {
                 games->pending_capture.reset();
-                close_overlay();
-                if(games->launched_minimized && (games->tracking==openxmb::desktop::TrackingQuality::direct_child || games->tracking==openxmb::desktop::TrackingQuality::provider_observed) && !win->config.headless) restore_shell();
+                if(!win->config.headless) restore_shell();
+                else close_overlay();
                 games->shell_is_session_xmb=false;games->launched_minimized=false;
                 start_session_return();
             }
@@ -3005,6 +3081,10 @@ namespace app
                         host->toggle_session_xmb();
                     }
                 },this);
+                if(!games->initial_focus_claimed) {
+                    games->initial_focus_claimed = true;
+                    force_shell_foreground();
+                }
             }
         }
         const auto chord=active?config::CONFIG.preference("session.hotkey","Ctrl+Shift+F1"):std::string{};
@@ -3087,19 +3167,31 @@ namespace app
                 auto pending = std::move(*games->deferred_app_launch);
                 games->deferred_app_launch.reset();
                 try {
+                    const bool is_youtube = pending.descriptor.runner == "youtube";
                     const auto launched = games->sessions.launch(std::move(pending.descriptor), pending.argv, pending.cwd);
                     if(!launched) throw std::runtime_error(launched.message);
                     games->known_session_id = launched.session_id;
                     games->tracking = pending.tracking;
-                    games->launch_handoff = game_state::LaunchHandoff{launched.session_id, true, false, std::chrono::steady_clock::now()};
+                    const auto now_tp = std::chrono::steady_clock::now();
+                    // Hold the black cover ~1.3 s for Electron apps (YouTube) so
+                    // VacuumTube finishes painting its UI instead of flashing grey.
+                    const auto hold_until = is_youtube ? (now_tp + std::chrono::milliseconds(1300)) : now_tp;
+                    games->launch_handoff = game_state::LaunchHandoff{launched.session_id, true, false, now_tp, {}, hold_until};
                     queue_menu_reload();
                 } catch(const std::exception& error) {
                     games->pending_notice = std::string("Cannot start application: ") + error.what();
                 }
             }
-            const bool want_topmost = !win->config.headless && win->win && active_boot != nullptr && !active_boot->ready_for_handoff();
-            if(want_topmost != games->gameboot_topmost) {
-                SDL_SetWindowAlwaysOnTop(win->win.get(), want_topmost ? SDL_TRUE : SDL_FALSE);
+            const bool handoff_holding = games->launch_handoff &&
+                std::chrono::steady_clock::now() < games->launch_handoff->hold_until;
+            const bool want_topmost = !win->config.headless && win->win &&
+                ((active_boot != nullptr && !active_boot->ready_for_handoff()) || handoff_holding);
+            const auto now_top = std::chrono::steady_clock::now();
+            if(want_topmost != games->gameboot_topmost ||
+               (want_topmost && now_top - games->gameboot_topmost_at >= std::chrono::milliseconds(150))) {
+                if(want_topmost != games->gameboot_topmost) {
+                    SDL_SetWindowAlwaysOnTop(win->win.get(), want_topmost ? SDL_TRUE : SDL_FALSE);
+                }
 #ifdef _WIN32
                 if(games->shell_handle) {
                     SetWindowPos(reinterpret_cast<HWND>(games->shell_handle),
@@ -3108,6 +3200,7 @@ namespace app
                 }
 #endif
                 games->gameboot_topmost = want_topmost;
+                games->gameboot_topmost_at = now_top;
             }
         }
         // Keep the shell covering startup. Launch success identifies a process,
@@ -3127,7 +3220,7 @@ namespace app
                     return record.id==handoff.session&&record.state==openxmb::desktop::SessionState::running;
                 });
             }
-            const bool gameboot_holding = std::ranges::any_of(overlays, [](const auto& overlay) {
+            const bool gameboot_holding = (now < handoff.hold_until) || std::ranges::any_of(overlays, [](const auto& overlay) {
                 const auto* boot = dynamic_cast<const app::gameboot_overlay*>(overlay.get());
                 return boot != nullptr && !boot->ready_for_handoff();
             });
@@ -3314,6 +3407,11 @@ namespace app
         if(games->overlay&&games->overlay->dismissal_finished()) {
             const bool return_focus=games->overlay_return_after_dismiss;
             if(close_overlay()&&return_focus&&games->target) {
+#ifdef _WIN32
+                if(IsIconic(reinterpret_cast<HWND>(games->target->handle))) {
+                    ShowWindow(reinterpret_cast<HWND>(games->target->handle), SW_RESTORE);
+                }
+#endif
                 const auto focused=openxmb::integrations::focus_session_window(*games->target);
                 if(!focused){restore_shell();games->pending_notice=focused.message;}
             }
@@ -3348,14 +3446,18 @@ namespace app
             }
             const bool shell_visible=win->config.headless||(games->overlay&&games->overlay->active())||shell_focused();
             const bool capture_busy=games->screenshot_requested||games->pending_capture.has_value();
-            const bool passive_due=current&&!shell_visible&&!games->shell_focus_requested&&!capture_busy&&serial!=games->notice_unavailable;
-            if(!passive_due)close_notice();
+            const bool screenshot_passive_due = games->screenshot_status && !shell_visible && !games->shell_focus_requested && !capture_busy;
+            const bool passive_due=(current||screenshot_passive_due)&&!shell_visible&&!games->shell_focus_requested&&!capture_busy&&(screenshot_passive_due||serial!=games->notice_unavailable);
+            if(!passive_due) { games->screenshot_passive_notice = false; close_notice(); }
             if(current&&shell_visible&&overlays.empty()&&!old_overlay&&!games->screenshot_status)notices.start(now);
             if(passive_due) {
+                games->screenshot_passive_notice = screenshot_passive_due;
                 // An unavailable host drains its notice instead of holding it.
                 const auto unavailable=[&](std::string_view reason) {
-                    spdlog::warn("Passive trophy notice unavailable: {}",reason);
-                    close_notice();games->notice_unavailable=serial;notices.start(now);
+                    spdlog::warn("Passive notice unavailable: {}",reason);
+                    close_notice();
+                    if(games->screenshot_passive_notice) { games->screenshot_status = false; games->screenshot_passive_notice = false; }
+                    else { games->notice_unavailable=serial; notices.start(now); }
                 };
                 if(!games->notice||!games->notice->active()) {
                     std::optional<openxmb::integrations::OverlayBounds> monitor;

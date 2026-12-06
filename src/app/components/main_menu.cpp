@@ -786,8 +786,8 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
             [host=xmb](action input) {
                 if(input==action::ok) {host->open_youtube();return result::success;}
                 if(input!=action::options)return result::unsupported;
-                host->emplace_overlay<app::choice_overlay>(std::vector<std::string>{"Start","Information"},0,[host](unsigned index) {
-                    if(index==0)host->open_youtube();else host->show_youtube_information();
+                host->emplace_overlay<app::choice_overlay>(std::vector<std::string>{"Start","Install or Update YouTube","Information"},0,[host](unsigned index) {
+                    if(index==0)host->open_youtube();else if(index==1)host->install_youtube();else host->show_youtube_information();
                 });return result::success;
             },"Watch YouTube",true));
         rows.push_back(make_simple<menu::files_menu>("Video Library",asset_directory/"icons/theme/icon_video.png",loader,xmb,config::CONFIG.videos_path(),loader,menu::files_menu_profile::video));
@@ -1714,7 +1714,7 @@ void main_menu::render(auroreengine::gui_renderer& renderer) {
     if((in_submenu_now&&current_submenu)||outgoing_media)render_submenu(renderer,now);
     if(in_submenu_now&&current_submenu)current_submenu->get_button_actions(buttons);
     if(in_submenu_now) {
-        xmb->render_controller_buttons(renderer, 0.5f, 0.9f, buttons);
+        xmb->render_controller_buttons(renderer, 0.5f, 0.962f, buttons);
     }
 }
 
@@ -1973,7 +1973,11 @@ void main_menu::refresh_session_entries(bool active,bool application,std::string
     bool changed=false;
     for(std::size_t i=0;i<session_menus.size();++i) {
         if(session_rows[i])session_rows[i]->set_description(active?title:std::string_view{});
-        if(session_menus[i])changed=session_menus[i]->set_prefix_visible(visible[i])||changed;
+        if(session_menus[i]) {
+            const bool toggled = session_menus[i]->set_prefix_visible(visible[i]);
+            if(toggled && visible[i]) session_menus[i]->select_submenu(0);
+            changed = toggled || changed;
+        }
     }
     // A disappearing prefix changes row indices. Finish that old interpolation
     // without querying/rebuilding file-menu contents on this lightweight path.
@@ -2025,12 +2029,10 @@ std::unique_ptr<main_menu::media_scene_state> main_menu::capture_media_scene(men
     if(const auto sampled=openxmb::xmb::sample_settings_scene(presentation,input,seconds_from_time_point(now));sampled)state->snapshot=sampled.snapshot;
     else state->empty=!count;
     const auto* parent=submenu_stack.empty()?menus[selected].get():submenu_stack.back();
-    for(unsigned i=0;i<parent->get_submenus_count();++i) {
-        const auto delta=static_cast<int>(i)-static_cast<int>(parent->get_selected_submenu());
-        const auto y=openxmb::xmb::SettingsSceneMetrics::focus_y+delta*settings_parent_spacing;
-        if(y<-40||y>1120)continue;
-        const auto& entry=parent->get_submenu(i);const auto alpha=delta==0?0.92:std::max(0.12,0.42-(std::abs(delta)-1)*0.05);
-        state->parents.push_back({&entry.get_icon(),entry.get_glass_icon(),delta==0?settings_parent_col_x:settings_sibling_col_x,y,alpha});
+    if(const auto pcount = parent->get_submenus_count(); pcount > 0) {
+        const auto sel_idx = std::min<unsigned>(parent->get_selected_submenu(), pcount - 1);
+        const auto& entry = parent->get_submenu(sel_idx);
+        state->parents.push_back({&entry.get_icon(), entry.get_glass_icon(), settings_parent_col_x, openxmb::xmb::SettingsSceneMetrics::focus_y, 0.90});
     }
     return state;
 }
@@ -2040,7 +2042,9 @@ void main_menu::draw_media_scene(auroreengine::gui_renderer& renderer,const medi
     auto snapshot=state.snapshot;
     for(std::size_t i=0;i<snapshot.row_count;++i) {
         auto& row=snapshot.rows[i];row.icon_center_x+=shift;row.label_x+=shift;row.description_x+=shift;
-        row.alpha*=alpha;row.value_alpha*=alpha;row.description_alpha*=alpha;
+        // Fade bottom rows cleanly above the 0.962 footer bar so tracks never collide with hints
+        const double footer_fade = row.center_y > 900.0 ? std::clamp((975.0 - row.center_y) / 75.0, 0.0, 1.0) : 1.0;
+        row.alpha*=alpha*footer_fade;row.value_alpha*=alpha*footer_fade;row.description_alpha*=alpha*footer_fade;
     }
     settings_scene_renderer.render(renderer,snapshot,state.icons,{.glass_icons=(config::CONFIG.iconGlassRefraction && !xmb->get_ingame_mode())});
     if(state.empty)xmb_canvas(renderer).text("This folder is empty.",683+static_cast<float>(shift),515,34,{1,1,1,static_cast<float>(alpha)});
