@@ -356,17 +356,24 @@ constexpr float kCameraZ = 2.0F;
 
 [[nodiscard]] constexpr FirmwareSceneParams make_music_1_scene() noexcept {
   FirmwareSceneParams s = make_day_scene();
-  s.timestep = 3.72102F;
-  s.pos = {-7.5F, 0.0F, -5.2F};
-  s.ang_axis = {-0.994157F, 0.796751F, 0.190364F};
-  s.ang_rot_deg = 13.1208F;
-  s.ffd_scale2 = {3.2F, 0.99579F, 3.41782F};
+  s.brightness = 0.52F;
+  s.fresnel = 0.46F;
+  s.timestep = 2.85F;
+  // Sleek full-bleed ribbon sweeping horizontally across center (y ~ 0.35..0.58) past BOTH
+  // left and right viewport edges (zero soft right-edge fade, compact Sony vertical band)
+  s.pos = {-8.6F, -0.02F, -5.45F};
+  s.ang_axis = {-0.994157F, 0.14F, 0.07F};
+  s.ang_rot_deg = 14.5F;
+  s.ffd_scale2 = {3.85F, 0.92F, 3.35F};
   s.colour_shader = 1;
   s.fovy_deg = 83.2002F;
   s.bg_colour1 = {1.0F, 1.0F, 1.0F};
   s.bg_colour2 = {1.0F, 1.0F, 1.0F};
-  s.ribbon_colour3 = {0.82F, 0.44F, 0.98F};
-  s.ribbon_colour4 = {0.66F, 0.16F, 0.88F};
+  // Measured 1:1 from direct-capture PS3 Music Visualiser 1 (Wave) with zero white clipping:
+  // Left = glowing warm pearl-rose-lavender (p98.5 RGB 0.67,0.48,0.64),
+  // Right = deep velvety royal magenta-purple (p98.5 RGB 0.21,0.01,0.27 after -0.0625 black floor)
+  s.ribbon_colour3 = {1.08F, 0.80F, 1.04F};
+  s.ribbon_colour4 = {0.48F, 0.14F, 0.56F};
   s.exposure = 1.51F;
   s.white_level = 0.999878F;
   s.glare_level = 2.46F;
@@ -518,7 +525,12 @@ lerp_scene(const FirmwareSceneParams &a, const FirmwareSceneParams &b,
   out.timestep = lerpf(a.timestep, b.timestep, u);
   out.perturbation = lerpf(a.perturbation, b.perturbation, u);
   out.pos = lerp3(a.pos, b.pos, u);
-  out.ang_axis = lerp3(a.ang_axis, b.ang_axis, u);
+  {
+    auto ax = lerp3(a.ang_axis, b.ang_axis, u);
+    const float alen = std::sqrt(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]);
+    if (alen > 1e-6F) { ax[0] /= alen; ax[1] /= alen; ax[2] /= alen; }
+    out.ang_axis = ax;
+  }
   out.ang_rot_deg = lerpf(a.ang_rot_deg, b.ang_rot_deg, u);
   out.ffd_scale2 = lerp3(a.ffd_scale2, b.ffd_scale2, u);
   out.bg_colour1 = lerp3(a.bg_colour1, b.bg_colour1, u);
@@ -1191,12 +1203,12 @@ void FirmwareWaveSimulation::step_cloth(const FirmwareSceneParams &scene,
       const float fx = force[idx][0] + 0.065F * (target_x - cloth_pos_[idx][0]) + 0.012F;
       const float fy = force[idx][1] +
                        0.085F * (target_y - cloth_pos_[idx][1]) +
-                       pert * (0.14F * std::cos((11.0F / 19.0F) * fa + 0.24F * fb - 0.72F * ffd_time) +
-                               0.06F * std::sin((22.0F / 19.0F) * fa - 0.31F * fb + 0.45F * ffd_time));
+                       pert * (0.20F * std::cos((11.0F / 19.0F) * fa + 0.24F * fb - 0.72F * ffd_time) +
+                               0.11F * std::sin((22.0F / 19.0F) * fa - 0.31F * fb + 0.45F * ffd_time));
       const float fz = force[idx][2] +
                        0.040F * (0.20F - cloth_pos_[idx][2]) +
-                       pert * (0.48F * std::cos((15.0F / 19.0F) * fa - 0.32F * fb + 0.60F * ffd_time) +
-                               0.22F * std::sin((26.0F / 19.0F) * fa + 0.26F * fb - 0.40F * ffd_time));
+                       pert * (0.64F * std::cos((15.0F / 19.0F) * fa - 0.32F * fb + 0.60F * ffd_time) +
+                               0.34F * std::sin((26.0F / 19.0F) * fa + 0.26F * fb - 0.40F * ffd_time));
       cloth_vel_[idx][0] = (cloth_vel_[idx][0] + fx * kSubDt) * damp;
       cloth_vel_[idx][1] = (cloth_vel_[idx][1] + fy * kSubDt) * damp;
       cloth_vel_[idx][2] = (cloth_vel_[idx][2] + fz * kSubDt) * damp;

@@ -26,13 +26,14 @@ void main() {
     float invLenP = inversesqrt(max(dot(p.xyz, p.xyz), 1e-12));
     vec3 E = p.xyz * invLenP;
     vec3 N = nrm * inversesqrt(max(dot(nrm, nrm), 1e-12));
+    float ndotv = abs(dot(E, N));
     float r0w = invLenP * abs(dot(E, nrm)) * pc.line_params.x;
 
     v_tc0 = vec2(rv.uv.x, r0w);
     v_tc1 = vec4(
-        pc.line_params.z * r0w,
+        pc.line_params.z * invLenP * length(nrm) * pc.line_params.x,
         pc.line_params.y * r0w,
-        abs(dot(E, N)) * r0w,
+        ndotv,
         rv.uv.y
     );
     if (pc.extra.w > 0.5) {

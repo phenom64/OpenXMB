@@ -1428,24 +1428,27 @@ namespace app
                     const auto tod_scene = openxmb::xmb::resolve_firmware_scene(day_night_hour);
                     auto music_scene_params = openxmb::xmb::resolve_firmware_preset(
                         openxmb::xmb::FirmwareScenePreset::music_1, day_night_hour);
-                    // Live FFT audio reactivity on PS3 Wave (music_1)
-                    if(reactive_audio) {
-                        music_scene_params.ffd_scale2[1] *= (1.0F + 0.55F * music_bass_smooth + 0.24F * music_mid_smooth);
-                        music_scene_params.perturbation += 0.25F * music_bass_smooth + 0.14F * music_mid_smooth;
-                        music_scene_params.brightness *= (1.0F + 0.35F * music_mid_smooth + 0.22F * music_treble_smooth);
-                        music_scene_params.timestep *= (1.0F + 0.85F * music_bass_smooth + 0.45F * music_mid_smooth);
-                        music_scene_params.glare_level *= (1.0F + 0.75F * music_bass_smooth + 0.40F * music_treble_smooth);
-                        music_scene_params.particles.glare *= (1.0F + 0.85F * music_treble_smooth);
-                        if(music_bass_smooth > 0.14F) {
-                            firmware_wave_render->inject_ui_wind(
-                                std::sin(static_cast<float>(fw_input.wave_seconds) * 1.3F),
-                                0.65F,
-                                std::min(1.5F, music_bass_smooth * 1.6F));
-                        }
-                    }
                     const float mix_t = std::clamp(music_mix, 0.0F, 1.0F);
+                    // Smoothly ramp live FFT reactivity in with mix_t so the XMB -> Music glide never jerks
+                    if(reactive_audio && mix_t > 0.01F) {
+                        const float b = music_bass_smooth * mix_t;
+                        const float m = music_mid_smooth * mix_t;
+                        const float tr = music_treble_smooth * mix_t;
+                        music_scene_params.ffd_scale2[1] *= (1.0F + 0.45F * b + 0.20F * m);
+                        music_scene_params.perturbation += 0.18F * b + 0.10F * m;
+                        music_scene_params.brightness *= (1.0F + 0.28F * m + 0.18F * tr);
+                        music_scene_params.timestep *= (1.0F + 0.22F * b + 0.12F * m);
+                        music_scene_params.glare_level *= (1.0F + 0.45F * b + 0.28F * tr);
+                        music_scene_params.particles.glare *= (1.0F + 0.65F * tr);
+                    }
                     fw_input.scene_override = openxmb::xmb::blend_firmware_scenes(
                         tod_scene, music_scene_params, mix_t);
+                    // Ease HDR bloom threshold & exposure in quadratically AFTER bg0 fades into the
+                    // darker royal-violet sky so daytime XMB skies never flash overexposed mid-crossfade!
+                    const float hdr_t = mix_t * mix_t;
+                    fw_input.scene_override.exposure = tod_scene.exposure + (music_scene_params.exposure - tod_scene.exposure) * hdr_t;
+                    fw_input.scene_override.glare_thresh = tod_scene.glare_thresh + (music_scene_params.glare_thresh - tod_scene.glare_thresh) * hdr_t;
+                    fw_input.scene_override.glare_level = tod_scene.glare_level + (music_scene_params.glare_level - tod_scene.glare_level) * hdr_t;
                     fw_input.bg1_blend = mix_t;
                 }
 

@@ -1067,15 +1067,14 @@ void FirmwareWaveRenderer::prerender(vk::CommandBuffer cmd, int frame_index,
     const float bg1_blend = input.bg1_blend >= 0.0F
         ? std::clamp(input.bg1_blend, 0.0F, 1.0F)
         : (scene.colour_shader > 0 ? 1.0F : 0.0F);
-    const float bg_day_time =
-        (bg1_blend > 0.001F && scene.colour_shader > 0)
-            ? static_cast<float>(input.wave_seconds) * 0.85F
-            : bg_u.day_time;
+    // Always keep real civil day_time in times.x so back_colours0 NEVER snaps to
+    // midnight mid-crossfade when bg1_blend crosses 0.5; pass music pulse time in custom_color.w.
+    const float music_pulse_time = static_cast<float>(input.wave_seconds) * 0.85F;
     const BgPush push{
-        .times = {bg_day_time, bg_u.night_time, bg_u.month_time, bg_u.night_brightness},
+        .times = {bg_u.day_time, bg_u.night_time, bg_u.month_time, bg_u.night_brightness},
         .blends = {bg_u.night_day_blend, bg_u.alpha, input.use_custom_colour ? 1.0F : 0.0F,
                    bg1_blend},
-        .custom_color = {input.custom_colour[0], input.custom_colour[1], input.custom_colour[2], 1.0F},
+        .custom_color = {input.custom_colour[0], input.custom_colour[1], input.custom_colour[2], music_pulse_time},
     };
     cmd.pushConstants(pl_bg_.get(), vk::ShaderStageFlagBits::eFragment, 0, sizeof(push), &push);
     cmd.draw(3, 1, 0, 0);

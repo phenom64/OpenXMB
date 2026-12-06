@@ -168,7 +168,8 @@ public:
 
     void set_music_mode(bool enabled) noexcept {
         const auto now=std::chrono::steady_clock::now();
-        const float elapsed=std::clamp(std::chrono::duration<float>(now-music_updated_).count(),0.0F,kMusicGlideSeconds);
+        // Clamp per-frame delta to 1/30s so a song-load / decode hitch never teleports the glide.
+        const float elapsed=std::clamp(std::chrono::duration<float>(now-music_updated_).count(),0.0F,0.033F);
         music_updated_=now;
         if(enabled!=music_target_) {music_target_=enabled;return;}
         const float target=music_target_?1.0F:0.0F;
@@ -278,7 +279,7 @@ private:
     std::chrono::steady_clock::time_point response_updated_=std::chrono::steady_clock::now();
     openxmb::render_detail::FlowClock flow_clock_;
     openxmb::render_detail::FlowTempo flow_tempo_;
-    static constexpr float kMusicGlideSeconds=1.3F;
+    static constexpr float kMusicGlideSeconds=1.4F;
     bool music_target_{};
     float music_blend_{},swell_{};
     std::chrono::steady_clock::time_point music_updated_=std::chrono::steady_clock::now();
