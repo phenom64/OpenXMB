@@ -2366,8 +2366,14 @@ namespace app
         return games && games->launch_handoff.has_value();
     }
 
-    void shell::start_session_return() {
-        emplace_overlay<app::session_return_overlay>(std::chrono::steady_clock::now());
+    void shell::start_session_return(bool held) {
+        const auto now=std::chrono::steady_clock::now();
+        for(auto& overlay : overlays)
+            if(auto* back=dynamic_cast<app::session_return_overlay*>(overlay.get())) {
+                if(!held) back->release(now);
+                return;
+            }
+        emplace_overlay<app::session_return_overlay>(now,held);
     }
     void shell::start_gameboot() {
         emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now());
@@ -2565,7 +2571,7 @@ namespace app
             if(!index)return;
             const auto stopped=games->sessions.quit(id);
             if(!stopped) games->pending_notice=stopped.message;
-            else games->quitting_session=id;
+            else {games->quitting_session=id;start_session_return(true);}
         });
     }
 

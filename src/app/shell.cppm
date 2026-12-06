@@ -153,7 +153,7 @@ namespace app
             // Whether the last frame's background was the firmware wave.
             [[nodiscard]] bool firmware_background_drawn() const { return firmware_background_drawn_; }
             // Brings the XMB back from a finished game: black, sparkles, ribbon, crossbar, art.
-            void start_session_return();
+            void start_session_return(bool held = false);
             // Plays the game launch sequence (wave swoop, particle burst, wordmark, cue).
             void start_gameboot();
             void queue_media(std::filesystem::path path) { pending_media = std::move(path); }
