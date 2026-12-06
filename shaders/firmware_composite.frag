@@ -55,7 +55,8 @@ void main() {
     vec2 bg_uv = vec2(in_uv.x, 1.0 - in_uv.y);
     vec3 bg = sample_bg_bicubic(bg_uv);
 
-    vec3 vgrad = mix(pc.colour1.rgb, pc.colour2.rgb, bg_uv.y);
+    // colour1 is top-of-screen (in_uv.y = 0), colour2 is bottom-of-screen (in_uv.y = 1)
+    vec3 vgrad = mix(pc.colour1.rgb, pc.colour2.rgb, in_uv.y);
     vec3 hgrad = mix(pc.colour3.rgb, pc.colour4.rgb, in_uv.x);
     vec3 C = L * hgrad + bg * vgrad;
 

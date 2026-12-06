@@ -322,6 +322,6 @@ void main() {
     );
 
     // Subtle 1/255 tri-dither to eliminate sky-to-space banding (HDR.mnu DITHER)
-    float dither = (fract(sin(dot(gl_FragCoord.xy + pc.atm_params.w, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
-    out_color = vec4(clamp(srgb + dither, 0.0, 1.0), 1.0);
+    float dither = (fract(sin(dot(gl_FragCoord.xy + pc.cam_right_time.w * 17.3, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+    out_color = vec4(clamp(srgb + dither, 0.0, 1.0), clamp(pc.atm_params.w, 0.0, 1.0));
 }

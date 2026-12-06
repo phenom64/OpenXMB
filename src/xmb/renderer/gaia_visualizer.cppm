@@ -48,6 +48,7 @@ struct GaiaRenderInput {
   int preset_index{0}; // 0..5 orbital views
   float orbit_yaw_offset{0.0F};
   float orbit_pitch_offset{0.0F};
+  float fade_alpha{1.0F};
   vk::Extent2D extent{1920, 1080};
 };
 
@@ -443,7 +444,13 @@ void GaiaVisualizer::preload(const std::vector<vk::RenderPass> &render_passes,
   vk::PipelineMultisampleStateCreateInfo ms{{}, sample_count};
   vk::PipelineDepthStencilStateCreateInfo ds{};
   vk::PipelineColorBlendAttachmentState cba{};
-  cba.blendEnable = false;
+  cba.blendEnable = true;
+  cba.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
+  cba.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
+  cba.colorBlendOp = vk::BlendOp::eAdd;
+  cba.srcAlphaBlendFactor = vk::BlendFactor::eOne;
+  cba.dstAlphaBlendFactor = vk::BlendFactor::eZero;
+  cba.alphaBlendOp = vk::BlendOp::eAdd;
   cba.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
                        vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
   vk::PipelineColorBlendStateCreateInfo cb{{}, false, vk::LogicOp::eCopy, 1u, &cba};
@@ -536,7 +543,7 @@ void GaiaVisualizer::render(vk::CommandBuffer cmd, vk::RenderPass render_pass,
       std::clamp(input.treble, 0.0F, 1.5F),
       planet_spin,
   };
-  pc.atm_params = {0.86F, preset.glare_boost, 1.05F, std::fmod(t * 17.3F, 64.0F)};
+  pc.atm_params = {0.86F, preset.glare_boost, 1.05F, std::clamp(input.fade_alpha, 0.0F, 1.0F)};
 
   cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, it->second.get());
   cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_.get(),

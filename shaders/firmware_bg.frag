@@ -88,29 +88,37 @@ vec3 hsv2rgb(vec3 hsv) {
 void main() {
     vec2 uv = in_uv;
 
-    // COLOUR SHADER == 1: exact back_colours1.fpo (used by music_1 and welcome_1..2)
-    if (pc.blends.w > 0.5) {
+    float bg1_blend = clamp(pc.blends.w, 0.0, 1.0);
+
+    // COLOUR SHADER == 1: PS3 music_1 royal violet-purple to deep midnight-indigo sky
+    // Evaluated whenever bg1_blend > 0 so XMB -> Music Player smoothly crossfades without snapping.
+    vec3 col1 = vec3(0.0);
+    if (bg1_blend > 0.001) {
         float u = uv.x;
-        float v = uv.y;
-        float du15 = u - 1.5;
-        float dv15 = v - 1.5;
-        float a = exp(-0.5 * (du15 * du15 + dv15 * dv15));
-        float dx = u - 0.4;
-        float dy = v - 0.1;
-        float d2 = (1.0 / 6.0) * dx * dx + dy * dy;
-        float b = exp(-8.0 * d2);
-        float pulse = 0.5 * cos(pc.times.x) + 1.0;
-        float r3y = exp(-16.0 * pulse * d2);
-        float c = 0.25 * exp(-12.0 * d2);
-        float th = safe_tanh(2.5 * (v - 0.2 * u - 0.4));
-        float sc = 0.4 * th + 0.4;
-        vec3 col1 = vec3(
-            0.4 * exp(0.4 * v - 0.4) + 0.6 * r3y + 0.375 * a,
-            0.3 * exp(0.2 * v - 0.2) + 0.3 * a + c,
-            0.45 * b + 0.6 * a + 0.5 * exp(0.1 * v - 0.1)
-        ) * sc;
-        out_color = vec4(max(col1, vec3(0.0)), pc.blends.y);
-        return;
+        float v = uv.y; // v=1 is top of screen, v=0 is bottom
+        float du15 = u - 1.35;
+        float dv15 = v - 1.35;
+        float a = exp(-0.65 * (du15 * du15 + dv15 * dv15));
+        float dx = u - 0.55;
+        float dy = v - 0.85;
+        float d2 = 0.25 * dx * dx + dy * dy;
+        float b = exp(-3.5 * d2);
+        float pulse = 0.5 + 0.5 * cos(pc.times.x * 0.75);
+        float spot = exp(-4.5 * ((u - (0.35 + 0.30 * pulse)) * (u - (0.35 + 0.30 * pulse)) + (v - 0.94) * (v - 0.94)));
+        float topCurve = smoothstep(0.0, 1.0, v);
+        float upperGlow = pow(topCurve, 1.55);
+        // Calibrated for music_1 exposure=1.51 & glare_thresh=0.26:
+        // deep velvety midnight indigo-navy at bottom rising into rich royal violet-purple at top
+        vec3 bottomIndigo = vec3(0.072, 0.078, 0.118);
+        vec3 topViolet    = vec3(0.165, 0.098, 0.305);
+        vec3 sky = mix(bottomIndigo, topViolet, upperGlow);
+        sky += vec3(0.045, 0.014, 0.075) * (0.55 * a + 0.45 * b) * upperGlow;
+        sky += vec3(0.032, 0.010, 0.048) * spot * upperGlow;
+        col1 = max(sky, vec3(0.0));
+        if (bg1_blend >= 0.999) {
+            out_color = vec4(col1, pc.blends.y);
+            return;
+        }
     }
 
     vec2 uv_s = warp_uv_64x32(uv);
@@ -176,5 +184,6 @@ void main() {
 
     vec3 dayCol = mix(rgb1, rgb2, m_blend);
     vec3 nightCol = nightScale * mix(night1, night2, m_blend);
-    out_color = vec4(mix(nightCol, dayCol, pc.blends.x), pc.blends.y);
+    vec3 bg0 = mix(nightCol, dayCol, pc.blends.x);
+    out_color = vec4(mix(bg0, col1, bg1_blend), pc.blends.y);
 }

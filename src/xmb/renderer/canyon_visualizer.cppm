@@ -40,6 +40,7 @@ struct CanyonRenderInput {
   float mid{0.0F};
   float treble{0.0F};
   int preset_index{0}; // 0..5 (Blue, Volcano, Voyage, Bir Sunset, Volvic Mist, Neon Canyon)
+  float fade_alpha{1.0F};
   vk::Extent2D extent{1920, 1080};
 };
 
@@ -190,7 +191,13 @@ void CanyonVisualizer::preload(const std::vector<vk::RenderPass> &render_passes,
   vk::PipelineMultisampleStateCreateInfo ms{{}, sample_count};
   vk::PipelineDepthStencilStateCreateInfo ds{};
   vk::PipelineColorBlendAttachmentState cba{};
-  cba.blendEnable = false;
+  cba.blendEnable = true;
+  cba.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
+  cba.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
+  cba.colorBlendOp = vk::BlendOp::eAdd;
+  cba.srcAlphaBlendFactor = vk::BlendFactor::eOne;
+  cba.dstAlphaBlendFactor = vk::BlendFactor::eZero;
+  cba.alphaBlendOp = vk::BlendOp::eAdd;
   cba.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
                        vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
   vk::PipelineColorBlendStateCreateInfo cb{{}, false, vk::LogicOp::eCopy, 1u, &cba};
@@ -304,7 +311,7 @@ void CanyonVisualizer::render(vk::CommandBuffer cmd, int frame_index,
       std::clamp(input.bass, 0.0F, 1.5F),
       std::clamp(input.mid, 0.0F, 1.5F),
       std::clamp(input.treble, 0.0F, 1.5F),
-      std::fmod(t * 19.7F, 64.0F),
+      std::clamp(input.fade_alpha, 0.0F, 1.0F),
   };
   for (std::size_t i = 0; i < 6; ++i) {
     for (std::size_t c = 0; c < 4; ++c) {

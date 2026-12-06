@@ -270,6 +270,6 @@ void main() {
         step(vec3(0.0031308), color)
     );
 
-    float dither = (fract(sin(dot(gl_FragCoord.xy + ubo.audio_energy.w, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
-    out_color = vec4(clamp(srgb + dither, 0.0, 1.0), 1.0);
+    float dither = (fract(sin(dot(gl_FragCoord.xy + ubo.time_aspect_zoom_speed.x * 13.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+    out_color = vec4(clamp(srgb + dither, 0.0, 1.0), clamp(ubo.audio_energy.w, 0.0, 1.0));
 }

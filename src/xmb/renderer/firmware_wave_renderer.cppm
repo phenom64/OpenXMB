@@ -56,6 +56,8 @@ struct FirmwareWaveRenderInput {
   // Classic background: shade the ribbon as one soft sheet (lines2) instead
   // of the Original's fine silk lines (lines1).
   bool sheet_shading{false};
+  // Continuous [0..1] blend into back_colours1 (negative = derive from scene.colour_shader)
+  float bg1_blend{-1.0F};
 };
 
 class FirmwareWaveRenderer {
@@ -1062,14 +1064,17 @@ void FirmwareWaveRenderer::prerender(vk::CommandBuffer cmd, int frame_index,
     set_vp(bg_rt_.extent);
     cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipe_bg_.get());
     cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pl_bg_.get(), 0, ds_bg_, {});
+    const float bg1_blend = input.bg1_blend >= 0.0F
+        ? std::clamp(input.bg1_blend, 0.0F, 1.0F)
+        : (scene.colour_shader > 0 ? 1.0F : 0.0F);
     const float bg_day_time =
-        (scene.colour_shader > 0)
+        (bg1_blend > 0.001F && scene.colour_shader > 0)
             ? static_cast<float>(input.wave_seconds) * 0.85F
             : bg_u.day_time;
     const BgPush push{
         .times = {bg_day_time, bg_u.night_time, bg_u.month_time, bg_u.night_brightness},
         .blends = {bg_u.night_day_blend, bg_u.alpha, input.use_custom_colour ? 1.0F : 0.0F,
-                   scene.colour_shader > 0 ? 1.0F : 0.0F},
+                   bg1_blend},
         .custom_color = {input.custom_colour[0], input.custom_colour[1], input.custom_colour[2], 1.0F},
     };
     cmd.pushConstants(pl_bg_.get(), vk::ShaderStageFlagBits::eFragment, 0, sizeof(push), &push);
