@@ -640,6 +640,7 @@ target_sources(XMS PUBLIC FILE_SET CXX_MODULES BASE_DIRS src FILES
   src/app/components/youtube_setup.cppm
   src/app/components/core_download.cppm
   src/app/components/gameboot_overlay.cppm
+  src/app/components/session_return_overlay.cppm
   src/app/components/game_artwork.cppm
   src/app/components/session_xmb.cppm
   src/app/components/game_launch_settings.cppm

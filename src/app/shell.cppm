@@ -150,6 +150,10 @@ namespace app
             [[nodiscard]] bool launch_pending() const;
             // Play, for the OpenXMB wordmark; null if the face failed to load.
             [[nodiscard]] font_renderer* wordmark_font() const { return wordmark_font_render.get(); }
+            // Whether the last frame's background was the firmware wave.
+            [[nodiscard]] bool firmware_background_drawn() const { return firmware_background_drawn_; }
+            // Brings the XMB back from a finished game: black, sparkles, ribbon, crossbar, art.
+            void start_session_return();
             // Plays the game launch sequence (wave swoop, particle burst, wordmark, cue).
             void start_gameboot();
             void queue_media(std::filesystem::path path) { pending_media = std::move(path); }
@@ -349,6 +353,7 @@ namespace app
 
             std::unique_ptr<font_renderer> font_render;
             std::unique_ptr<font_renderer> wordmark_font_render;
+            bool firmware_background_drawn_ = false;
             std::unique_ptr<image_renderer> image_render;
             std::unique_ptr<simple_renderer> simple_render;
             std::unique_ptr<render::wave_renderer> wave_render;

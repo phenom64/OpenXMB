@@ -703,6 +703,12 @@ FirmwareSceneParams blend_firmware_scenes(const FirmwareSceneParams &a,
   return lerp_scene(a, b, t);
 }
 
+FirmwareSceneParams resolve_firmware_return_scene(double sky,
+                                                  float local_hour) noexcept {
+  const float t = std::isfinite(sky) ? static_cast<float>(std::clamp(sky, 0.0, 1.0)) : 1.0F;
+  return lerp_scene(make_coldboot1_scene(), resolve_firmware_scene(local_hour), t);
+}
+
 FirmwareSceneParams resolve_firmware_coldboot_scene(double boot_elapsed_seconds,
                                                     float local_hour) noexcept {
   const double t = std::isfinite(boot_elapsed_seconds)

@@ -61,6 +61,7 @@ module;
 #include <glm/vec2.hpp>
 
 #include "openxmb/xmb/boot_timeline.hpp"
+#include "openxmb/xmb/session_return_timeline.hpp"
 #include "openxmb/xmb/background.hpp"
 #include "openxmb/music/player.hpp"
 #include "input_bindings.hpp"
@@ -133,6 +134,7 @@ import :game_presentation;
 import :youtube_setup;
 import :core_download;
 import :gameboot_overlay;
+import :session_return_overlay;
 import :trophy_collection;
 import :game_artwork;
 import :session_xmb;
@@ -1206,6 +1208,7 @@ namespace app
                 (config::CONFIG.backgroundType == config::config::background_type::original || classic_background) &&
                 !flow_scene &&
                 firmware_wave_render && firmware_wave_render->ready() && !firmware_wave_failed;
+            firmware_background_drawn_ = use_firmware_original;
             openxmb::xmb::FirmwareWaveRenderInput fw_input{};
             // Glass icons follow the hour's ICONS.mnu whatever the background.
             glass_scene_icons = openxmb::xmb::resolve_firmware_scene(day_night_hour).icons;
@@ -1239,6 +1242,11 @@ namespace app
                             gameboot_elapsed = boot->elapsed();
                 }
 
+                std::optional<openxmb::xmb::SessionReturnSample> session_return;
+                for(const auto& overlay : overlays)
+                    if(const auto* back = dynamic_cast<const app::session_return_overlay*>(overlay.get()))
+                        session_return = back->sample();
+
                 if(const auto env_preset = firmware_scene_preset_from_environment()) {
                     fw_input.use_scene_override = true;
                     fw_input.scene_override = openxmb::xmb::resolve_firmware_preset(*env_preset, day_night_hour);
@@ -1261,6 +1269,16 @@ namespace app
                     fw_input.boot_active = false;
                     fw_input.ribbon_gain = 1.0F;
                     fw_input.particle_gain = 1.0F;
+                } else if(session_return) {
+                    // Back from a game: black, then sparkles, then the ribbon
+                    // as the sky exposes.
+                    fw_input.use_scene_override = true;
+                    fw_input.scene_override = openxmb::xmb::resolve_firmware_return_scene(
+                        session_return->sky, day_night_hour);
+                    fw_input.boot_active = false;
+                    fw_input.ribbon_gain = static_cast<float>(session_return->ribbon);
+                    fw_input.particle_gain = static_cast<float>(session_return->sparkles);
+                    if(session_return->sky < 0.5) fw_input.use_custom_colour = false;
                 } else if(initial_setup_active) {
                     fw_input.use_scene_override = true;
                     fw_input.scene_override = openxmb::xmb::resolve_firmware_preset(
@@ -1380,6 +1398,8 @@ namespace app
                 float game_art = 1.0F;
                 for(const auto& overlay : overlays)
                     if(dynamic_cast<const app::gameboot_overlay*>(overlay.get())) game_art = std::min(game_art, overlay->menu_visibility());
+                    else if(const auto* back = dynamic_cast<const app::session_return_overlay*>(overlay.get()))
+                        game_art = std::min(game_art, static_cast<float>(back->sample().art));
                 games->presentation->draw_background(game_gui, game_art);
             }
             commandBuffer.endRenderPass();
@@ -2346,6 +2366,9 @@ namespace app
         return games && games->launch_handoff.has_value();
     }
 
+    void shell::start_session_return() {
+        emplace_overlay<app::session_return_overlay>(std::chrono::steady_clock::now());
+    }
     void shell::start_gameboot() {
         emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now());
     }
@@ -2689,6 +2712,7 @@ namespace app
                 close_overlay();
                 if(games->launched_minimized && (games->tracking==openxmb::desktop::TrackingQuality::direct_child || games->tracking==openxmb::desktop::TrackingQuality::provider_observed) && !win->config.headless) restore_shell();
                 games->shell_is_session_xmb=false;games->launched_minimized=false;
+                start_session_return();
             }
         }
 #ifdef _WIN32
@@ -3230,7 +3254,10 @@ namespace app
             }
         }
         if(games->presentation) {
-            games->presentation->choose(overlays.empty() && !old_overlay && !ingame_mode && !games->sessions.active_session() ? games->highlighted : nullptr);
+            // The return from a game keeps the selected game's art loaded so
+            // it can fade back in behind the crossbar.
+            const bool only_returning=std::all_of(overlays.begin(),overlays.end(),[](const auto& overlay){return dynamic_cast<const app::session_return_overlay*>(overlay.get())!=nullptr;});
+            games->presentation->choose(only_returning && !old_overlay && !ingame_mode && !games->sessions.active_session() ? games->highlighted : nullptr);
             games->presentation->tick(win);
         }
         if(!fixed_components_loaded || setup_requested || config::CONFIG.initialSetupRequired) return;
@@ -3814,6 +3841,8 @@ namespace app
                     emplace_overlay<app::progress_overlay>("Saved Data Utility",std::make_unique<fixed_progress>(percent/100.0));
                 } else if(step=="gameboot") {
                     start_gameboot();
+                } else if(step=="return") {
+                    start_session_return();
                 } else if(step=="in-game") {
                     set_ingame_mode(true);
                 } else if(step=="reset") {
