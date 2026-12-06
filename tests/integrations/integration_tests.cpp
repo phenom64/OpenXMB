@@ -1,5 +1,6 @@
 #include "openxmb/integrations/desktop.hpp"
 #include "openxmb/integrations/disc.hpp"
+#include "openxmb/integrations/guide_takeover.hpp"
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -55,6 +56,17 @@ int main(int argc, char** argv) {
     require(!set_autostart(true, root / "bad\npath", root / "config"), "autostart accepted a newline path");
 #endif
     require(!launch_process({"/this-program-does-not-exist-openxmb"}), "missing executable launch was accepted");
+    {
+      const std::string cfg = "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"AutoUpdateWindowEnabled\"\t\t\"0\"\n\t\t\t}\n\t\t}\n\t}\n}\n";
+      auto patched = patch_vdf_section_key(cfg, "InstallConfigStore", "Controller_CheckGuideButton", "0");
+      patched = patch_vdf_section_key(patched, "InstallConfigStore", "SteamController_Enable_Chord", "0");
+      patched = patch_vdf_section_key(patched, "Steam", "Controller_CheckGuideButton", "0");
+      require(patched.find("\t\"Controller_CheckGuideButton\"\t\t\"0\"") != std::string::npos, "InstallConfigStore Controller_CheckGuideButton not inserted");
+      require(patched.find("\t\"SteamController_Enable_Chord\"\t\t\"0\"") != std::string::npos, "InstallConfigStore SteamController_Enable_Chord not inserted");
+      require(patched.find("\t\t\t\t\"Controller_CheckGuideButton\"\t\t\"0\"") != std::string::npos, "Steam Controller_CheckGuideButton not inserted");
+      const auto idempotent = patch_vdf_section_key(patched, "InstallConfigStore", "Controller_CheckGuideButton", "0");
+      require(idempotent == patched, "patch_vdf_section_key must be idempotent");
+    }
     if (argc > 1) {
       const auto helper = launch_process({argv[1], "probe", (root / "dvd").string()});
       require(static_cast<bool>(helper), "companion command did not launch");

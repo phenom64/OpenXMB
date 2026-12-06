@@ -103,14 +103,20 @@ std::optional<SessionWindowTarget> find_session_window(std::int64_t pid) {
   @autoreleasepool {
     // All windows, not only the current Space: a full-screen game owns its own
     // Space and is off screen while OpenXMB is frontmost.
-    std::optional<WindowFacts> chosen;unsigned count{};
+    std::vector<WindowFacts> onscreen, offscreen;
     for(const auto& w:windows(kCGWindowListOptionAll|kCGWindowListExcludeDesktopElements))
-      if(w.pid==pid&&eligible(w)){
-        // Prefer an on-screen window; among equals require uniqueness.
-        if(!chosen||(w.onscreen&&!chosen->onscreen)){chosen=w;count=1;}
-        else if(w.onscreen==chosen->onscreen)++count;
-      }
-    if(!chosen||count!=1)return {};
+      if(w.pid==pid&&eligible(w)) (w.onscreen ? onscreen : offscreen).push_back(w);
+    const auto& pool = !onscreen.empty() ? onscreen : offscreen;
+    std::optional<WindowFacts> chosen;
+    if(pool.size()==1) chosen=pool.front();
+    else if(pool.size()>1) {
+      // If one substantial main window coexists only with small (<200x150) helper surfaces, pick it.
+      std::vector<WindowFacts> substantial;
+      for(const auto& w:pool)
+        if(w.bounds.size.width>=200&&w.bounds.size.height>=150)substantial.push_back(w);
+      if(substantial.size()==1)chosen=substantial.front();
+    }
+    if(!chosen)return {};
     return SessionWindowTarget{pid,chosen->number,*creation};
   }
 }

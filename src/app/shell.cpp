@@ -234,6 +234,7 @@ namespace app
         std::uint64_t notice_unavailable{};
         std::shared_ptr<std::vector<openxmb::integrations::OverlayInput>> overlay_input=std::make_shared<std::vector<openxmb::integrations::OverlayInput>>();
         bool overlay_dismiss{},overlay_return{},overlay_return_after_dismiss{},screenshot_status{},screenshot_passive_notice{};
+        std::chrono::steady_clock::time_point overlay_opened_at{};
         std::optional<std::chrono::steady_clock::time_point> screenshot_status_started;
         std::chrono::steady_clock::time_point gameboot_topmost_at{};
         bool initial_focus_claimed{};
@@ -2900,11 +2901,11 @@ namespace app
     }
     void shell::toggle_session_xmb() {
         const auto now = std::chrono::steady_clock::now();
-        if(now - games->last_toggle_at < std::chrono::milliseconds(300)) {
+        if(now - games->last_toggle_at < std::chrono::milliseconds(250)) {
             return;
         }
         games->last_toggle_at = now;
-        games->toggle_requested = !games->toggle_requested;
+        games->toggle_requested = true;
     }
     void shell::save_session_screenshot() { spdlog::debug("Session screenshot requested");games->screenshot_requested=true; }
     void shell::quit_session() {
@@ -3072,7 +3073,7 @@ namespace app
                 if(accepted)toggle_session_xmb();
             }
             for(const auto& edge:games->bg_guide.drain()) {
-                const bool accepted=games->guide_edges.edge(GuideTiming::Source::native,edge.pressed,edge.steady_timestamp_us);
+                const bool accepted=games->guide_edges.edge(GuideTiming::Source::background,edge.pressed,edge.steady_timestamp_us);
                 spdlog::debug("Guide event: source=bg_xinput_hid pressed={} accepted={}",edge.pressed,accepted);
                 if(accepted)toggle_session_xmb();
             }
@@ -3124,8 +3125,7 @@ namespace app
             }
         }
         const auto chord=active?config::CONFIG.preference("session.hotkey","Ctrl+Shift+F1"):std::string{};
-        const bool want_home_secondary = active && chord != "Home" &&
-            (active->descriptor.kind == openxmb::desktop::SessionKind::game || active->descriptor.runner == "youtube");
+        const bool want_home_secondary = active && chord != "Home";
         if(games->shell_handle && chord!=games->hotkey_setting) {
             const auto hwnd=reinterpret_cast<HWND>(games->shell_handle);
             if(games->hotkey_registered) UnregisterHotKey(hwnd,0x4f58);
@@ -3138,7 +3138,12 @@ namespace app
                 else if(chord=="Ctrl+Shift+F4")key=VK_F4;
                 else if(chord=="Home") { mods = MOD_NOREPEAT; key = VK_HOME; }
                 games->hotkey_registered=RegisterHotKey(hwnd,0x4f58,mods,key)!=FALSE;
-                if(!games->hotkey_registered) games->pending_notice="The In-Game XMB shortcut is already in use. Choose another shortcut in Game Settings. Guide may also work when the system allows it.";
+                if(!games->hotkey_registered) {
+                    spdlog::warn("RegisterHotKey(0x4f58, '{}') failed with Windows error {}", chord, GetLastError());
+                    games->pending_notice="The In-Game XMB shortcut is already in use. Choose another shortcut in Game Settings. Guide may also work when the system allows it.";
+                } else {
+                    spdlog::debug("Registered In-Game XMB shortcut '{}' (id=0x4f58)", chord);
+                }
             }
         }
         if(games->shell_handle && want_home_secondary != games->home_hotkey_registered) {
@@ -3149,6 +3154,11 @@ namespace app
             }
             if(want_home_secondary) {
                 games->home_hotkey_registered = RegisterHotKey(hwnd, 0x4f59, MOD_NOREPEAT, VK_HOME) != FALSE;
+                if(!games->home_hotkey_registered) {
+                    spdlog::debug("Secondary Home shortcut (id=0x4f59) unavailable (Windows error {})", GetLastError());
+                } else {
+                    spdlog::debug("Registered secondary Home shortcut (id=0x4f59)");
+                }
             }
         }
 #endif
@@ -3168,11 +3178,16 @@ namespace app
         if(chord!=games->hotkey_setting) {
             games->session_hotkey.stop();games->hotkey_setting=chord;
             if(!chord.empty()) {
-                unsigned function_key=1;
-                if(chord=="Ctrl+Shift+F2")function_key=2;
-                else if(chord=="Ctrl+Shift+F3")function_key=3;
-                else if(chord=="Ctrl+Shift+F4")function_key=4;
-                const auto registered=games->session_hotkey.configure(function_key);
+                openxmb::integrations::Result registered;
+                if(chord=="Home") {
+                    registered=games->session_hotkey.configure_home();
+                } else {
+                    unsigned function_key=1;
+                    if(chord=="Ctrl+Shift+F2")function_key=2;
+                    else if(chord=="Ctrl+Shift+F3")function_key=3;
+                    else if(chord=="Ctrl+Shift+F4")function_key=4;
+                    registered=games->session_hotkey.configure(function_key);
+                }
                 if(!registered)games->pending_notice=registered.message;
             }
         }
@@ -3251,10 +3266,12 @@ namespace app
                 }
             }
             // Stay topmost (covering desktop/taskbar/Steam popups with solid black) from
-            // gameboot start all the way until the launched game's window is actually fullscreen!
+            // gameboot start all the way until the launched game's window is actually fullscreen,
+            // capped at 15 s so an unexpected launcher can never trap the desktop under black.
+            const bool handoff_topmost = games->launch_handoff && !handoff_ready_to_reveal &&
+                (now_top - games->launch_handoff->started) < std::chrono::seconds(15);
             const bool want_topmost = !win->config.headless && win->win &&
-                ((active_boot != nullptr && !active_boot->ready_for_handoff()) ||
-                 (games->launch_handoff && !handoff_ready_to_reveal));
+                ((active_boot != nullptr && !active_boot->ready_for_handoff()) || handoff_topmost);
             if(want_topmost != games->gameboot_topmost ||
                (want_topmost && now_top - games->gameboot_topmost_at >= std::chrono::milliseconds(150))) {
                 if(want_topmost != games->gameboot_topmost) {
@@ -3374,10 +3391,23 @@ namespace app
             auto inputs=std::exchange(*games->overlay_input,{});
             for(const auto& input:inputs) {
                 using enum openxmb::integrations::OverlayInputKind;
-                if(input.kind==focus_lost && games->overlay && games->overlay->focused()) {
-                    spdlog::debug("Ignoring a queued overlay focus-loss event after native focus was restored");
+                if(input.kind==focus_lost && games->overlay &&
+                   (games->overlay->focused() || !games->overlay->presented())) {
+                    spdlog::debug("Ignoring a queued overlay focus-loss event during initial activation or after native focus was restored");
                     continue;
                 }
+#ifdef _WIN32
+                if(input.kind==focus_lost && games->overlay &&
+                   (std::chrono::steady_clock::now() - games->overlay_opened_at) < std::chrono::milliseconds(300)) {
+                    const HWND fg = GetForegroundWindow();
+                    DWORD fg_pid{};
+                    if(fg) GetWindowThreadProcessId(fg, &fg_pid);
+                    if(!fg || fg_pid == GetCurrentProcessId()) {
+                        spdlog::debug("Ignoring transient self-process focus bounce during overlay activation");
+                        continue;
+                    }
+                }
+#endif
                 if(input.kind==close || input.kind==focus_lost) {
                     spdlog::debug("In-game XMB dismissal: native event={}, focused={}",static_cast<unsigned>(input.kind),games->overlay&&games->overlay->focused());
                     games->overlay_dismiss=true;games->overlay_return=input.kind==close;continue;
@@ -3528,6 +3558,7 @@ namespace app
                                 },config::CONFIG.enabled("power.reduced.motion",false),
                                 openxmb::integrations::OverlayInteraction::interactive,games->target);
                             if(prepared) {
+                                games->overlay_opened_at = std::chrono::steady_clock::now();
                                 SDL_MinimizeWindow(win->win.get());games->shell_is_session_xmb=true;games->launched_minimized=true;
                                 menu.refresh_session_entries(true,active->descriptor.kind==openxmb::desktop::SessionKind::application,active->descriptor.title);
                                 menu.show_session(active->descriptor.kind==openxmb::desktop::SessionKind::application);opened=true;

@@ -63,6 +63,23 @@ int main(int argc, char** argv) {
     require(!manager.confirm_application_window(launched.session_id,stale),"A forwarding session must not accept a stale window");
     require(bool(manager.confirm_application_window(launched.session_id,*target)),"A live child window did not confirm the application session");
     require(manager.active_session()->descriptor.tracking==openxmb::desktop::TrackingQuality::direct_child,"Confirmed application did not become directly observed");
+    // Verify that system-injected topmost/click-through indicator windows (like Windows 11's
+    // UAC_InputIndicatorOverlayWnd / UAC Input Indicator inside Electron/VacuumTube) do not
+    // poison find_session_window() for a real application window in the same process.
+    {
+      WNDCLASSW app_cls{};app_cls.lpfnWndProc=DefWindowProcW;app_cls.hInstance=GetModuleHandleW(nullptr);app_cls.lpszClassName=L"OpenXMB.MainClientFixture";
+      RegisterClassW(&app_cls);
+      WNDCLASSW ind_cls{};ind_cls.lpfnWndProc=DefWindowProcW;ind_cls.hInstance=GetModuleHandleW(nullptr);ind_cls.lpszClassName=L"UAC_InputIndicatorOverlayWnd";
+      RegisterClassW(&ind_cls);
+      HWND main_win=CreateWindowExW(0,app_cls.lpszClassName,L"VacuumTube Fixture",WS_POPUP|WS_VISIBLE,-32000,-32000,640,360,nullptr,nullptr,app_cls.hInstance,nullptr);
+      HWND ind1=CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE,ind_cls.lpszClassName,L"",WS_POPUP|WS_VISIBLE,-32000,-32000,50,50,nullptr,nullptr,ind_cls.hInstance,nullptr);
+      HWND ind2=CreateWindowExW(WS_EX_TOPMOST|WS_EX_NOACTIVATE|WS_EX_LAYERED|WS_EX_TRANSPARENT,L"STATIC",L"",WS_POPUP|WS_VISIBLE,-32000,-32000,50,50,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+      struct Cleanup{HWND a,b,c;~Cleanup(){if(c)DestroyWindow(c);if(b)DestroyWindow(b);if(a)DestroyWindow(a);}} cleanup{main_win,ind1,ind2};
+      require(main_win&&ind1&&ind2,"indicator coexistence fixture windows failed");
+      const auto resolved=find_session_window(GetCurrentProcessId());
+      require(resolved.has_value()&&resolved->handle==reinterpret_cast<std::uintptr_t>(main_win),
+        "find_session_window failed to resolve the main app window alongside UAC/topmost non-activating indicators");
+    }
     HWND shell = CreateWindowW(L"STATIC", L"Hidden fixture shell", WS_OVERLAPPED, 0, 0, 1, 1, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
     require(shell != nullptr, "hidden fixture shell creation failed");
     require(!capture_session_window(*target, image), "missing shell handle must fail closed");

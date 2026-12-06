@@ -128,33 +128,41 @@ bool on_active_input_desktop() noexcept {
 }
 // Direct resilient foreground acquisition for active game/app sessions (Electron/YouTube,
 // Steam games, emulators, or when another app like Steam raced foreground on Guide press).
+// Uses an invisible off-screen focus_handoff::Relay window (attached-relay first, then
+// minimized-relay SW_RESTORE) instead of synthesizing keyboard input so Electron/games
+// never see stray Alt/menu presses.
 bool acquire_session_overlay_focus(HWND window) noexcept {
   const DWORD my_tid=GetCurrentThreadId();
-  for(unsigned attempt=0;attempt<4;++attempt) {
-    // Harmless Alt key-up satisfies Windows' foreground lock without triggering menus.
-    INPUT alt_up{};
-    alt_up.type=INPUT_KEYBOARD;
-    alt_up.ki.wVk=VK_MENU;
-    alt_up.ki.dwFlags=KEYEVENTF_EXTENDEDKEY|KEYEVENTF_KEYUP;
-    SendInput(1,&alt_up,sizeof(INPUT));
-
-    const HWND fg=GetForegroundWindow();
-    const DWORD fg_tid=(fg&&!IsHungAppWindow(fg))?GetWindowThreadProcessId(fg,nullptr):0;
-    const bool attached=fg_tid&&fg_tid!=my_tid&&AttachThreadInput(fg_tid,my_tid,TRUE)!=FALSE;
-    AllowSetForegroundWindow(ASFW_ANY);
-    BringWindowToTop(window);
-    SetWindowPos(window,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW);
-    SetForegroundWindow(window);
-    SetActiveWindow(window);
-    SetFocus(window);
+  auto pump_briefly=[window] {
     MSG msg{};
-    for(unsigned i=0;i<16&&PeekMessageW(&msg,window,0,0,PM_REMOVE);++i) {
+    for(unsigned i=0;i<24&&PeekMessageW(&msg,window,0,0,PM_REMOVE);++i) {
       TranslateMessage(&msg);DispatchMessageW(&msg);
     }
-    if(attached) {
-      for(unsigned d=0;d<3&&!AttachThreadInput(fg_tid,my_tid,FALSE);++d) {}
+  };
+  for(unsigned attempt=0;attempt<3;++attempt) {
+    const HWND fg=GetForegroundWindow();
+    const DWORD fg_tid=(fg&&!IsHungAppWindow(fg))?GetWindowThreadProcessId(fg,nullptr):0;
+    const bool attached=fg_tid&&fg_tid!=my_tid&&AttachThreadInput(my_tid,fg_tid,TRUE)!=FALSE;
+    {
+      // Strategy A: activate an off-screen non-NOACTIVATE relay on the shared foreground
+      // queue, then hand off to our layered overlay window.
+      focus_handoff::Relay relay(attempt>0);
+      if(relay.window()) {
+        if(attempt>0) ShowWindow(relay.window(),SW_RESTORE);
+        SetForegroundWindow(relay.window());
+      }
+      BringWindowToTop(window);
+      SetWindowPos(window,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_SHOWWINDOW);
+      SetForegroundWindow(window);
+      SetActiveWindow(window);
+      SetFocus(window);
+      pump_briefly();
     }
-    if(GetForegroundWindow()==window) return true;
+    if(attached) {
+      for(unsigned d=0;d<3&&!AttachThreadInput(my_tid,fg_tid,FALSE);++d) {}
+    }
+    if(focus_handoff::await_foreground(window,std::chrono::steady_clock::now()+std::chrono::milliseconds(60)))
+      return true;
     Sleep(15);
   }
   return GetForegroundWindow()==window;

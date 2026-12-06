@@ -97,6 +97,43 @@ Result SessionHotkey::configure(unsigned key){
   return {false,"Global session shortcut is unavailable on this platform."};
 #endif
 }
+Result SessionHotkey::configure_home(){
+  if(!impl_->on_owner())return {false,"Configure the session shortcut on its owning UI thread."};
+  impl_->release();
+#ifdef __linux__
+  if(!x11_detail::x11_session()) {
+    const auto requested=impl_->portal.start("openxmb-session-xmb","Open the in-game XMB","Home");
+    impl_->portal_active=bool(requested);return requested;
+  }
+  auto connection=std::make_unique<x11_detail::Connection>();
+  if(!*connection)return {false,"Global session shortcuts require a native X11 session; Wayland/Xwayland are unavailable."};
+  auto& x=*connection;
+  if(!detectable_repeat(x))return {false,"This X11 server cannot report reliable shortcut press/release edges."};
+  const auto* setup=xcb_get_setup(x.c);const unsigned count=unsigned(setup->max_keycode)-setup->min_keycode+1;
+  if(!count||count>255)return {false,"The X11 keyboard map is unavailable."};
+  x11_detail::Reply<xcb_get_keyboard_mapping_reply_t> mapping{xcb_get_keyboard_mapping_reply(x.c,xcb_get_keyboard_mapping(x.c,setup->min_keycode,count),nullptr)};
+  x11_detail::Reply<xcb_get_modifier_mapping_reply_t> modifiers{xcb_get_modifier_mapping_reply(x.c,xcb_get_modifier_mapping(x.c),nullptr)};
+  if(!mapping||!mapping->keysyms_per_keycode||!modifiers||xcb_get_keyboard_mapping_keysyms_length(mapping.get())!=static_cast<int>(count*mapping->keysyms_per_keycode))return {false,"The X11 keyboard/modifier map is unavailable."};
+  const auto* symbols=xcb_get_keyboard_mapping_keysyms(mapping.get());const auto* modifier_keys=xcb_get_modifier_mapping_keycodes(modifiers.get());
+  unsigned ignored=XCB_MOD_MASK_LOCK;xcb_keycode_t home_code{};
+  for(unsigned index=0;index<count;++index){bool lock=false;for(unsigned column=0;column<mapping->keysyms_per_keycode;++column){const auto symbol=symbols[index*mapping->keysyms_per_keycode+column];if(!home_code&&symbol==0xff50 /* XK_Home */)home_code=setup->min_keycode+index;if(symbol==0xff7f||symbol==0xffe5)lock=true;}
+    if(lock)for(unsigned modifier=0;modifier<8;++modifier)for(unsigned slot=0;slot<modifiers->keycodes_per_modifier;++slot)if(modifier_keys[modifier*modifiers->keycodes_per_modifier+slot]==setup->min_keycode+index)ignored|=1u<<modifier;
+  }
+  if(!home_code)return {false,"The Home key is not present in the X11 keyboard map."};
+  impl_->x=std::move(connection);impl_->key=home_code;
+  for(unsigned subset=ignored;;subset=(subset-1)&ignored){
+    if(!x.check(xcb_grab_key_checked(x.c,0,x.screen->root,subset,home_code,XCB_GRAB_MODE_ASYNC,XCB_GRAB_MODE_ASYNC))){impl_->release();return {false,"The Home shortcut is already in use or keyboard grabs are unavailable. Choose another shortcut."};}
+    if(!subset)break;
+  }
+  return {true,"X11 Home session shortcut registered."};
+#elif defined(__APPLE__)
+  Result error{true,{}};
+  impl_->hotkey=macos_detail::make_home_hotkey(error);
+  return impl_->hotkey?Result{true,"macOS Home session shortcut registered."}:error;
+#else
+  return {false,"Global session shortcut is unavailable on this platform."};
+#endif
+}
 void SessionHotkey::stop()noexcept{if(impl_&&impl_->on_owner())impl_->release();}
 unsigned SessionHotkey::take_presses(){
   if(!impl_->on_owner())return 0;

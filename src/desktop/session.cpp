@@ -251,6 +251,7 @@ struct SessionManager::Impl {
     integrations::ProcessObservation observation;
     integrations::ExecutableMatch match;
     std::optional<integrations::SessionWindowTarget> window;
+    std::optional<integrations::SessionWindowTarget> previous_window;
     std::uint32_t steam_app_id{};
     bool user_quit{};
     bool ran_past_prelauncher{};
@@ -260,6 +261,7 @@ struct SessionManager::Impl {
         steam_app_id = entry->snapshot.descriptor.observation->steam_app_id;
       user_quit = entry->user_requested_quit;
       ran_past_prelauncher = observed && (Clock::now() - entry->started >= std::chrono::seconds(4));
+      previous_window = entry->snapshot.window;
     }
     const bool steam_running = !user_quit && steam_app_id != 0 && integrations::steam_app_running(steam_app_id);
     try {
@@ -288,8 +290,14 @@ struct SessionManager::Impl {
               match = {integrations::ExecutableMatchState::pending, {}, {}};
             }
           }
-          if(match.process && discover && observation.state==integrations::ProcessState::running)
+          if(match.process && discover && observation.state==integrations::ProcessState::running) {
             window=match.process->window();
+            if(!window && previous_window && previous_window->pid==match.process->id() &&
+               previous_window->process_creation==match.process->creation_time() &&
+               integrations::validate_session_window(*previous_window)) {
+              window=previous_window;
+            }
+          }
         }
       }
       else {
@@ -297,6 +305,11 @@ struct SessionManager::Impl {
         if(discover&&observation.state==integrations::ProcessState::running&&observation.process_creation) {
           window=integrations::find_session_window(process->id());
           if(window&&window->process_creation!=observation.process_creation)window.reset();
+          if(!window && previous_window && previous_window->pid==process->id() &&
+             previous_window->process_creation==observation.process_creation &&
+             integrations::validate_session_window(*previous_window)) {
+            window=previous_window;
+          }
         }
       }
     }catch(const std::exception& error){match.state=integrations::ExecutableMatchState::unavailable;match.message=error.what();observation={integrations::ProcessState::unknown,{},error.what()};}

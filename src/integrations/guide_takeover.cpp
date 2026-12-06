@@ -167,6 +167,15 @@ namespace {
   return true;
 }
 
+[[nodiscard]] DWORD read_steam_reg_startup_mode() noexcept {
+  DWORD data = 0, type = 0, size = sizeof(data);
+  if (RegGetValueW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam",
+                   L"StartupMode", RRF_RT_REG_DWORD, &type, &data, &size) == ERROR_SUCCESS) {
+    return data;
+  }
+  return 0;
+}
+
 [[nodiscard]] bool set_steam_reg_startup_mode(DWORD mode, bool save_backup) noexcept {
   HKEY key{};
   if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", 0, nullptr, 0,
@@ -182,6 +191,9 @@ namespace {
                      reinterpret_cast<const BYTE*>(&existing), sizeof(existing));
     }
   }
+  const DWORD zero = 0u;
+  static_cast<void>(RegSetValueExW(key, L"StartupModeTmpIsValid", 0, REG_DWORD,
+                                   reinterpret_cast<const BYTE*>(&zero), sizeof(zero)));
   const bool ok = RegSetValueExW(key, L"StartupMode", 0, REG_DWORD,
                                  reinterpret_cast<const BYTE*>(&mode), sizeof(mode)) == ERROR_SUCCESS;
   RegCloseKey(key);
@@ -283,6 +295,11 @@ struct BackgroundGuideWatcher::Impl {
     XInputGamepadEx Gamepad;
   };
   using XInputGetStateExFn = DWORD(WINAPI*)(DWORD, XInputStateEx*);
+  // Minimal hid.dll ABI (no WDK/hidpi.h dependency required).
+  using HidPGetUsagesFn = LONG(NTAPI*)(int /*HidP_Input=0*/, USHORT /*UsagePage*/, USHORT /*LinkCollection*/,
+                                       USHORT* /*UsageList*/, ULONG* /*UsageLength*/, void* /*PreparsedData*/,
+                                       char* /*Report*/, ULONG /*ReportLength*/);
+  static constexpr LONG kHidpStatusSuccess = 0x00110000L;
 
   std::thread worker;
   std::atomic<bool> stop_flag{false};
@@ -291,7 +308,14 @@ struct BackgroundGuideWatcher::Impl {
 
   struct RawHidState {
     Impl* self{};
-    std::map<HANDLE, std::pair<DWORD, DWORD>> device_ids;
+    HidPGetUsagesFn hidp_get_usages{};
+    struct DeviceMeta {
+      DWORD vid{}, pid{};
+      USHORT usage_page{}, usage{};
+      std::vector<std::uint8_t> preparsed;
+      bool preparsed_loaded{};
+    };
+    std::map<HANDLE, DeviceMeta> devices;
     std::map<HANDLE, bool> hid_pressed;
     std::array<bool, 4> xinput_pressed{};
     bool combined_pressed{false};
@@ -306,62 +330,101 @@ struct BackgroundGuideWatcher::Impl {
       }
     }
 
+    std::optional<bool> parse_report(DeviceMeta& meta, const std::uint8_t* report, UINT len) noexcept {
+      if (!report || len == 0) return std::nullopt;
+      const DWORD vid = meta.vid;
+      const DWORD pid = meta.pid;
+
+      if (vid == 0x054CU) { // Sony DualSense / DualSense Edge / DualShock 4
+        if (pid == 0x0CE6U || pid == 0x0DF2U) {
+          if (report[0] == 0x01U && len >= 11U) return (report[10] & 0x01U) != 0;
+          if (report[0] == 0x31U && len >= 12U) return (report[11] & 0x01U) != 0;
+        } else if (pid == 0x05C4U || pid == 0x09CCU || pid == 0x0BA0U) {
+          if (report[0] == 0x01U && len >= 8U) return (report[7] & 0x01U) != 0;
+          if (report[0] == 0x11U && len >= 10U) return (report[9] & 0x01U) != 0;
+        }
+      } else if (vid == 0x057EU && pid == 0x2009U) { // Nintendo Switch Pro Controller
+        if (report[0] == 0x30U && len >= 5U) return (report[4] & 0x10U) != 0;
+        if (report[0] == 0x3FU && len >= 3U) return (report[2] & 0x10U) != 0;
+      }
+
+      // Descriptor-driven HID Consumer Control (Usage Page 0x0C) parsing via hid.dll:
+      // catches AC Home (0x0223) on Xbox One/Series BLE/USB, 8BitDo, Switch, DualSense
+      // and generic Bluetooth controllers regardless of report ID or byte offset.
+      if (hidp_get_usages && !meta.preparsed.empty() &&
+          (meta.usage_page == 0x0CU || meta.usage_page == 0x01U)) {
+        USHORT usages[32]{};
+        ULONG count = 32;
+        const LONG st = hidp_get_usages(
+            0 /*HidP_Input*/, 0x000CU /*Consumer Page*/, 0,
+            usages, &count, meta.preparsed.data(),
+            reinterpret_cast<char*>(const_cast<std::uint8_t*>(report)), len);
+        if (st == kHidpStatusSuccess) {
+          bool ac_home = false;
+          for (ULONG i = 0; i < count; ++i) {
+            if (usages[i] == 0x0223U) { ac_home = true; break; }
+          }
+          return ac_home;
+        }
+      }
+
+      // Raw fallback when hid.dll or preparsed data is unavailable (Xbox BT / generic 0x02 AC Home).
+      if (meta.usage_page == 0x0CU && len >= 3U && len <= 8U && report[0] == 0x02U) {
+        const std::uint16_t usage = static_cast<std::uint16_t>(report[1]) | (static_cast<std::uint16_t>(report[2]) << 8);
+        if (vid == 0x045EU || usage == 0x0223U || usage == 0x0000U) {
+          return usage == 0x0223U;
+        }
+      }
+      return std::nullopt;
+    }
+
     void handle_raw_input(HRAWINPUT raw_handle) noexcept {
       UINT bytes = 0;
       if (GetRawInputData(raw_handle, RID_INPUT, nullptr, &bytes, sizeof(RAWINPUTHEADER)) != 0 ||
-          bytes == 0 || bytes > 4096) return;
+          bytes == 0 || bytes > 8192) return;
       std::vector<std::uint8_t> buf(bytes);
       if (GetRawInputData(raw_handle, RID_INPUT, buf.data(), &bytes, sizeof(RAWINPUTHEADER)) != bytes) return;
       const auto* raw = reinterpret_cast<const RAWINPUT*>(buf.data());
       if (raw->header.dwType != RIM_TYPEHID || raw->data.hid.dwCount == 0 || raw->data.hid.dwSizeHid == 0) return;
 
       HANDLE dev = raw->header.hDevice;
-      auto it = device_ids.find(dev);
-      if (it == device_ids.end()) {
+      auto it = devices.find(dev);
+      if (it == devices.end()) {
+        DeviceMeta meta{};
         RID_DEVICE_INFO info{};
         info.cbSize = sizeof(info);
         UINT info_size = sizeof(info);
-        if (GetRawInputDeviceInfoW(dev, RIDI_DEVICEINFO, &info, &info_size) == static_cast<UINT>(-1) ||
-            info.dwType != RIM_TYPEHID) {
-          device_ids[dev] = {0, 0};
-          return;
-        }
-        it = device_ids.emplace(dev, std::pair{info.hid.dwVendorId, info.hid.dwProductId}).first;
-      }
-      const auto [vid, pid] = it->second;
-      const std::uint8_t* report = raw->data.hid.bRawData;
-      const UINT len = raw->data.hid.dwSizeHid;
-      std::optional<bool> guide_button;
-
-      if (vid == 0x054CU) { // Sony DualSense / DualSense Edge / DualShock 4
-        if (pid == 0x0CE6U || pid == 0x0DF2U) {
-          if (report[0] == 0x01U && len >= 11U) guide_button = (report[10] & 0x01U) != 0;
-          else if (report[0] == 0x31U && len >= 12U) guide_button = (report[11] & 0x01U) != 0;
-        } else if (pid == 0x05C4U || pid == 0x09CCU || pid == 0x0BA0U) {
-          if (report[0] == 0x01U && len >= 8U) guide_button = (report[7] & 0x01U) != 0;
-          else if (report[0] == 0x11U && len >= 10U) guide_button = (report[9] & 0x01U) != 0;
-        }
-      } else if (vid == 0x057EU && pid == 0x2009U) { // Nintendo Switch Pro Controller
-        if (report[0] == 0x30U && len >= 5U) guide_button = (report[4] & 0x10U) != 0;
-        else if (report[0] == 0x3FU && len >= 3U) guide_button = (report[2] & 0x10U) != 0;
-      } else if (vid == 0x045EU) { // Xbox One / Series Bluetooth Consumer Control AC Home (0x0223)
-        if (report[0] == 0x02U && len >= 3U) {
-          const std::uint16_t usage = static_cast<std::uint16_t>(report[1]) | (static_cast<std::uint16_t>(report[2]) << 8);
-          guide_button = (usage == 0x0223U);
-        }
-      } else {
-        // Generic Bluetooth / 8BitDo / third-party controllers sending HID Consumer Control AC Home (0x0223)
-        if (len >= 3U && len <= 8U && report[0] == 0x02U) {
-          const std::uint16_t usage = static_cast<std::uint16_t>(report[1]) | (static_cast<std::uint16_t>(report[2]) << 8);
-          if (usage == 0x0223U || usage == 0x0000U) {
-            guide_button = (usage == 0x0223U);
+        if (GetRawInputDeviceInfoW(dev, RIDI_DEVICEINFO, &info, &info_size) != static_cast<UINT>(-1) &&
+            info.dwType == RIM_TYPEHID) {
+          meta.vid = info.hid.dwVendorId;
+          meta.pid = info.hid.dwProductId;
+          meta.usage_page = info.hid.usUsagePage;
+          meta.usage = info.hid.usUsage;
+          UINT pp_size = 0;
+          if (GetRawInputDeviceInfoW(dev, RIDI_PREPARSEDDATA, nullptr, &pp_size) == 0 &&
+              pp_size > 0 && pp_size <= 65536) {
+            meta.preparsed.resize(pp_size);
+            if (GetRawInputDeviceInfoW(dev, RIDI_PREPARSEDDATA, meta.preparsed.data(), &pp_size) == static_cast<UINT>(-1)) {
+              meta.preparsed.clear();
+            }
           }
+          meta.preparsed_loaded = true;
         }
+        it = devices.emplace(dev, std::move(meta)).first;
       }
 
-      if (guide_button.has_value()) {
-        hid_pressed[dev] = *guide_button;
-        update_combined();
+      const UINT stride = raw->data.hid.dwSizeHid;
+      const DWORD count = raw->data.hid.dwCount;
+      const std::size_t avail = bytes > offsetof(RAWINPUT, data.hid.bRawData)
+                                    ? bytes - offsetof(RAWINPUT, data.hid.bRawData)
+                                    : 0;
+      for (DWORD i = 0; i < count; ++i) {
+        const std::size_t off = static_cast<std::size_t>(i) * stride;
+        if (off + stride > avail) break;
+        if (const auto guide_button = parse_report(it->second, raw->data.hid.bRawData + off, stride)) {
+          hid_pressed[dev] = *guide_button;
+          update_combined();
+        }
       }
     }
   };
@@ -389,9 +452,15 @@ struct BackgroundGuideWatcher::Impl {
     if (xinput_mod) {
       get_state_ex = reinterpret_cast<XInputGetStateExFn>(GetProcAddress(xinput_mod, MAKEINTRESOURCEA(100)));
     }
+    HMODULE hid_mod = LoadLibraryExW(L"hid.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    HidPGetUsagesFn hidp_get_usages = nullptr;
+    if (hid_mod) {
+      hidp_get_usages = reinterpret_cast<HidPGetUsagesFn>(GetProcAddress(hid_mod, "HidP_GetUsages"));
+    }
 
     RawHidState state{};
     state.self = this;
+    state.hidp_get_usages = hidp_get_usages;
 
     static constexpr wchar_t kRawClass[] = L"OpenXMBGuideRawInput";
     WNDCLASSW wc{};
@@ -448,6 +517,7 @@ struct BackgroundGuideWatcher::Impl {
       RegisterRawInputDevices(rids.data(), static_cast<UINT>(rids.size()), sizeof(RAWINPUTDEVICE));
       DestroyWindow(hwnd);
     }
+    if (hid_mod) FreeLibrary(hid_mod);
     if (xinput_mod) FreeLibrary(xinput_mod);
     active.store(false, std::memory_order_release);
     thread_id.store(0, std::memory_order_release);
@@ -611,15 +681,28 @@ GuideTakeoverStatus inspect_guide_takeover() {
     if (fs::is_regular_file(global_cfg, ec) && !ec) {
       if (fs::is_regular_file(fs::path(global_cfg).concat(".openxmb-backup"), ec)) st.backup_present = true;
       if (const auto txt = read_text_file(global_cfg)) {
-        if (!vdf_section_has_zero(*txt, "Steam", "GuideButtonFocusesSteam")) all_configured = false;
+        // Modern Steam reads Controller_CheckGuideButton (UI: controller_guide_button_focus_steam)
+        // and SteamController_Enable_Chord (UI: controller_enable_chord).
+        if (!vdf_section_has_zero(*txt, "InstallConfigStore", "Controller_CheckGuideButton") &&
+            !vdf_section_has_zero(*txt, "Steam", "Controller_CheckGuideButton")) {
+          all_configured = false;
+        }
       }
+    }
+    if (read_steam_reg_startup_mode() == 4u) {
+      // StartupMode == 4 launches Steam into Big Picture Mode on restart.
+      all_configured = false;
     }
     const auto locals = steam_localconfigs(*root);
     if (locals.empty()) all_configured = false;
     for (const auto& vdf : locals) {
       if (fs::is_regular_file(fs::path(vdf).concat(".openxmb-backup"), ec)) st.backup_present = true;
       if (const auto txt = read_text_file(vdf)) {
-        if (!vdf_section_has_zero(*txt, "system", "InGameOverlayEnabled")) all_configured = false;
+        if (!vdf_section_has_zero(*txt, "system", "EnableGameOverlay") ||
+            !vdf_section_has_zero(*txt, "system", "InGameOverlayEnabled") ||
+            !vdf_section_has_zero(*txt, "UserLocalConfigStore", "Controller_CheckGuideButton")) {
+          all_configured = false;
+        }
       } else {
         all_configured = false;
       }
@@ -645,9 +728,10 @@ GuideTakeoverResult apply_guide_takeover(bool restart_steam_if_running) {
   const auto steam_exe = *root / "steam.exe";
   const bool was_running = is_steam_process_running();
   if (was_running && restart_steam_if_running && fs::is_regular_file(steam_exe)) {
-    // Steam writes localconfig.vdf on shutdown, so stop Steam cleanly before patching.
+    // Steam flushes config.vdf and localconfig.vdf on shutdown, so wait up to 15 s
+    // for steam.exe to exit completely before patching.
     static_cast<void>(run_steam_args(steam_exe, L"-shutdown"));
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(8);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
     while (is_steam_process_running() && std::chrono::steady_clock::now() < deadline) {
       std::this_thread::sleep_for(std::chrono::milliseconds(150));
     }
@@ -675,7 +759,14 @@ GuideTakeoverResult apply_guide_takeover(bool restart_steam_if_running) {
   std::error_code ec;
   if (fs::is_regular_file(global_cfg, ec) && !ec) {
     ok = backup_and_patch(global_cfg, [](const std::string& s) {
-      auto out = patch_vdf_section_key(s, "Steam", "GuideButtonFocusesSteam", "0");
+      // Real Steam client setting keys (from steamui.dll CClientSettings):
+      // controller_guide_button_focus_steam -> Controller_CheckGuideButton
+      // controller_enable_chord -> SteamController_Enable_Chord
+      auto out = patch_vdf_section_key(s, "InstallConfigStore", "Controller_CheckGuideButton", "0");
+      out = patch_vdf_section_key(out, "InstallConfigStore", "SteamController_Enable_Chord", "0");
+      out = patch_vdf_section_key(out, "Steam", "Controller_CheckGuideButton", "0");
+      out = patch_vdf_section_key(out, "Steam", "SteamController_Enable_Chord", "0");
+      out = patch_vdf_section_key(out, "Steam", "GuideButtonFocusesSteam", "0");
       out = patch_vdf_section_key(out, "Steam", "ControllerGuideButtonFocusesSteam", "0");
       out = patch_vdf_section_key(out, "Steam", "StartupMode", "0");
       out = patch_vdf_section_key(out, "Steam", "BigPictureInForeground", "0");
@@ -685,8 +776,12 @@ GuideTakeoverResult apply_guide_takeover(bool restart_steam_if_running) {
   }
   for (const auto& vdf : steam_localconfigs(*root)) {
     ok = backup_and_patch(vdf, [](const std::string& s) {
-      auto out = patch_vdf_section_key(s, "system", "InGameOverlayEnabled", "0");
+      auto out = patch_vdf_section_key(s, "UserLocalConfigStore", "Controller_CheckGuideButton", "0");
+      out = patch_vdf_section_key(out, "UserLocalConfigStore", "SteamController_Enable_Chord", "0");
+      out = patch_vdf_section_key(out, "system", "InGameOverlayEnabled", "0");
       out = patch_vdf_section_key(out, "system", "EnableGameOverlay", "0");
+      out = patch_vdf_section_key(out, "system", "Controller_CheckGuideButton", "0");
+      out = patch_vdf_section_key(out, "system", "SteamController_Enable_Chord", "0");
       out = patch_vdf_section_key(out, "system", "StartupMode", "0");
       out = patch_vdf_section_key(out, "system", "GuideButtonFocusesSteam", "0");
       out = patch_vdf_section_key(out, "Steam", "GuideButtonFocusesSteam", "0");
@@ -700,6 +795,10 @@ GuideTakeoverResult apply_guide_takeover(bool restart_steam_if_running) {
     res.steam_restarted = run_steam_args(steam_exe, L"-silent -nofriendsui");
     if (previous_fg && IsWindow(previous_fg)) {
       SetForegroundWindow(previous_fg);
+      std::this_thread::sleep_for(std::chrono::milliseconds(250));
+      if (IsWindow(previous_fg) && GetForegroundWindow() != previous_fg) {
+        SetForegroundWindow(previous_fg);
+      }
     }
   }
   res.success = ok;

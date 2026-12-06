@@ -29,11 +29,32 @@ std::optional<std::uint64_t> creation_time(std::int64_t pid) {
   if (!valid) return {};
   return (std::uint64_t(create.dwHighDateTime) << 32) | create.dwLowDateTime;
 }
+bool is_system_helper_class(const wchar_t* name) {
+  static constexpr const wchar_t* kExcluded[]{
+      L"ConsoleWindowClass",
+      L"UAC_InputIndicatorOverlayWnd",
+      L"UAC Input Indicator",
+      L"MSCTFIME UI",
+      L"IME",
+      L"CiceroUIWndFrame",
+      L"Tooltips_class32",
+  };
+  for (const auto* excluded : kExcluded) {
+    if (lstrcmpiW(name, excluded) == 0) return true;
+  }
+  return false;
+}
 bool eligible(HWND hwnd, DWORD pid) {
   DWORD owner{}; GetWindowThreadProcessId(hwnd, &owner);
   if (owner != pid || !IsWindowVisible(hwnd) || GetAncestor(hwnd, GA_ROOT) != hwnd || GetWindow(hwnd, GW_OWNER)) return false;
-  if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0) return false;
-  wchar_t name[128]{}; if (!GetClassNameW(hwnd, name, 128) || lstrcmpiW(name, L"ConsoleWindowClass") == 0) return false;
+  const auto ex = static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE));
+  if ((ex & WS_EX_TOOLWINDOW) != 0) return false;
+  // Click-through layered overlays and topmost non-activating system/IME/GPU indicators
+  // (e.g. Windows 11 UAC_InputIndicatorOverlayWnd injected into Chromium/Electron)
+  // are never the interactive game/app client window.
+  if ((ex & (WS_EX_LAYERED | WS_EX_TRANSPARENT)) == (WS_EX_LAYERED | WS_EX_TRANSPARENT)) return false;
+  if ((ex & (WS_EX_TOPMOST | WS_EX_NOACTIVATE)) == (WS_EX_TOPMOST | WS_EX_NOACTIVATE)) return false;
+  wchar_t name[128]{}; if (!GetClassNameW(hwnd, name, 128) || is_system_helper_class(name)) return false;
   DWORD cloaked{}; if (FAILED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) || cloaked) return false;
   RECT rect{}; return GetClientRect(hwnd, &rect) && rect.right > rect.left && rect.bottom > rect.top;
 }
@@ -96,8 +117,37 @@ bool png_encoder(CLSID& result) {
 std::optional<SessionWindowTarget> find_session_window(std::int64_t pid) {
   const auto token = creation_time(pid); if (!token) return {};
   FindContext context{static_cast<DWORD>(pid), {}};
-  if (!EnumWindows(collect, reinterpret_cast<LPARAM>(&context)) || context.windows.size() != 1) return {};
-  SessionWindowTarget target{pid, reinterpret_cast<std::uintptr_t>(context.windows.front()), *token};
+  if (!EnumWindows(collect, reinterpret_cast<LPARAM>(&context)) || context.windows.empty()) return {};
+  HWND chosen{};
+  if (context.windows.size() == 1) {
+    chosen = context.windows.front();
+  } else {
+    // Prefer a unique activatable top-level window when secondary non-activating
+    // helper surfaces exist in the same process (Electron/Chromium/game engines).
+    std::vector<HWND> activatable;
+    for (HWND hwnd : context.windows) {
+      if ((static_cast<DWORD>(GetWindowLongPtrW(hwnd, GWL_EXSTYLE)) & WS_EX_NOACTIVATE) == 0)
+        activatable.push_back(hwnd);
+    }
+    if (activatable.size() == 1) {
+      chosen = activatable.front();
+    } else if (activatable.size() > 1) {
+      // If one substantial client window coexists only with tiny (<96px) helper surfaces, pick it.
+      std::vector<HWND> substantial;
+      bool others_tiny = true;
+      for (HWND hwnd : activatable) {
+        RECT cr{};
+        const bool got = GetClientRect(hwnd, &cr) != FALSE;
+        const int w = got ? (cr.right - cr.left) : 0;
+        const int h = got ? (cr.bottom - cr.top) : 0;
+        if (w >= 200 && h >= 150) substantial.push_back(hwnd);
+        else if (w >= 96 && h >= 96) others_tiny = false;
+      }
+      if (substantial.size() == 1 && others_tiny) chosen = substantial.front();
+    }
+  }
+  if (!chosen) return {};
+  SessionWindowTarget target{pid, reinterpret_cast<std::uintptr_t>(chosen), *token};
   return valid_target(target) ? std::optional<SessionWindowTarget>{target} : std::nullopt;
 }
 Result request_session_window_focus(const SessionWindowTarget& target) {
@@ -297,9 +347,33 @@ std::optional<SessionWindowTarget> find_session_window(std::int64_t pid) {
   const auto token=linux_detail::process_creation(pid);if(!token)return {};
   Connection x;if(!x)return {};
   auto windows=x.property(x.screen->root,"_NET_CLIENT_LIST_STACKING",XCB_ATOM_WINDOW);if(windows.empty())windows=x.property(x.screen->root,"_NET_CLIENT_LIST",XCB_ATOM_WINDOW);
-  std::optional<SessionWindowTarget> found;
-  for(const auto window:windows)if(eligible(x,window,pid)){if(found)return {};found=SessionWindowTarget{pid,window,*token};}
-  return found&&valid_target(x,*found)?found:std::nullopt;
+  std::vector<xcb_window_t> candidates;
+  for(const auto window:windows)if(eligible(x,window,pid))candidates.push_back(window);
+  if(candidates.empty())return {};
+  xcb_window_t chosen{};
+  if(candidates.size()==1)chosen=candidates.front();
+  else {
+    // Prefer a unique viewable window over hidden helper windows; if multiple are
+    // viewable, accept a unique substantial client window beside tiny (<96px) helpers.
+    std::vector<xcb_window_t> viewable;
+    for(const auto window:candidates) {
+      Reply<xcb_get_window_attributes_reply_t> attr{xcb_get_window_attributes_reply(x.c,xcb_get_window_attributes(x.c,window),nullptr)};
+      if(attr&&attr->map_state==XCB_MAP_STATE_VIEWABLE)viewable.push_back(window);
+    }
+    if(viewable.size()==1)chosen=viewable.front();
+    else if(viewable.size()>1) {
+      std::vector<xcb_window_t> substantial;bool others_tiny=true;
+      for(const auto window:viewable) {
+        const auto rect=raw_geometry(x,window);
+        if(rect&&rect->width>=200&&rect->height>=150)substantial.push_back(window);
+        else if(!rect||(rect->width>=96&&rect->height>=96))others_tiny=false;
+      }
+      if(substantial.size()==1&&others_tiny)chosen=substantial.front();
+    }
+  }
+  if(!chosen)return {};
+  SessionWindowTarget found{pid,chosen,*token};
+  return valid_target(x,found)?std::optional<SessionWindowTarget>{found}:std::nullopt;
 }
 Result validate_session_window(const SessionWindowTarget& target){Connection x;return x&&valid_target(x,target)?Result{true,"X11 window identity is current."}:Result{false,"The local X11 session window identity is unavailable or no longer valid."};}
 std::optional<SessionWindowBounds> session_window_bounds(const SessionWindowTarget& target){Connection x;return x&&valid_target(x,target)?geometry(x,target.handle):std::nullopt;}

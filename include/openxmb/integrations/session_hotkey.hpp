@@ -15,6 +15,8 @@ public:
   // Ctrl+Shift+F1..F4; lock modifiers are accepted. Reconfiguration releases
   // the prior shortcut. Conflicts/unsupported session policies fail closed.
   [[nodiscard]] Result configure(unsigned function_key_1_to_4);
+  // Single-key Home shortcut (with lock modifiers tolerated).
+  [[nodiscard]] Result configure_home();
   void stop() noexcept;
   // Consumes at most 256 native events per call. Held/autorepeat presses do
   // not repeat; genuine rapid press/release pairs retain their separate edges.

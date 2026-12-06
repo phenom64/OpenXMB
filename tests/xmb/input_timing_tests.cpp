@@ -48,5 +48,16 @@ int main() try {
     check(guide.edge(Source::native,true,30),"new native gesture after handover toggles once");
     check(!guide.edge(Source::native,false,31),"rapid native gesture releases");
     check(guide.edge(Source::native,true,32),"rapid native gesture after release is retained");
+    // Background (XInput/RawHID) must still deliver presses in background even after
+    // native (GameInput ExclusiveForeground) previously claimed authority in foreground,
+    // while deduplicating simultaneous presses within 250 ms.
+    check(!guide.edge(Source::native,false,40),"native release never toggles");
+    check(!guide.edge(Source::background,true,50000),"background duplicate within 250 ms of native press is suppressed");
+    check(!guide.edge(Source::background,false,60000),"background release never toggles");
+    check(guide.edge(Source::background,true,400000),"distinct background Guide press accepted after native authority");
+    check(!guide.edge(Source::native,true,410000),"native duplicate within 250 ms of background press is suppressed");
+    check(!guide.edge(Source::background,false,420000),"background release clears background hold");
+    check(!guide.edge(Source::native,false,425000),"native release clears native hold");
+    check(guide.edge(Source::background,true,700000),"subsequent background press accepted cleanly");
     std::cout<<"input_timing_tests: release boundaries, bounce gap and direction cadence passed\n";
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

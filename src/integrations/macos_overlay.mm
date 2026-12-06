@@ -210,6 +210,11 @@ public:
     // game's Space stays current and its application stays frontmost.
     [panel makeKeyAndOrderFront:nil];
     [panel makeFirstResponder:view];
+    if(!panel.keyWindow) {
+      [NSApp activateIgnoringOtherApps:YES];
+      [panel makeKeyAndOrderFront:nil];
+      [panel makeFirstResponder:view];
+    }
     if(!panel.visible){return {false,"macOS did not show the overlay panel."};}
     if(!panel.keyWindow){[panel orderOut:nil];return {false,"macOS did not give the overlay keyboard focus."};}
     return {true,"Overlay focus: non-activating panel is the key window."};
@@ -282,6 +287,23 @@ std::unique_ptr<Hotkey> make_hotkey(unsigned key,Result& error) {
     return {};
   }
   error={true,"macOS session shortcut registered."};
+  return hotkey;
+}
+std::unique_ptr<Hotkey> make_home_hotkey(Result& error) {
+  if(!NSThread.isMainThread){error={false,"Configure the session shortcut on the main thread."};return {};}
+  auto hotkey=std::make_unique<CarbonHotkey>();
+  hotkey->identifier=next_identifier++;
+  const EventTypeSpec kinds[]{{kEventClassKeyboard,kEventHotKeyPressed},{kEventClassKeyboard,kEventHotKeyReleased}};
+  if(InstallEventHandler(GetApplicationEventTarget(),&CarbonHotkey::received,2,kinds,hotkey.get(),&hotkey->handler)!=noErr) {
+    error={false,"macOS could not install the session shortcut handler."};return {};
+  }
+  const EventHotKeyID id{'OXMB',hotkey->identifier};
+  const auto status=RegisterEventHotKey(kVK_Home,0,id,GetApplicationEventTarget(),0,&hotkey->reference);
+  if(status!=noErr) {
+    error={false,status==eventHotKeyExistsErr?"The Home shortcut is already in use. Choose another shortcut.":"macOS could not register the Home shortcut."};
+    return {};
+  }
+  error={true,"macOS Home session shortcut registered."};
   return hotkey;
 }
 } // namespace openxmb::integrations::macos_detail
