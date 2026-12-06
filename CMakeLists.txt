@@ -562,9 +562,11 @@ set(XMS_MODULE_SOURCES
   src/render/components/procedural_wave_renderer.cppm
   src/xmb/presentation/root_scene.cppm
   src/xmb/renderer/captured_wave_renderer.cppm
+  src/xmb/renderer/canyon_visualizer.cppm
   src/xmb/renderer/firmware_dialog_blur.cppm
   src/xmb/renderer/firmware_glass_icon_renderer.cppm
   src/xmb/renderer/firmware_wave_renderer.cppm
+  src/xmb/renderer/gaia_visualizer.cppm
   src/xmb/renderer/monthly_background_renderer.cppm
   src/xmb/renderer/settings_scene_renderer.cppm
   src/xmb/renderer/status_bar_renderer.cppm
@@ -631,6 +633,8 @@ set(XMS_SHADERS
   shaders/firmware_blur_output.frag
   shaders/firmware_glass_icon.vert
   shaders/firmware_glass_icon.frag
+  shaders/gaia_earth.frag
+  shaders/canyon.frag
   shaders/yuv420p_decode.comp
 )
 
@@ -1201,6 +1205,12 @@ if(UNIX)
         FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/catalog/en.json
         DESTINATION "${OPENXMB_SHELL_INSTALL_DIR}/catalog"
     )
+    if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/visualizers/gaia")
+      install(
+          DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/visualizers/gaia"
+          DESTINATION "${OPENXMB_SHELL_INSTALL_DIR}/visualizers"
+      )
+    endif()
 
     # Install assets from interfaceFX (icons, sounds, fonts) into share/shell
     install(CODE "
@@ -1336,10 +1346,16 @@ if(WIN32)
     file(MAKE_DIRECTORY "${_win_dev_shell_dir}/icons")
     file(MAKE_DIRECTORY "${_win_dev_shell_dir}/sounds")
     file(MAKE_DIRECTORY "${_win_dev_shell_dir}/catalog")
+    file(MAKE_DIRECTORY "${_win_dev_shell_dir}/visualizers/gaia")
     openxmb_configure_copy_if_exists(
       "${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/catalog/en.json"
       "${_win_dev_shell_dir}/catalog/en.json"
     )
+    file(GLOB _win_gaia_assets "${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/visualizers/gaia/*.jpg")
+    foreach(_gaia_file IN LISTS _win_gaia_assets)
+      get_filename_component(_gaia_name "${_gaia_file}" NAME)
+      openxmb_configure_copy_if_exists("${_gaia_file}" "${_win_dev_shell_dir}/visualizers/gaia/${_gaia_name}")
+    endforeach()
     openxmb_configure_copy_if_exists(
       "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/Play-Regular.ttf"
       "${_win_dev_shell_dir}/Play-Regular.ttf"

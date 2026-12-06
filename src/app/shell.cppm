@@ -51,9 +51,11 @@ export module openxmb.app:main;
 import openxmb.render;
 import openxmb.utils;
 import openxmb.xmb.captured_wave_renderer;
+import openxmb.xmb.canyon_visualizer;
 import openxmb.xmb.firmware_glass_icon_renderer;
 import openxmb.xmb.firmware_dialog_blur;
 import openxmb.xmb.firmware_wave_renderer;
+import openxmb.xmb.gaia_visualizer;
 import openxmb.xmb.monthly_background_renderer;
 import openxmb.xmb.status_bar_renderer;
 import auroreengine;
@@ -308,6 +310,16 @@ namespace app
                 }
                 return ptr;
             }
+            int cycle_visualizer_preset() {
+                visualizer_preset_offset = (visualizer_preset_offset + 1) % 6;
+                gaia_orbit_yaw = 0.0F;
+                gaia_orbit_pitch = 0.0F;
+                return visualizer_preset_offset;
+            }
+            void nudge_gaia_orbit(float dyaw, float dpitch) {
+                gaia_orbit_yaw += dyaw;
+                gaia_orbit_pitch = std::clamp(gaia_orbit_pitch + dpitch, -1.15F, 1.15F);
+            }
             void remove_overlay(unsigned int index) {
                 if(index >= overlays.size()) return;
                 overlay_transition_duration = overlays[index]->fade_duration();
@@ -364,12 +376,22 @@ namespace app
             std::unique_ptr<render::procedural_wave_renderer> procedural_wave_render;
             std::unique_ptr<openxmb::xmb::FirmwareGlassIconRenderer> firmware_glass_icon_render;
             std::unique_ptr<openxmb::xmb::FirmwareWaveRenderer> firmware_wave_render;
+            std::unique_ptr<openxmb::xmb::GaiaVisualizer> gaia_visualizer;
+            std::unique_ptr<openxmb::xmb::CanyonVisualizer> canyon_visualizer;
             std::unique_ptr<openxmb::xmb::FirmwareDialogBlur> firmware_dialog_blur;
             openxmb::xmb::FirmwareIconParams glass_scene_icons{};
             std::unique_ptr<openxmb::xmb::MonthlyBackgroundRenderer> monthly_background_render;
             openxmb::xmb::StatusBarRenderer status_bar_render;
             bool monthly_background_failed{};
             bool firmware_wave_failed{};
+            bool gaia_visualizer_failed{};
+            bool canyon_visualizer_failed{};
+            int visualizer_preset_offset{0};
+            float gaia_orbit_yaw{0.0F};
+            float gaia_orbit_pitch{0.0F};
+            float music_bass_smooth{0.0F};
+            float music_mid_smooth{0.0F};
+            float music_treble_smooth{0.0F};
 
             vk::UniqueRenderPass backgroundRenderPass, shellRenderPass;
             vk::SampleCountFlagBits renderPassSamples{};

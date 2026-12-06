@@ -121,8 +121,10 @@ import openxmb.render;
 import openxmb.debug;
 import openxmb.utils;
 import openxmb.xmb.captured_wave_renderer;
+import openxmb.xmb.canyon_visualizer;
 import openxmb.xmb.firmware_glass_icon_renderer;
 import openxmb.xmb.firmware_wave_renderer;
+import openxmb.xmb.gaia_visualizer;
 import openxmb.xmb.monthly_background_renderer;
 import :startup_overlay;
 import :message_overlay;
@@ -418,6 +420,26 @@ namespace app
             return fixed_seconds_from_environment("OPENXMB_FIXED_GAMEBOOT_SECONDS");
         }
 
+        [[nodiscard]] std::optional<std::string> preview_visualizer_from_environment()
+        {
+            const char* value = std::getenv("OPENXMB_PREVIEW_VISUALIZER");
+            if(value == nullptr || *value == '\0') return std::nullopt;
+            std::string s{value};
+            for(auto& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            if(s == "wave") return std::string{"Wave"};
+            if(s == "gaia" || s == "earth") return std::string{"Gaia"};
+            if(s == "canyon") return std::string{"Canyon"};
+            if(s == "off") return std::string{"Off"};
+            return std::nullopt;
+        }
+
+        [[nodiscard]] std::optional<int> preview_visualizer_preset_from_environment()
+        {
+            const char* value = std::getenv("OPENXMB_PREVIEW_VISUALIZER_PRESET");
+            if(value == nullptr || *value == '\0') return std::nullopt;
+            try { return std::stoi(value); } catch(...) { return std::nullopt; }
+        }
+
         [[nodiscard]] std::optional<openxmb::xmb::FirmwareScenePreset>
         firmware_scene_preset_from_environment()
         {
@@ -551,6 +573,15 @@ namespace app
             std::make_unique<openxmb::xmb::FirmwareGlassIconRenderer>(device, win->swapchainExtent);
         firmware_wave_render =
             std::make_unique<openxmb::xmb::FirmwareWaveRenderer>(device, allocator, win->swapchainExtent);
+        {
+            auto gaia_dir = config::CONFIG.asset_directory / "visualizers" / "gaia";
+            if(!std::filesystem::exists(gaia_dir / "ground_0.jpg")) {
+                const auto source_fallback = std::filesystem::path("assets/xmb/visualizers/gaia");
+                if(std::filesystem::exists(source_fallback / "ground_0.jpg")) gaia_dir = source_fallback;
+            }
+            gaia_visualizer = std::make_unique<openxmb::xmb::GaiaVisualizer>(device, allocator, gaia_dir);
+        }
+        canyon_visualizer = std::make_unique<openxmb::xmb::CanyonVisualizer>(device, allocator);
         firmware_dialog_blur = std::make_unique<openxmb::xmb::FirmwareDialogBlur>(device, allocator);
         monthly_background_render =
             std::make_unique<openxmb::xmb::MonthlyBackgroundRenderer>(device, win->swapchainExtent);
@@ -631,6 +662,22 @@ namespace app
         } catch(const std::exception& error) {
             firmware_wave_failed = true;
             spdlog::error("Firmware-wave Vulkan pipeline initialization failed ({}); falling back to procedural wave", error.what());
+        }
+        try {
+            gaia_visualizer->preload(
+                {backgroundRenderPass.get()}, win->config.sampleCount,
+                win->pipelineCache.get());
+        } catch(const std::exception& error) {
+            gaia_visualizer_failed = true;
+            spdlog::error("Gaia visualizer initialization failed ({})", error.what());
+        }
+        try {
+            canyon_visualizer->preload(
+                {backgroundRenderPass.get()}, win->config.sampleCount,
+                win->pipelineCache.get());
+        } catch(const std::exception& error) {
+            canyon_visualizer_failed = true;
+            spdlog::error("Canyon visualizer initialization failed ({})", error.what());
         }
 
         if(config::CONFIG.backgroundType == config::config::background_type::image) {
@@ -894,6 +941,20 @@ namespace app
                 firmware_wave_failed = true;
                 spdlog::error("Firmware-wave Vulkan pipeline initialization failed ({}); falling back to procedural wave", error.what());
             }
+            try {
+                gaia_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+                gaia_visualizer_failed = false;
+            } catch(const std::exception& error) {
+                gaia_visualizer_failed = true;
+                spdlog::error("Gaia visualizer recreation failed ({})", error.what());
+            }
+            try {
+                canyon_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+                canyon_visualizer_failed = false;
+            } catch(const std::exception& error) {
+                canyon_visualizer_failed = true;
+                spdlog::error("Canyon visualizer recreation failed ({})", error.what());
+            }
             renderPassSamples = win->config.sampleCount;
         }
         procedural_wave_render->prepare(static_cast<int>(swapchainImages.size()));
@@ -902,6 +963,9 @@ namespace app
         }
         if(firmware_wave_render && !firmware_wave_failed) {
             firmware_wave_render->prepare(static_cast<int>(swapchainImages.size()), win->swapchainExtent);
+        }
+        if(canyon_visualizer && !canyon_visualizer_failed) {
+            canyon_visualizer->prepare(static_cast<int>(swapchainImages.size()));
         }
         if(firmware_dialog_blur) firmware_dialog_blur->prepare(win->swapchainExtent);
 #if OPENXMB_ENABLE_VIDEO_PLAYER
@@ -1171,12 +1235,17 @@ namespace app
             // stuck on June/cyan).
             const double launch_seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-shader_time_zero).count();
             const auto preview_music=preview_music_seconds_from_environment();
-            const bool preview_scene=preview_music&&launch_seconds>=*preview_music;
+            const auto preview_vis=preview_visualizer_from_environment();
+            const bool preview_scene=(preview_music&&launch_seconds>=*preview_music)||preview_vis.has_value();
             const bool music_scene=preview_scene||std::any_of(overlays.begin(),overlays.end(),[](const auto& overlay){return overlay->music_background();});
             const bool reactive_scene=preview_scene||std::any_of(overlays.begin(),overlays.end(),[](const auto& overlay){return overlay->music_reactive();});
-            const bool flow_scene=reactive_scene&&config::CONFIG.preference("music.visualizer","Wave")=="Flow";
-            procedural_wave_render->flow_mode=flow_scene;
-            procedural_wave_render->visualizer_time=flow_scene?static_cast<float>(config::CONFIG.enabled("power.reduced.motion",false)?36.0:fixed_wave_seconds_from_environment().value_or(-1.0)):-1.0F;
+            const std::string visualizer_pref=preview_vis.value_or(config::CONFIG.preference("music.visualizer","Wave"));
+            const bool gaia_scene=reactive_scene&&visualizer_pref=="Gaia"&&gaia_visualizer&&gaia_visualizer->ready()&&!gaia_visualizer_failed;
+            const bool canyon_scene=reactive_scene&&(visualizer_pref=="Canyon"||visualizer_pref=="Flow")&&canyon_visualizer&&canyon_visualizer->ready()&&!canyon_visualizer_failed;
+            const bool music_vis_off=reactive_scene&&visualizer_pref=="Off";
+            const bool flow_scene=false;
+            procedural_wave_render->flow_mode=false;
+            procedural_wave_render->visualizer_time=-1.0F;
             // Preserve the departing scene's endpoint until its mix reaches
             // zero; switching endpoints on close made the ribbon jump first.
             if(music_scene)procedural_wave_render->music_vertical=reactive_scene?0.065F:0.34F;
@@ -1185,16 +1254,32 @@ namespace app
             auto spectrum=music_snapshot.spectrum;
             // OPENXMB_PREVIEW_MUSIC_BEAT feeds the preview a synthetic 120 BPM
             // track (kick, drifting mids and hats) for repeatable captures.
-            if(preview_scene&&std::getenv("OPENXMB_PREVIEW_MUSIC_BEAT")) {
-                const auto beat=std::fmod(launch_seconds*2.0,1.0);
-                const auto kick=static_cast<float>(std::exp(-beat*7.0)*(0.6+0.4*std::sin(launch_seconds*0.4)));
+            if(preview_scene&&(std::getenv("OPENXMB_PREVIEW_MUSIC_BEAT")||preview_vis.has_value())) {
+                const double beat_t = fixed_wave_seconds_from_environment().value_or(launch_seconds);
+                const auto beat=std::fmod(beat_t*2.0,1.0);
+                const auto kick=static_cast<float>(std::exp(-beat*5.5)*(0.65+0.35*std::sin(beat_t*0.4)));
                 for(std::size_t i=0;i<spectrum.size();++i)
-                    spectrum[i]=i<8?0.06F+0.24F*kick:i<16?static_cast<float>(0.12+0.06*std::sin(launch_seconds*1.3+i)):static_cast<float>(0.06+0.04*std::sin(launch_seconds*7.0+i));
+                    spectrum[i]=i<8?0.12F+0.48F*kick:i<16?static_cast<float>(0.22+0.12*std::sin(beat_t*1.3+i)):static_cast<float>(0.14+0.10*std::sin(beat_t*7.0+i));
                 reactive_audio=true;
             }
+            // Compute smoothed bass / mid / treble energy from the 24-band spectrum
+            float raw_bass = 0.0F, raw_mid = 0.0F, raw_treble = 0.0F;
+            if(reactive_audio) {
+                for(std::size_t i = 0; i < 6; ++i) raw_bass += spectrum[i];
+                for(std::size_t i = 6; i < 15; ++i) raw_mid += spectrum[i];
+                for(std::size_t i = 15; i < 24; ++i) raw_treble += spectrum[i];
+                raw_bass /= 6.0F;
+                raw_mid /= 9.0F;
+                raw_treble /= 9.0F;
+            }
+            const float smooth_k = preview_vis.has_value() ? 1.0F : 0.22F;
+            music_bass_smooth += (raw_bass - music_bass_smooth) * smooth_k;
+            music_mid_smooth += (raw_mid - music_mid_smooth) * smooth_k;
+            music_treble_smooth += (raw_treble - music_treble_smooth) * smooth_k;
             procedural_wave_render->set_music_signal(spectrum,reactive_audio,music_snapshot.generation);
-            procedural_wave_render->set_music_mode(music_scene);
-            const float music_mix=procedural_wave_render->music_mix();background_gradient.music_mix=music_mix;
+            procedural_wave_render->set_music_mode(music_scene && !music_vis_off);
+            const float music_mix=music_vis_off ? 0.0F : (preview_vis.has_value() ? 1.0F : procedural_wave_render->music_mix());
+            background_gradient.music_mix=music_mix;
             if(flow_scene) {background_gradient.top_rgb={0,0,0};background_gradient.bottom_rgb={0,0,0};background_gradient.music_mix=0;}
             glm::vec3 effect_color=glm::mix(
                 glm::vec3(startup_gradient.bottom_rgb[0],startup_gradient.bottom_rgb[1],startup_gradient.bottom_rgb[2]),
@@ -1229,12 +1314,13 @@ namespace app
             // Classic draws the same firmware sky and ribbon as one soft sheet
             // (lines2) without particles.
             const bool classic_background = config::CONFIG.backgroundType == config::config::background_type::wave;
+            const bool use_custom_music_vis = !composited && (gaia_scene || canyon_scene);
             const bool use_firmware_original =
-                !composited &&
+                !composited && !use_custom_music_vis &&
                 (config::CONFIG.backgroundType == config::config::background_type::original || classic_background) &&
                 !flow_scene &&
                 firmware_wave_render && firmware_wave_render->ready() && !firmware_wave_failed;
-            firmware_background_drawn_ = use_firmware_original;
+            firmware_background_drawn_ = use_firmware_original || use_custom_music_vis;
             openxmb::xmb::FirmwareWaveRenderInput fw_input{};
             // Glass icons follow the hour's ICONS.mnu whatever the background.
             glass_scene_icons = openxmb::xmb::resolve_firmware_scene(day_night_hour).icons;
@@ -1323,11 +1409,26 @@ namespace app
                     if(boot.customise < 0.5) {
                         fw_input.use_custom_colour = false;
                     }
-                } else if(music_scene || music_mix > 0.001F) {
+                } else if((music_scene && !music_vis_off) || music_mix > 0.001F) {
                     fw_input.use_scene_override = true;
                     const auto tod_scene = openxmb::xmb::resolve_firmware_scene(day_night_hour);
-                    const auto music_scene_params = openxmb::xmb::resolve_firmware_preset(
+                    auto music_scene_params = openxmb::xmb::resolve_firmware_preset(
                         openxmb::xmb::FirmwareScenePreset::music_1, day_night_hour);
+                    // Live FFT audio reactivity on PS3 Wave (music_1)
+                    if(reactive_audio) {
+                        music_scene_params.ffd_scale2[1] *= (1.0F + 0.55F * music_bass_smooth + 0.24F * music_mid_smooth);
+                        music_scene_params.perturbation += 0.25F * music_bass_smooth + 0.14F * music_mid_smooth;
+                        music_scene_params.brightness *= (1.0F + 0.35F * music_mid_smooth + 0.22F * music_treble_smooth);
+                        music_scene_params.timestep *= (1.0F + 0.85F * music_bass_smooth + 0.45F * music_mid_smooth);
+                        music_scene_params.glare_level *= (1.0F + 0.75F * music_bass_smooth + 0.40F * music_treble_smooth);
+                        music_scene_params.particles.glare *= (1.0F + 0.85F * music_treble_smooth);
+                        if(music_bass_smooth > 0.14F) {
+                            firmware_wave_render->inject_ui_wind(
+                                std::sin(static_cast<float>(fw_input.wave_seconds) * 1.3F),
+                                0.65F,
+                                std::min(1.5F, music_bass_smooth * 1.6F));
+                        }
+                    }
                     const float mix_t = std::clamp(music_mix, 0.0F, 1.0F);
                     fw_input.scene_override = openxmb::xmb::blend_firmware_scenes(
                         tod_scene, music_scene_params, mix_t);
@@ -1336,6 +1437,9 @@ namespace app
 
                 if(fw_input.use_scene_override) glass_scene_icons = fw_input.scene_override.icons;
                 firmware_wave_render->prerender(commandBuffer, frame, fw_input);
+            }
+            if(!composited && gaia_scene) {
+                gaia_visualizer->ensure_uploaded(commandBuffer);
             }
             std::array<vk::ClearValue, 3> background_clears{color, color, color};
             const auto depth_index = win->config.sampleCount == vk::SampleCountFlagBits::e1 ? 1u : 2u;
@@ -1351,7 +1455,33 @@ namespace app
             commandBuffer.setScissor(0, scissor);
 
             if(!composited) {
-                if(use_firmware_original) {
+                const double vis_time = config::CONFIG.enabled("power.reduced.motion", false)
+                    ? 0.0
+                    : fixed_wave_seconds_from_environment().value_or(launch_seconds);
+                const int preset_env = preview_visualizer_preset_from_environment().value_or(
+                    visualizer_preset_offset + static_cast<int>(vis_time / 26.0));
+                if(gaia_scene) {
+                    openxmb::xmb::GaiaRenderInput gi{};
+                    gi.time_seconds = vis_time;
+                    gi.bass = music_bass_smooth;
+                    gi.mid = music_mid_smooth;
+                    gi.treble = music_treble_smooth;
+                    gi.preset_index = preview_visualizer_preset_from_environment().value_or(visualizer_preset_offset);
+                    gi.orbit_yaw_offset = gaia_orbit_yaw;
+                    gi.orbit_pitch_offset = gaia_orbit_pitch;
+                    gi.extent = win->swapchainExtent;
+                    gaia_visualizer->render(commandBuffer, backgroundRenderPass.get(), gi);
+                } else if(canyon_scene) {
+                    openxmb::xmb::CanyonRenderInput ci{};
+                    ci.time_seconds = vis_time;
+                    ci.spectrum = spectrum;
+                    ci.bass = music_bass_smooth;
+                    ci.mid = music_mid_smooth;
+                    ci.treble = music_treble_smooth;
+                    ci.preset_index = preset_env;
+                    ci.extent = win->swapchainExtent;
+                    canyon_visualizer->render(commandBuffer, frame, backgroundRenderPass.get(), ci);
+                } else if(use_firmware_original) {
                     firmware_wave_render->render(commandBuffer, frame, backgroundRenderPass.get(), fw_input);
                 }
                 else if(music_scene||music_mix>0.001F||config::CONFIG.backgroundType == config::config::background_type::original) {
@@ -2107,6 +2237,7 @@ namespace app
         const bool shell_fade_transition = overlay_transition && top_uses_shell_fade &&
             overlay_fade_direction == transition_direction::in && !opaque_below_top;
         bool allow_menu = render_menu || ((top_is_message || fading_out_message) && shell_fade_transition);
+        if(preview_visualizer_from_environment().has_value()) allow_menu = false;
         if(allow_menu){
             const float startup_reveal = static_cast<float>(startup_sample().ui_reveal);
             renderer.push_color(glm::vec4(startup_reveal));

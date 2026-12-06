@@ -194,9 +194,17 @@ public:
   result tick(shell *xmb) override {
     xmb_ = xmb;
     std::array<bool,2> pressed{};
+    float rx_total = 0.0F, ry_total = 0.0F;
     for(const auto& [id,controller]:xmb->get_window()->controllers) {
       pressed[0]=pressed[0]||SDL_GameControllerGetAxis(controller.get(),SDL_CONTROLLER_AXIS_TRIGGERLEFT)>16000;
       pressed[1]=pressed[1]||SDL_GameControllerGetAxis(controller.get(),SDL_CONTROLLER_AXIS_TRIGGERRIGHT)>16000;
+      const float rx = static_cast<float>(SDL_GameControllerGetAxis(controller.get(), SDL_CONTROLLER_AXIS_RIGHTX)) / 32768.0F;
+      const float ry = static_cast<float>(SDL_GameControllerGetAxis(controller.get(), SDL_CONTROLLER_AXIS_RIGHTY)) / 32768.0F;
+      if(std::abs(rx) > 0.16F) rx_total += rx;
+      if(std::abs(ry) > 0.16F) ry_total += ry;
+    }
+    if(rx_total != 0.0F || ry_total != 0.0F) {
+      xmb->nudge_gaia_orbit(rx_total * 0.025F, ry_total * 0.018F);
     }
     for(unsigned i=0;i<2;++i)if(pressed[i]&&!trigger_pressed_[i])music::service().seek(music::service().snapshot().position+(i?10.0:-10.0));
     trigger_pressed_=pressed;
@@ -282,7 +290,9 @@ public:
     else if(!notice_.empty()) c.text(elide(notice_,100),123,785,24);
     else if(visualizer_notice_at_.time_since_epoch().count()!=0) {
       const auto alpha=detail::notice_alpha(std::chrono::duration<double>(std::chrono::steady_clock::now()-visualizer_notice_at_).count());
-      if(alpha>0)c.text(config::CONFIG.preference("music.visualizer","Wave")=="Flow"?"Flow visualiser"_():"Wave visualiser"_(),123,785,24,{1,1,1,alpha});
+      if(alpha>0) {
+        c.text(visualizer_notice_text_.empty() ? std::string("Wave visualiser"_()) : visualizer_notice_text_, 123, 785, 24, {1, 1, 1, alpha});
+      }
     }
     if(volume_open_) c.text(std::string("Volume"_())+"  "+std::to_string(static_cast<int>(state.volume*100))+"%",524,682,25,{1,1,1,1},0,true);
 
@@ -339,6 +349,22 @@ public:
       case 20: panel_ = Panel::queue; return result::success; // Q
       case 12: panel_ = panel_ == Panel::information ? Panel::none : Panel::information; return result::success; // I
       case 25: cycle_visualizer(); return result::success; // V
+      case 6: // C cycles Gaia / Canyon visualiser preset
+        if(xmb_) {
+          const int p = xmb_->cycle_visualizer_preset();
+          const auto mode = config::CONFIG.preference("music.visualizer", "Wave");
+          if(mode == "Gaia") {
+            static constexpr std::array<const char*, 6> kGaiaNames{"Orbital Crescent", "Blue Marble", "Sunset Terminator", "Polar Aurora", "Asahi Eclipse", "Deep Space Drift"};
+            visualizer_notice_text_ = std::string("Gaia — ") + kGaiaNames[static_cast<std::size_t>(p % 6)];
+          } else if(mode == "Canyon") {
+            static constexpr std::array<const char*, 6> kCanyonNames{"Blue", "Volcano", "Voyage", "Sunset", "Volvic Mist", "Neon Canyon"};
+            visualizer_notice_text_ = std::string("Canyon — ") + kCanyonNames[static_cast<std::size_t>(p % 6)];
+          } else {
+            visualizer_notice_text_ = "Wave visualiser";
+          }
+          visualizer_notice_at_ = std::chrono::steady_clock::now();
+        }
+        return result::success;
       case 7: display_on_=!display_on_; return result::success; // D
       case 16: player.set_muted(!player.snapshot().muted); return result::success; // M
       case 46: case 87: player.set_volume(player.snapshot().volume + 0.05f); return result::success;
@@ -354,6 +380,19 @@ public:
       if (button->button == events::logical_controller_button::rightshoulder) return player.next() ? result::success : result::failure;
       if (button->button == events::logical_controller_button::start) { toggle_pause(); return result::success; }
       if (button->button == events::logical_controller_button::back) { display_on_=!display_on_; return result::success; }
+      if (button->button == events::logical_controller_button::rightstick && xmb_) {
+        const int p = xmb_->cycle_visualizer_preset();
+        const auto mode = config::CONFIG.preference("music.visualizer", "Wave");
+        if (mode == "Gaia") {
+          static constexpr std::array<const char*, 6> kGaiaNames{"Orbital Crescent", "Blue Marble", "Sunset Terminator", "Polar Aurora", "Asahi Eclipse", "Deep Space Drift"};
+          visualizer_notice_text_ = std::string("Gaia — ") + kGaiaNames[static_cast<std::size_t>(p % 6)];
+        } else if (mode == "Canyon") {
+          static constexpr std::array<const char*, 6> kCanyonNames{"Blue", "Volcano", "Voyage", "Sunset", "Volvic Mist", "Neon Canyon"};
+          visualizer_notice_text_ = std::string("Canyon — ") + kCanyonNames[static_cast<std::size_t>(p % 6)];
+        }
+        visualizer_notice_at_ = std::chrono::steady_clock::now();
+        return result::success;
+      }
     }
     if (const auto *scroll = value.get<events::mouse_scroll>()) {
       player.set_volume(player.snapshot().volume + scroll->x * 0.05f);
@@ -394,11 +433,17 @@ private:
     config::CONFIG.save_config();
   }
   void cycle_visualizer() {
-    const bool flow=config::CONFIG.preference("music.visualizer","Wave")!="Flow";
-    config::CONFIG.preferences["music.visualizer"]=flow?"Flow":"Wave";
+    const auto cur = config::CONFIG.preference("music.visualizer", "Wave");
+    std::string next = "Gaia";
+    music::Visualizer mode = music::Visualizer::globe;
+    if (cur == "Wave") { next = "Gaia"; mode = music::Visualizer::globe; visualizer_notice_text_ = "Gaia visualiser"; }
+    else if (cur == "Gaia") { next = "Canyon"; mode = music::Visualizer::spectrum; visualizer_notice_text_ = "Canyon visualiser"; }
+    else if (cur == "Canyon" || cur == "Flow") { next = "Off"; mode = music::Visualizer::waves; visualizer_notice_text_ = "Visualiser off"; }
+    else { next = "Wave"; mode = music::Visualizer::waves; visualizer_notice_text_ = "Wave visualiser"; }
+    config::CONFIG.preferences["music.visualizer"] = next;
     config::CONFIG.save_config();
-    music::service().set_visualizer(flow?music::Visualizer::spectrum:music::Visualizer::waves);
-    visualizer_notice_at_=std::chrono::steady_clock::now();
+    music::service().set_visualizer(mode);
+    visualizer_notice_at_ = std::chrono::steady_clock::now();
   }
   void queue_options() {
     if(!xmb_) return;
@@ -505,6 +550,7 @@ private:
   std::shared_ptr<openxmb::menu_preview::Request> artwork_request_;
   std::future<void> artwork_ready_;
   std::chrono::steady_clock::time_point visualizer_notice_at_{};
+  std::string visualizer_notice_text_;
   std::string notice_;
 };
 
