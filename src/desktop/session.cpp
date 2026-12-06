@@ -221,6 +221,7 @@ struct SessionManager::Impl {
     std::shared_ptr<integrations::ExecutableObservation> watch;
     std::shared_ptr<integrations::ObservedProcess> observed;
     Clock::time_point started,deadline,next_poll{};
+    bool steam_seen_running{};
     bool dirty{true};std::uint64_t revision{};std::mutex save_mutex;
   };
   mutable std::mutex mutex;
@@ -249,10 +250,40 @@ struct SessionManager::Impl {
     integrations::ProcessObservation observation;
     integrations::ExecutableMatch match;
     std::optional<integrations::SessionWindowTarget> window;
+    std::uint32_t steam_app_id{};
+    {
+      std::lock_guard lock(mutex);
+      if(entry->snapshot.descriptor.observation)
+        steam_app_id = entry->snapshot.descriptor.observation->steam_app_id;
+    }
+    const bool steam_running = steam_app_id != 0 && integrations::steam_app_running(steam_app_id);
     try {
       if(watch) {
         match=observed?integrations::ExecutableMatch{integrations::ExecutableMatchState::matched,observed,{}}:watch->poll(stop.get_token());
-        if(match.process){observation=match.process->observe();if(discover&&observation.state==integrations::ProcessState::running)window=match.process->window();}
+        // Steam games often launch via a third-party launcher or spawn a child
+        // outside steamapps/common/<dir>. While Steam's own registry reports
+        // the app running, adopt the active foreground game window if directory
+        // matching hasn't pinned a process yet.
+        if(steam_running && !match.process) {
+          if(auto fg = integrations::observe_foreground_steam_game()) {
+            match = {integrations::ExecutableMatchState::matched, std::move(fg), {}};
+          }
+        }
+        if(match.process){
+          observation=match.process->observe();
+          // If a Steam pre-launcher exited while Steam still reports the app
+          // running, re-acquire the real game window instead of dropping the session.
+          if(steam_running && observation.state != integrations::ProcessState::running) {
+            if(auto fg = integrations::observe_foreground_steam_game()) {
+              match = {integrations::ExecutableMatchState::matched, std::move(fg), {}};
+              observation = match.process->observe();
+            } else {
+              match = {integrations::ExecutableMatchState::pending, {}, {}};
+            }
+          }
+          if(match.process && discover && observation.state==integrations::ProcessState::running)
+            window=match.process->window();
+        }
       }
       else {
         observation=process->observe();
@@ -265,22 +296,42 @@ struct SessionManager::Impl {
     std::lock_guard lock(mutex);auto& e=*entry;auto& snapshot=e.snapshot;
     if(snapshot.state!=SessionState::running)return;
     if(discover&&stopping)return;
+    if(steam_running) e.steam_seen_running = true;
     if(watch) {
+      if(steam_running && snapshot.awaiting_observation) {
+        // Keep the observation window open while Steam confirms the app is active.
+        e.deadline = std::max(e.deadline, Clock::now() + std::chrono::seconds(30));
+      }
       if(snapshot.awaiting_observation&&Clock::now()>=e.deadline) {
         match.state=integrations::ExecutableMatchState::unavailable;match.message="No unique new matching Steam game was observed before the launch timeout.";
       }
       if(match.state==integrations::ExecutableMatchState::pending) {
-        if(snapshot.awaiting_observation)return;
+        if(snapshot.awaiting_observation || steam_running) {
+          if(e.observed) {
+            e.observed.reset();
+            snapshot.window.reset();
+            snapshot.capabilities={};
+            snapshot.awaiting_observation=true;
+          }
+          return;
+        }
         match.state=integrations::ExecutableMatchState::unavailable;match.message="The associated game process is no longer observable.";
       }
       if(match.state!=integrations::ExecutableMatchState::matched||!match.process) {
-        snapshot.state=SessionState::interrupted;
+        if(steam_running) {
+          // Do not prematurely abort while Steam reports the app running.
+          snapshot.awaiting_observation = true;
+          return;
+        }
+        snapshot.state = e.steam_seen_running ? SessionState::exited : SessionState::interrupted;
+        snapshot.ended_at = snapshot.state == SessionState::exited ? wall_time() : 0;
         snapshot.duration_ms=snapshot.awaiting_observation?0:static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-e.started).count());
         snapshot.awaiting_observation=false;
         snapshot.capabilities={};snapshot.window.reset();snapshot.tracking_message=match.message;changed(e);return;
       }
-      if(!e.observed) {
-        e.observed=match.process;e.started=Clock::now();snapshot.process_id=match.process->id();snapshot.started_at=wall_time();
+      if(!e.observed || e.observed->id() != match.process->id() || e.observed->creation_time() != match.process->creation_time()) {
+        if(!e.observed) { e.started=Clock::now(); snapshot.started_at=wall_time(); }
+        e.observed=match.process;snapshot.process_id=match.process->id();
         snapshot.descriptor.tracking=TrackingQuality::provider_observed;snapshot.awaiting_observation=false;
         snapshot.tracking_message=tracking_message(TrackingQuality::provider_observed);changed(e);
       }

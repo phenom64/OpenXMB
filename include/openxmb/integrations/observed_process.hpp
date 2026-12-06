@@ -21,7 +21,14 @@ private:
   explicit ObservedProcess(std::shared_ptr<State> state);
   std::shared_ptr<State> state_;
   friend class ExecutableObservation;
+  friend std::shared_ptr<ObservedProcess> observe_foreground_steam_game() noexcept;
 };
+// Windows: queries Steam's live registry keys (HKCU\Software\Valve\Steam\Apps\<id>\Running
+// and RunningAppID) to check whether Steam reports this app as currently running.
+[[nodiscard]] bool steam_app_running(std::uint32_t app_id) noexcept;
+// Windows: if the current foreground window belongs to a live, same-user game process
+// (not OpenXMB, Steam client, or Windows shell), returns a pinned ObservedProcess for it.
+[[nodiscard]] std::shared_ptr<ObservedProcess> observe_foreground_steam_game() noexcept;
 enum class ExecutableMatchState { pending, matched, rejected, unavailable };
 struct ExecutableMatch {
   ExecutableMatchState state{ExecutableMatchState::pending};

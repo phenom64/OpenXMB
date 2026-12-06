@@ -8,6 +8,7 @@ add_library(openxmb_integrations STATIC
   "${_openxmb_integrations_root}/src/integrations/windows_capture.cpp"
   "${_openxmb_integrations_root}/src/integrations/xmb_overlay.cpp"
   "${_openxmb_integrations_root}/src/integrations/guide_input.cpp"
+  "${_openxmb_integrations_root}/src/integrations/guide_takeover.cpp"
   "${_openxmb_integrations_root}/src/integrations/session_hotkey.cpp"
   "${_openxmb_integrations_root}/src/integrations/browser_input.cpp"
   "${_openxmb_integrations_root}/src/integrations/disc.cpp")

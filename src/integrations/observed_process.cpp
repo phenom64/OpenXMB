@@ -501,4 +501,94 @@ ExecutableMatch ExecutableObservation::poll(std::stop_token stop) {
   return {ExecutableMatchState::unavailable,{},p.error};
 #endif
 }
+
+bool steam_app_running(std::uint32_t app_id) noexcept {
+#ifdef _WIN32
+  if(app_id == 0) return false;
+  auto read_dword = [](const wchar_t* subkey, const wchar_t* value) -> std::optional<DWORD> {
+    DWORD data{}, type{}, size = sizeof(data);
+    if(RegGetValueW(HKEY_CURRENT_USER, subkey, value, RRF_RT_REG_DWORD, &type, &data, &size) == ERROR_SUCCESS)
+      return data;
+    return std::nullopt;
+  };
+  const std::wstring app_key = L"Software\\Valve\\Steam\\Apps\\" + std::to_wstring(app_id);
+  if(const auto running = read_dword(app_key.c_str(), L"Running"); running && *running != 0)
+    return true;
+  if(const auto current = read_dword(L"Software\\Valve\\Steam", L"RunningAppID"); current && *current == app_id)
+    return true;
+  return false;
+#else
+  (void)app_id;
+  return false;
+#endif
+}
+
+std::shared_ptr<ObservedProcess> observe_foreground_steam_game() noexcept {
+#ifdef _WIN32
+  const HWND fg = GetForegroundWindow();
+  if(!fg || !IsWindowVisible(fg)) return {};
+  DWORD pid{};
+  GetWindowThreadProcessId(fg, &pid);
+  if(pid == 0 || pid == GetCurrentProcessId()) return {};
+  DWORD my_session{}, fg_session{};
+  if(!ProcessIdToSessionId(GetCurrentProcessId(), &my_session) ||
+     !ProcessIdToSessionId(pid, &fg_session) || my_session != fg_session)
+    return {};
+  const HANDLE handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, pid);
+  if(!handle) return {};
+  if(WaitForSingleObject(handle, 0) != WAIT_TIMEOUT) { CloseHandle(handle); return {}; }
+  wchar_t image[32768]{};
+  DWORD length = 32768;
+  FILETIME create{}, exit{}, kernel{}, cpu{};
+  if(!QueryFullProcessImageNameW(handle, 0, image, &length) ||
+     !GetProcessTimes(handle, &create, &exit, &kernel, &cpu)) {
+    CloseHandle(handle);
+    return {};
+  }
+  const fs::path img_path(std::wstring(image, length));
+  std::wstring stem = img_path.stem().native();
+  for(auto& ch : stem) if(ch >= L'A' && ch <= L'Z') ch += L'a' - L'A';
+  for(const auto* ignored : {
+        L"steam", L"steamwebhelper", L"steamservice", L"gameoverlayui",
+        L"explorer", L"shellexperiencehost", L"startmenuexperiencehost",
+        L"searchhost", L"searchapp", L"applicationframehost", L"textinputhost",
+        L"dwm", L"lockapp", L"taskmgr", L"openxmb", L"xms.bin", L"xms",
+        L"conhost", L"cmd", L"powershell", L"pwsh", L"windowsterminal"}) {
+    if(stem == ignored) { CloseHandle(handle); return {}; }
+  }
+  // Verify same user SID
+  auto query_user = [](HANDLE proc) -> std::vector<unsigned char> {
+    HANDLE token{};
+    if(!OpenProcessToken(proc, TOKEN_QUERY, &token)) return {};
+    DWORD bytes{};
+    GetTokenInformation(token, TokenUser, nullptr, 0, &bytes);
+    if(!bytes || bytes > 65536) { CloseHandle(token); return {}; }
+    std::vector<unsigned char> data(bytes);
+    const bool ok = GetTokenInformation(token, TokenUser, data.data(), bytes, &bytes) != FALSE;
+    CloseHandle(token);
+    return ok ? data : std::vector<unsigned char>{};
+  };
+  auto my_user = query_user(GetCurrentProcess());
+  auto fg_user = query_user(handle);
+  if(my_user.empty() || fg_user.empty() ||
+     !EqualSid(reinterpret_cast<const TOKEN_USER*>(my_user.data())->User.Sid,
+               reinterpret_cast<const TOKEN_USER*>(fg_user.data())->User.Sid)) {
+    CloseHandle(handle);
+    return {};
+  }
+  const auto creation = (static_cast<std::uint64_t>(create.dwHighDateTime) << 32) | create.dwLowDateTime;
+  const auto window = find_session_window(static_cast<std::int64_t>(pid));
+  if(!window || window->process_creation != creation || !validate_session_window(*window)) {
+    CloseHandle(handle);
+    return {};
+  }
+  auto state = std::make_shared<ObservedProcess::State>();
+  state->handle = handle;
+  state->pid = static_cast<std::int64_t>(pid);
+  state->creation = creation;
+  return std::shared_ptr<ObservedProcess>(new ObservedProcess(std::move(state)));
+#else
+  return {};
+#endif
+}
 } // namespace openxmb::integrations

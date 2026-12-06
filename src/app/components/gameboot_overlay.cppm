@@ -63,6 +63,9 @@ public:
     if(chunk) sdl::mix::FreeChunk(chunk);
   }
 
+  // True once anim_gameboot_Finished (2.8 s) has fired and the wordmark is gone.
+  [[nodiscard]] bool finished() const { return sample().finished; }
+
   // True once anim_gameboot_Finished has fired and the screen is fully black,
   // so launch_handoff can safely focus the game window and minimise the shell.
   [[nodiscard]] bool ready_for_handoff() const {
@@ -108,11 +111,12 @@ public:
          logo_texture_->width > 0 && logo_texture_->height > 0) {
         // Firmware ps3logo plane from the user's local custom_render_plugin.rco:
         // 1200 x 128 centred, scaled and faded on the exact anim_gameboot curves.
-        // gui_renderer::draw_image takes normalized [0..1] viewport coordinates.
+        // image_renderer::renderImage divides scaleX by viewport aspectRatio (w/h),
+        // so passing scaleX = lw / h yields an exact screen width of lw / w.
         const float lw = static_cast<float>(logo_texture_->width) * unit * scale;
         const float lh = static_cast<float>(logo_texture_->height) * unit * scale;
         renderer.draw_image(logo_texture_->imageView.get(),
-                            ((w - lw) * 0.5F) / w, ((h - lh) * 0.5F) / h, lw / w, lh / h,
+                            ((w - lw) * 0.5F) / w, ((h - lh) * 0.5F) / h, lw / h, lh / h,
                             {1.0F, 1.0F, 1.0F, alpha});
       } else {
         // Fallback wordmark (OpenXMB for PC/Steam/apps, PLAYSTATION 3 if PS3

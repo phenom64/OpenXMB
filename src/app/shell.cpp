@@ -89,6 +89,7 @@ module;
 #include <set>
 #include "openxmb/integrations/session_window.hpp"
 #include "openxmb/integrations/xmb_overlay.hpp"
+#include "openxmb/integrations/guide_takeover.hpp"
 #include "openxmb/integrations/guide_input.hpp"
 #include "openxmb/integrations/session_hotkey.hpp"
 #include "openxmb/integrations/wayland_session.hpp"
@@ -212,6 +213,7 @@ namespace app
         };
         NoticeArt trophy_art;
         openxmb::integrations::GuideInput guide;
+        openxmb::integrations::BackgroundGuideWatcher bg_guide;
         openxmb::integrations::SessionHotkey session_hotkey;
         GuideTiming guide_edges;
         std::string guide_session_id;
@@ -257,6 +259,14 @@ namespace app
             std::chrono::steady_clock::time_point started,next_attempt{};
         };
         std::optional<LaunchHandoff> launch_handoff;
+        struct DeferredAppLaunch {
+            openxmb::desktop::SessionDescriptor descriptor;
+            std::vector<std::string> argv;
+            std::filesystem::path cwd;
+            openxmb::desktop::TrackingQuality tracking{openxmb::desktop::TrackingQuality::unknown};
+        };
+        std::optional<DeferredAppLaunch> deferred_app_launch;
+        bool gameboot_topmost{false};
         std::string known_session_id, pending_notice, hotkey_setting;
         std::string quitting_session;
         std::optional<std::chrono::steady_clock::time_point> window_unavailable_since;
@@ -488,6 +498,14 @@ namespace app
 
     shell::~shell()
     {
+        if(games && games->gameboot_topmost && win && win->win && !win->config.headless) {
+            SDL_SetWindowAlwaysOnTop(win->win.get(), SDL_FALSE);
+#ifdef _WIN32
+            if(games->shell_handle)
+                SetWindowPos(reinterpret_cast<HWND>(games->shell_handle), HWND_NOTOPMOST, 0, 0, 0, 0,
+                             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+#endif
+        }
         if(ps3GamebootLogoReady.valid()) {
             try {ps3GamebootLogoReady.wait();} catch(...) {}
         }
@@ -2274,10 +2292,32 @@ namespace app
 
     result shell::launch_game(const openxmb::desktop::Game& game) {
         if(!openxmb::desktop::steam_game_is_playable(game))return result::success;
-        if(games->sessions.active_session()) {
+        if(games->sessions.active_session() || games->deferred_app_launch) {
             emplace_overlay<app::message_overlay>("Game running", "Quit the current game before starting another.", std::vector<std::string>{"OK"});
             return result::success;
         }
+#ifdef _WIN32
+        if(!win->config.headless && game.runner == "steam" && config::CONFIG.preference("guide.takeover.prompted").empty()) {
+            const auto status = openxmb::integrations::inspect_guide_takeover();
+            if(status.needs_setup()) {
+                auto game_copy = game;
+                emplace_overlay<app::message_overlay>(
+                    "",
+                    "Use the Guide / PS button for In-Game XMB in Steam games? OpenXMB will disable Xbox Game Bar and Steam's Guide button and overlay (saving a backup), then launch your game.",
+                    std::vector<std::string>{"Not Now", "Enable & Launch"},
+                    [this, game_copy = std::move(game_copy)](unsigned index) {
+                        config::CONFIG.preferences["guide.takeover.prompted"] = index == 1 ? "enabled" : "dismissed";
+                        config::CONFIG.save_config();
+                        if(index == 1) {
+                            const auto applied = openxmb::integrations::apply_guide_takeover(true);
+                            spdlog::info("Guide button takeover: {}", applied.message);
+                        }
+                        static_cast<void>(launch_game(game_copy));
+                    });
+                return result::success;
+            }
+        }
+#endif
         try {
             games->retire_rpcs3_config();
             openxmb::desktop::Library library;
@@ -2371,7 +2411,7 @@ namespace app
     }
 
     bool shell::launch_pending() const {
-        return games && games->launch_handoff.has_value();
+        return games && (games->launch_handoff.has_value() || games->deferred_app_launch.has_value());
     }
 
     void shell::start_session_return(bool held) {
@@ -2511,7 +2551,7 @@ namespace app
     }
 
     result shell::launch_application(std::string identity,std::string title,const std::vector<std::string>& argv,const std::filesystem::path& cwd,std::string runner,openxmb::desktop::TrackingQuality tracking) {
-        if(has_running_session()) {
+        if(has_running_session() || games->deferred_app_launch) {
             emplace_overlay<app::message_overlay>("Application running","Quit the current game or app before starting another.",std::vector<std::string>{"OK"});return result::success;
         }
         try {
@@ -2521,19 +2561,18 @@ namespace app
             descriptor.identity=std::move(identity);descriptor.title=std::move(title);descriptor.provider="application";
             descriptor.runner=std::move(runner);descriptor.profile_directory=library.active_directory();
             descriptor.kind=openxmb::desktop::SessionKind::application;descriptor.tracking=tracking;
-            const auto launched=games->sessions.launch(std::move(descriptor),argv,cwd);
-            if(!launched)throw std::runtime_error(launched.message);
             games->trophy_watch.set_session({});games->trophy_origin.reset();
             games->trophy_sound.stop();games->trophy_notices.clear();
             games->rpcs3_config.reset();games->session_game.reset();
-            games->known_session_id=launched.session_id;games->tracking=tracking;
             games->photo_root=config::CONFIG.pictures_path();games->highlighted.reset();
             if(games->presentation)games->presentation->stop();
             games->shell_is_session_xmb=false;games->close_library_pending=true;
             games->launched_minimized=false;
-            games->launch_handoff=game_state::LaunchHandoff{launched.session_id,true,false,std::chrono::steady_clock::now()};
+            // Defer spawning fast apps (e.g. YouTube) until the gameboot animation
+            // reaches anim_gameboot_Finished (2.8 s) so the app never cuts across
+            // the wordmark or bleeds audio over the gameboot cue.
+            games->deferred_app_launch=game_state::DeferredAppLaunch{std::move(descriptor),argv,cwd,tracking};
             start_gameboot(openxmb::xmb::GamebootBrand::openxmb);
-            queue_menu_reload();
         } catch(const std::exception& error) {emplace_overlay<app::message_overlay>("Cannot start application",error.what(),std::vector<std::string>{"OK"});}
         return result::success;
     }
@@ -2738,7 +2777,10 @@ namespace app
         if(!win->config.headless && active) {
             const auto now=std::chrono::steady_clock::now();
             if(games->guide_session_id!=active->id) {
-                games->guide.stop();games->guide_edges.reset();games->guide_session_id=active->id;games->guide_probe_at={};
+                games->guide.stop();games->bg_guide.stop();games->guide_edges.reset();games->guide_session_id=active->id;games->guide_probe_at={};
+            }
+            if(!games->bg_guide.running()) {
+                if(games->bg_guide.start())spdlog::debug("Background XInput/HID Guide listener registered for session");
             }
             if(!games->guide.running() && now>=games->guide_probe_at) {
                 if(games->guide.start())spdlog::debug("Native Guide listener registered for session");
@@ -2749,8 +2791,13 @@ namespace app
                 spdlog::debug("Guide event: source=native pressed={} accepted={}",edge.pressed,accepted);
                 if(accepted)toggle_session_xmb();
             }
+            for(const auto& edge:games->bg_guide.drain()) {
+                const bool accepted=games->guide_edges.edge(GuideTiming::Source::native,edge.pressed,edge.steady_timestamp_us);
+                spdlog::debug("Guide event: source=bg_xinput_hid pressed={} accepted={}",edge.pressed,accepted);
+                if(accepted)toggle_session_xmb();
+            }
         } else if(!games->guide_session_id.empty()) {
-            games->guide.stop();games->guide_edges.reset();games->guide_session_id.clear();
+            games->guide.stop();games->bg_guide.stop();games->guide_edges.reset();games->guide_session_id.clear();
         }
         if(active && active->descriptor.kind==openxmb::desktop::SessionKind::application && active->descriptor.runner=="youtube" && active->descriptor.tracking!=openxmb::desktop::TrackingQuality::direct_child &&
            std::chrono::steady_clock::now()-games->window_probe_at>std::chrono::milliseconds(100)) {
@@ -2832,6 +2879,43 @@ namespace app
         if(games->session_hotkey.take_presses()%2)toggle_session_xmb();
         if(const auto shortcut_error=games->session_hotkey.take_error();!shortcut_error.empty())games->pending_notice=shortcut_error+" The controller Guide button still opens the in-game XMB.";
 #endif
+        // Keep the shell temporarily always-on-top while the 3.2 s gameboot
+        // animation plays so Steam popups or early windows cannot cut across
+        // the wordmark, and fire any deferred fast app launch once gameboot
+        // finishes (2.8 s) and fades to black.
+        {
+            const app::gameboot_overlay* active_boot = nullptr;
+            for(const auto& overlay : overlays) {
+                if(const auto* boot = dynamic_cast<const app::gameboot_overlay*>(overlay.get()))
+                    active_boot = boot;
+            }
+            if(games->deferred_app_launch && (!active_boot || active_boot->finished())) {
+                auto pending = std::move(*games->deferred_app_launch);
+                games->deferred_app_launch.reset();
+                try {
+                    const auto launched = games->sessions.launch(std::move(pending.descriptor), pending.argv, pending.cwd);
+                    if(!launched) throw std::runtime_error(launched.message);
+                    games->known_session_id = launched.session_id;
+                    games->tracking = pending.tracking;
+                    games->launch_handoff = game_state::LaunchHandoff{launched.session_id, true, false, std::chrono::steady_clock::now()};
+                    queue_menu_reload();
+                } catch(const std::exception& error) {
+                    games->pending_notice = std::string("Cannot start application: ") + error.what();
+                }
+            }
+            const bool want_topmost = !win->config.headless && win->win && active_boot != nullptr && !active_boot->ready_for_handoff();
+            if(want_topmost != games->gameboot_topmost) {
+                SDL_SetWindowAlwaysOnTop(win->win.get(), want_topmost ? SDL_TRUE : SDL_FALSE);
+#ifdef _WIN32
+                if(games->shell_handle) {
+                    SetWindowPos(reinterpret_cast<HWND>(games->shell_handle),
+                                 want_topmost ? HWND_TOPMOST : HWND_NOTOPMOST,
+                                 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                }
+#endif
+                games->gameboot_topmost = want_topmost;
+            }
+        }
         // Keep the shell covering startup. Launch success identifies a process,
         // not a mapped, focused window. Only hand off to the session's validated
         // window, and minimise after its client actually covers the shell.
