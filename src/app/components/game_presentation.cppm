@@ -208,9 +208,17 @@ public:
     const float x=(1.0f-width/screen)*0.5f,y=(1.0f-height)*0.5f;
     const float alpha = background_opacity * std::clamp(max_opacity, 0.0f, 1.0f);
     r.draw_image(background->imageView.get(),x,y,width,height,{1,1,1,alpha});
-    // Subtle PS3 readability scrim so bright game art (e.g. Half-Life 2) never washes out white XMB labels
-    r.draw_rect({0.0f, 0.0f}, {1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.42f * alpha});
-    r.draw_rect({0.0f, 0.0f}, {0.58f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.22f * alpha});
+    // Smooth horizontal PS3 readability vignette (darker behind left XMB text column,
+    // fading seamlessly into crisp full-brightness hero art on the right)
+    const glm::vec4 left_scrim{0.0f, 0.0f, 0.0f, 0.56f * alpha};
+    const glm::vec4 right_scrim{0.0f, 0.0f, 0.0f, 0.22f * alpha};
+    const std::array<auroreengine::simple_renderer::vertex_data, 4> scrim_quad{{
+        {{0.0f, 0.0f}, left_scrim,  {0.0f, 0.0f}},
+        {{1.0f, 0.0f}, right_scrim, {1.0f, 0.0f}},
+        {{0.0f, 1.0f}, left_scrim,  {0.0f, 1.0f}},
+        {{1.0f, 1.0f}, right_scrim, {1.0f, 1.0f}},
+    }};
+    r.draw_quad(scrim_quad);
   }
   [[nodiscard]] const auroreengine::texture* animated_icon(std::string_view identity) const {
 #if OPENXMB_ENABLE_VIDEO_PLAYER

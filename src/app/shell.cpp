@@ -222,6 +222,11 @@ namespace app
         std::chrono::steady_clock::time_point guide_probe_at{};
         std::unique_ptr<app::game_presentation> presentation;
         std::unique_ptr<app::session_xmb> overlay;
+        // Frozen live game frame captured right before activating the In-Game XMB so
+        // legacy D3D9 exclusive-fullscreen games (e.g. Half-Life 2) remain visible
+        // behind the translucent smoked-glass overlay even if Windows minimises them.
+        std::shared_ptr<texture> overlay_backdrop;
+        std::future<void> overlay_backdrop_ready;
         // Passive host for trophy notices while the game owns focus; open only
         // while a notice is due so gameplay otherwise renders nothing.
         std::unique_ptr<app::session_xmb> notice;
@@ -260,7 +265,7 @@ namespace app
         struct LaunchHandoff {
             std::string session;
             bool minimize{},focused{};
-            std::chrono::steady_clock::time_point started,next_attempt{},hold_until{};
+            std::chrono::steady_clock::time_point started,next_attempt{},hold_until{},covered_since{};
         };
         std::optional<LaunchHandoff> launch_handoff;
         struct DeferredAppLaunch {
@@ -629,7 +634,7 @@ namespace app
         add_task(font_render->preload(loader, {shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get(), nullptr, 0x20, 0x1ff));
         if(wordmark_font_render) add_task(wordmark_font_render->preload(loader, {shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get(), nullptr, 0x20, 0x7f));
         image_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-        simple_render->preload({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+        simple_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
         wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
         try {
             monthly_background_render->preload(
@@ -918,7 +923,7 @@ namespace app
             font_render->rebuild_pipelines({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
             if(wordmark_font_render) wordmark_font_render->rebuild_pipelines({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
             image_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-            simple_render->preload({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+            simple_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
             wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
             try {
                 monthly_background_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
@@ -1314,13 +1319,14 @@ namespace app
                 float scrim = 0.65f;
 #ifdef _WIN32
                 // Legacy D3D9 exclusive-fullscreen games (e.g. Half-Life 2) auto-minimize
-                // when Windows activates the overlay; darken the smoked-glass backdrop so
-                // the desktop behind them does not bleed through.
+                // when Windows activates the overlay; use an opaque clear so the desktop
+                // and taskbar behind them NEVER bleed through (if we captured the live game
+                // frame before opening, it is drawn right over this clear inside the pass).
                 if(games->target && IsIconic(reinterpret_cast<HWND>(games->target->handle))) {
-                    scrim = 0.92f;
+                    scrim = 1.0f;
                 }
 #endif
-                color = vk::ClearColorValue(std::array<float, 4>{0.0f, 0.0f, 0.0f, scrim*visibility});
+                color = vk::ClearColorValue(std::array<float, 4>{0.025f, 0.025f, 0.032f, scrim*visibility});
             }
             // Original draws the firmware's silk lines (lines1) with particles;
             // Classic draws the same firmware sky and ribbon as one soft sheet
@@ -1471,6 +1477,21 @@ namespace app
             commandBuffer.setViewport(0, viewport);
             commandBuffer.setScissor(0, scissor);
 
+            if(composited && ingame_mode && games->overlay_backdrop &&
+               games->overlay_backdrop->loaded.load(std::memory_order_acquire)) {
+#ifdef _WIN32
+                const bool target_minimized = games->target && IsIconic(reinterpret_cast<HWND>(games->target->handle));
+                if(target_minimized) {
+                    const float visibility = games->overlay && games->overlay->active() ? games->overlay->motion().opacity : 1.0F;
+                    gui_renderer backdrop_gui(commandBuffer, frame, backgroundRenderPass.get(),
+                        win->swapchainExtent, font_render.get(), image_render.get(), simple_render.get());
+                    const float aspect = static_cast<float>(backdrop_gui.aspect_ratio);
+                    backdrop_gui.draw_image(games->overlay_backdrop->imageView.get(), 0.0F, 0.0F, aspect, 1.0F,
+                                            {1.0F, 1.0F, 1.0F, visibility});
+                    backdrop_gui.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, 0.58F * visibility});
+                }
+#endif
+            }
             if(!composited) {
                 const double vis_time = config::CONFIG.enabled("power.reduced.motion", false)
                     ? 0.0
@@ -2910,6 +2931,8 @@ namespace app
                 const auto closed=games->overlay->close();
                 if(!closed) {games->pending_notice=closed.message;return false;}
             }
+            if(games->overlay_backdrop_ready.valid()) games->overlay_backdrop_ready.wait();
+            if(games->overlay_backdrop) { win->waitIdle(); games->overlay_backdrop.reset(); }
             games->overlay_input->clear();games->overlay_dismiss=false;games->overlay_return=false;games->overlay_return_after_dismiss=false;
             set_ingame_mode(false);games->shell_is_session_xmb=false;held_scancodes.fill(false);button_timing.clear();
             return true;
@@ -3096,9 +3119,13 @@ namespace app
             if(games->hotkey_registered) UnregisterHotKey(hwnd,0x4f58);
             games->hotkey_registered=false;games->hotkey_setting=chord;
             if(!chord.empty()) {
-                unsigned key=VK_F1;
-                if(chord=="Ctrl+Shift+F2")key=VK_F2;else if(chord=="Ctrl+Shift+F3")key=VK_F3;else if(chord=="Ctrl+Shift+F4")key=VK_F4;
-                games->hotkey_registered=RegisterHotKey(hwnd,0x4f58,MOD_CONTROL|MOD_SHIFT|MOD_NOREPEAT,key)!=FALSE;
+                unsigned mods = MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT;
+                unsigned key = VK_F1;
+                if(chord=="Ctrl+Shift+F2")key=VK_F2;
+                else if(chord=="Ctrl+Shift+F3")key=VK_F3;
+                else if(chord=="Ctrl+Shift+F4")key=VK_F4;
+                else if(chord=="Home") { mods = MOD_NOREPEAT; key = VK_HOME; }
+                games->hotkey_registered=RegisterHotKey(hwnd,0x4f58,mods,key)!=FALSE;
                 if(!games->hotkey_registered) games->pending_notice="The In-Game XMB shortcut is already in use. Choose another shortcut in Game Settings. Guide may also work when the system allows it.";
             }
         }
@@ -3185,11 +3212,27 @@ namespace app
                     games->pending_notice = std::string("Cannot start application: ") + error.what();
                 }
             }
-            const bool handoff_holding = games->launch_handoff &&
-                std::chrono::steady_clock::now() < games->launch_handoff->hold_until;
-            const bool want_topmost = !win->config.headless && win->win &&
-                ((active_boot != nullptr && !active_boot->ready_for_handoff()) || handoff_holding);
             const auto now_top = std::chrono::steady_clock::now();
+            bool handoff_ready_to_reveal = false;
+            if(games->launch_handoff) {
+                const auto& h = *games->launch_handoff;
+                const bool held_by_timer = now_top < h.hold_until;
+                if(!held_by_timer && active && active->capabilities.focus && active->window) {
+                    const bool covers = openxmb::integrations::session_window_covers(*active->window, games->shell_handle);
+                    bool visible_non_iconic = true;
+#ifdef _WIN32
+                    const HWND th = reinterpret_cast<HWND>(active->window->handle);
+                    visible_non_iconic = IsWindowVisible(th) != FALSE && IsIconic(th) == FALSE;
+#endif
+                    const bool windowed_fallback = (now_top - h.started) >= std::chrono::seconds(10) && visible_non_iconic;
+                    handoff_ready_to_reveal = (covers && visible_non_iconic) || windowed_fallback;
+                }
+            }
+            // Stay topmost (covering desktop/taskbar/Steam popups with solid black) from
+            // gameboot start all the way until the launched game's window is actually fullscreen!
+            const bool want_topmost = !win->config.headless && win->win &&
+                ((active_boot != nullptr && !active_boot->ready_for_handoff()) ||
+                 (games->launch_handoff && !handoff_ready_to_reveal));
             if(want_topmost != games->gameboot_topmost ||
                (want_topmost && now_top - games->gameboot_topmost_at >= std::chrono::milliseconds(150))) {
                 if(want_topmost != games->gameboot_topmost) {
@@ -3235,11 +3278,23 @@ namespace app
             } else if(!gameboot_holding&&active&&active->capabilities.focus&&active->window&&now>=handoff.next_attempt) {
                 handoff.next_attempt=now+std::chrono::milliseconds(100);
                 const auto& target=*active->window;
+                const bool covers = openxmb::integrations::session_window_covers(target, games->shell_handle);
+                bool visible_non_iconic = true;
+#ifdef _WIN32
+                const HWND th = reinterpret_cast<HWND>(target.handle);
+                visible_non_iconic = IsWindowVisible(th) != FALSE && IsIconic(th) == FALSE;
+#endif
+                if(covers && visible_non_iconic && handoff.covered_since.time_since_epoch().count() == 0) {
+                    handoff.covered_since = now;
+                }
+                const bool settled_fullscreen = covers && visible_non_iconic &&
+                    (now - handoff.covered_since) >= std::chrono::milliseconds(200);
+                const bool windowed_fallback = visible_non_iconic && (now - handoff.started) >= std::chrono::seconds(10);
                 if(openxmb::integrations::session_window_focused(target)) {
                     if(!handoff.focused)spdlog::debug("Launch handoff: '{}' owns foreground; XMB covered startup",active->descriptor.title);
                     handoff.focused=true;
                     if(!handoff.minimize)games->launch_handoff.reset();
-                    else if(openxmb::integrations::session_window_covers(target,games->shell_handle)) {
+                    else if(settled_fullscreen) {
                         SDL_MinimizeWindow(win->win.get());games->launched_minimized=true;
                         spdlog::debug("Launch handoff: session covers XMB; shell minimised after focus transfer");
                         games->launch_handoff.reset();
@@ -3248,7 +3303,9 @@ namespace app
                     // After a successful handoff, never take focus back from a
                     // window the user selected while the app was running.
                     games->launch_handoff.reset();
-                } else if(shell_focused()) {
+                } else if((covers && visible_non_iconic) || windowed_fallback) {
+                    // Only transfer focus once the game window is actually visible & fullscreen
+                    // (or after windowed fallback) so desktop/taskbar never flash during startup!
                     const auto requested=openxmb::integrations::request_session_window_focus(target);
                     if(openxmb::integrations::session_window_focused(target)) {
                         handoff.focused=true;
@@ -3378,6 +3435,65 @@ namespace app
                     if(wayland_ready() || (games->target && openxmb::integrations::validate_session_window(*games->target))) {
                         const auto overlay_bounds=overlay_monitor();
                         if(overlay_bounds) {
+#ifdef _WIN32
+                            // Capture a live single-frame snapshot of the game monitor BEFORE
+                            // activating the overlay window so legacy D3D9 exclusive-fullscreen
+                            // games (e.g. Half-Life 2) still appear behind the translucent
+                            // smoked-glass In-Game XMB even when Windows minimises them.
+                            if(games->overlay_backdrop_ready.valid()) games->overlay_backdrop_ready.wait();
+                            if(games->overlay_backdrop) { win->waitIdle(); games->overlay_backdrop.reset(); }
+                            if(loader && overlay_bounds->width >= 64 && overlay_bounds->height >= 64 &&
+                               overlay_bounds->width <= 7680 && overlay_bounds->height <= 4320) {
+                                const int cw = static_cast<int>(overlay_bounds->width);
+                                const int ch = static_cast<int>(overlay_bounds->height);
+                                HDC screen_dc = GetDC(nullptr);
+                                HDC mem_dc = screen_dc ? CreateCompatibleDC(screen_dc) : nullptr;
+                                BITMAPINFO bmi{};
+                                bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+                                bmi.bmiHeader.biWidth = cw;
+                                bmi.bmiHeader.biHeight = -ch;
+                                bmi.bmiHeader.biPlanes = 1;
+                                bmi.bmiHeader.biBitCount = 32;
+                                bmi.bmiHeader.biCompression = BI_RGB;
+                                void* bits = nullptr;
+                                HBITMAP dib = mem_dc ? CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+                                if(dib && bits) {
+                                    HGDIOBJ prev = SelectObject(mem_dc, dib);
+                                    if(BitBlt(mem_dc, 0, 0, cw, ch, screen_dc, overlay_bounds->x, overlay_bounds->y, SRCCOPY | CAPTUREBLT) != FALSE) {
+                                        const auto* src = static_cast<const std::uint8_t*>(bits);
+                                        const std::size_t pixel_count = static_cast<std::size_t>(cw) * static_cast<std::size_t>(ch);
+                                        std::uint64_t luma_sum = 0;
+                                        const std::size_t step = std::max<std::size_t>(1, pixel_count / 256);
+                                        for(std::size_t i = 0; i < pixel_count; i += step) {
+                                            luma_sum += src[i * 4 + 0] + src[i * 4 + 1] + src[i * 4 + 2];
+                                        }
+                                        if(luma_sum > 256 * 3) {
+                                            auto rgba = std::make_shared<std::vector<std::uint8_t>>(pixel_count * 4);
+                                            auto* dst = rgba->data();
+                                            for(std::size_t i = 0; i < pixel_count; ++i) {
+                                                dst[i * 4 + 0] = src[i * 4 + 2];
+                                                dst[i * 4 + 1] = src[i * 4 + 1];
+                                                dst[i * 4 + 2] = src[i * 4 + 0];
+                                                dst[i * 4 + 3] = 255;
+                                            }
+                                            try {
+                                                auto tex = std::make_shared<texture>(device, allocator, cw, ch);
+                                                games->overlay_backdrop_ready = loader->loadTexture(tex.get(), [rgba](std::uint8_t* out, std::size_t cap) {
+                                                    std::memcpy(out, rgba->data(), std::min(cap, rgba->size()));
+                                                });
+                                                games->overlay_backdrop = std::move(tex);
+                                            } catch(const std::exception& err) {
+                                                spdlog::debug("In-Game XMB backdrop capture upload skipped: {}", err.what());
+                                            }
+                                        }
+                                    }
+                                    SelectObject(mem_dc, prev);
+                                }
+                                if(dib) DeleteObject(dib);
+                                if(mem_dc) DeleteDC(mem_dc);
+                                if(screen_dc) ReleaseDC(nullptr, screen_dc);
+                            }
+#endif
                             if(!games->overlay)games->overlay=std::make_unique<app::session_xmb>(win);
                             set_ingame_mode(true);
                             const auto prepared=games->overlay->open(*overlay_bounds,
@@ -4608,8 +4724,12 @@ namespace app
         if(scan<held_scancodes.size())held_scancodes[scan]=true;
         const auto chord=config::CONFIG.preference("session.hotkey","Ctrl+Shift+F1");
         unsigned shortcut=SDL_SCANCODE_F1;
-        if(chord=="Ctrl+Shift+F2")shortcut=SDL_SCANCODE_F2;else if(chord=="Ctrl+Shift+F3")shortcut=SDL_SCANCODE_F3;else if(chord=="Ctrl+Shift+F4")shortcut=SDL_SCANCODE_F4;
-        if(!held && has_running_session() && scan==shortcut && (key.mod&KMOD_CTRL) && (key.mod&KMOD_SHIFT)) {toggle_session_xmb();return;}
+        bool chord_needs_mods = true;
+        if(chord=="Ctrl+Shift+F2")shortcut=SDL_SCANCODE_F2;
+        else if(chord=="Ctrl+Shift+F3")shortcut=SDL_SCANCODE_F3;
+        else if(chord=="Ctrl+Shift+F4")shortcut=SDL_SCANCODE_F4;
+        else if(chord=="Home") { shortcut=SDL_SCANCODE_HOME; chord_needs_mods = false; }
+        if(!held && has_running_session() && scan==shortcut && (!chord_needs_mods || ((key.mod&KMOD_CTRL) && (key.mod&KMOD_SHIFT)))) {toggle_session_xmb();return;}
         for(std::size_t i=0;i<input_bindings::actions.size();++i) if(scan==static_cast<unsigned>(input_bindings::read(config::CONFIG.preferences,false,i))) {
             if(held&&i>=4)return;
             dispatch(event{static_cast<action>(i+1),events::key_down{scan}});return;

@@ -61,20 +61,21 @@ void main() {
 
     // On standard XMB (neutral hgrad where colour3 == colour4), apply a photographic soft-knee
     // and subtle sky-hue silk scattering so every fold is richly visible and blended with the
-    // XMB sky colour (+0.06 body, +0.13 folds, +0.22 creases) without ever blowing out white
-    // when multi-layer folds pinch tightly together. Music Visualiser (colour3 != colour4)
-    // bypasses this completely and keeps its exact calibrated pearl-rose -> royal-magenta curve.
+    // XMB sky colour (+0.05 body, +0.11 folds, +0.17 max creases) without EVER flaring bright
+    // many seconds later when folds pinch tightly over a daytime sunspot. Music Visualiser
+    // (colour3 != colour4) bypasses this completely.
     float isNeutralXmb = 1.0 - clamp(length(pc.colour3.rgb - pc.colour4.rgb) * 4.0, 0.0, 1.0);
-    float L_xmb = (L * 2.35) / (1.0 + 7.2 * L);
-    float L_final = mix(L, L_xmb, isNeutralXmb);
-
     vec3 bgCol = bg * vgrad;
     float bgMax = max(bgCol.r, max(bgCol.g, bgCol.b));
+    float skyHeadroom = mix(1.14, 0.84, smoothstep(0.10, 0.55, bgMax));
+    float L_xmb = ((L * 2.10) / (1.0 + 10.5 * L)) * skyHeadroom;
+    float L_final = mix(L, L_xmb, isNeutralXmb);
+
     vec3 skyHue = (bgMax > 0.04)
         ? mix(vec3(1.0), bgCol / max(bgMax, 1e-4), smoothstep(0.04, 0.22, bgMax))
         : vec3(1.0);
-    float specWhite = smoothstep(0.13, 0.25, L_xmb);
-    vec3 xmbSilkTint = mix(mix(vec3(1.0), skyHue, 0.42), vec3(1.0), specWhite * 0.62);
+    float specWhite = smoothstep(0.10, 0.18, L_xmb);
+    vec3 xmbSilkTint = mix(mix(vec3(1.0), skyHue, 0.44), vec3(1.0), specWhite * 0.58);
     vec3 ribbonTint = mix(hgrad, hgrad * xmbSilkTint, isNeutralXmb);
 
     vec3 C = L_final * ribbonTint + bgCol;
