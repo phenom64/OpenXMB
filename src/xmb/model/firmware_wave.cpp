@@ -356,24 +356,22 @@ constexpr float kCameraZ = 2.0F;
 
 [[nodiscard]] constexpr FirmwareSceneParams make_music_1_scene() noexcept {
   FirmwareSceneParams s = make_day_scene();
-  s.brightness = 0.90F;
-  s.fresnel = 0.82F;
+  // Keep Sony's exact day_scene brightness/fresnel so lines1.fpo renders authentic PS3 silk
   s.timestep = 2.85F;
-  // Sleek full-bleed ribbon sweeping horizontally across center (y ~ 0.35..0.58) past BOTH
-  // left and right viewport edges (zero soft right-edge fade, compact Sony vertical band)
+  // Sleek full-bleed ribbon sweeping horizontally across center past BOTH
+  // left and right viewport edges (zero soft right-edge fade)
   s.pos = {-8.6F, -0.02F, -5.45F};
   s.ang_axis = {-0.994157F, 0.14F, 0.07F};
   s.ang_rot_deg = 14.5F;
-  s.ffd_scale2 = {3.85F, 0.92F, 3.35F};
+  s.ffd_scale2 = {3.85F, 0.96F, 3.35F};
   s.colour_shader = 1;
   s.fovy_deg = 83.2002F;
   s.bg_colour1 = {1.0F, 1.0F, 1.0F};
   s.bg_colour2 = {1.0F, 1.0F, 1.0F};
-  // Measured 1:1 from direct-capture PS3 Music Visualiser 1 (Wave) with zero white clipping:
-  // Left = glowing warm pearl-rose-lavender (p98.5 RGB 0.67,0.48,0.64),
-  // Right = deep velvety royal magenta-purple (p98.5 RGB 0.21,0.01,0.27 after -0.0625 black floor)
-  s.ribbon_colour3 = {1.08F, 0.80F, 1.04F};
-  s.ribbon_colour4 = {0.48F, 0.14F, 0.56F};
+  // Measured 1:1 from direct-capture PS3 Music Visualiser 1 (Wave):
+  // Left = glowing warm pearl-rose-lavender, Right = deep velvety royal magenta-purple
+  s.ribbon_colour3 = {1.25F, 0.92F, 1.20F};
+  s.ribbon_colour4 = {0.58F, 0.14F, 0.68F};
   s.exposure = 1.51F;
   s.white_level = 0.999878F;
   s.glare_level = 2.46F;
@@ -1165,9 +1163,9 @@ void FirmwareWaveSimulation::step_cloth(const FirmwareSceneParams &scene,
       force[i1][2] -= fz;
     }
   }
-  // Structural springs along a: keep the 19 rows folded into PS3's sleek ~200px
-  // horizontal silk veil rather than expanding vertically across the screen.
-  constexpr float kRestA = 0.085F;
+  // Structural springs along a: match real PS3 capture 21266 vertical silk breadth
+  // (NDC y in [-0.30, +0.40], graceful ~260-320px multi-fold ribbon band at 1080p).
+  constexpr float kRestA = 0.135F;
   for (int a = 0; a < N - 1; ++a) {
     for (int b = 0; b < N; ++b) {
       const std::size_t i0 = static_cast<std::size_t>(a * N + b);

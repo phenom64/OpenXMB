@@ -42,30 +42,12 @@ void main() {
         out_color = vec4(min(max(sheet * pc.extra.y, 0.0), 0.5), 0.0, 0.0, 0.0);
         return;
     }
-    // Ultra-fine woven silk chiffon sheen (LINE1.mnu SPACING = 407.658) — smooth, anti-aliased
-    // micro-texture with zero artificial UV hem lines (zero dotted edge aliasing).
-    float u = v_tc0.x;
-    float strandFreq = max(pc.extra.x, 120.0);
-    float fineThreads = 0.88
-        + 0.08 * sin(u * strandFreq * 0.45)
-        + 0.04 * sin(u * strandFreq * 0.95 + 1.1);
-
-    float stripe = stripes_col0(v_tc0.y) * fineThreads;
-
-    // Smooth anti-aliased PS3 Fresnel fold creases where the 3D silk turns edge-on (ndotv -> 0).
-    // Calibrated across ALL cloth phases (spread AND tight pinch) so regular daytime/night XMB
-    // stays a delicate semi-transparent silk veil behind XMB text (never blowing out to white).
-    float ndotv = clamp(v_tc1.z, 0.0, 1.0);
-    float grazing = 1.0 - ndotv;
-    float falloff_sharp = 1.0 + 0.14 * clamp(pc.extra.z - 0.169, 0.0, 1.0);
-    float broadFold = pow(grazing, 2.25 * falloff_sharp) * 0.92;
-    float razorCrease = pow(grazing, 5.5 * falloff_sharp) * 1.95;
-    float fresFold = broadFold + razorCrease;
-
-    // Translucent layered silk body (0.56x) + crisp grazing fold creases
-    float bodyLum = v_tc1.y * stripe * 0.56;
-    float creaseLum = v_tc1.x * fresFold * (0.90 + 0.10 * fineThreads);
-    float lum = (bodyLum + creaseLum) * v_tc1.w * pc.extra.y;
+    float stripe = stripes_col0(v_tc0.y);
+    float fres_base = freslut1_R(v_tc1.z);
+    // Exact Sony LINE1.mnu FALLOFF sharpening (0.169 at capA -> exponent 1.0; 1.003 daytime -> crisper silk rim)
+    float falloff_exp = 1.0 + 1.5 * max(pc.extra.z - 0.169, 0.0);
+    float fresX = pow(max(fres_base, 1e-6), falloff_exp);
+    float lum = (v_tc1.y * stripe + v_tc1.x * fresX) * v_tc1.w * pc.extra.y;
     // Output directly to R16F with additive blending (capped at 0.5 matching _Encode LUT)
     out_color = vec4(min(max(lum, 0.0), 0.5), 0.0, 0.0, 0.0);
 }
