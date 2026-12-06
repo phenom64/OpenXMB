@@ -53,16 +53,17 @@ void main() {
     float stripe = stripes_col0(v_tc0.y) * fineThreads;
 
     // Smooth anti-aliased PS3 Fresnel fold creases where the 3D silk turns edge-on (ndotv -> 0).
-    // Layered chiffon body + luminous grazing fold shoulders & bright creases match real PS3 lines1.
+    // Calibrated across ALL cloth phases (spread AND tight pinch) so regular daytime/night XMB
+    // stays a delicate semi-transparent silk veil behind XMB text (never blowing out to white).
     float ndotv = clamp(v_tc1.z, 0.0, 1.0);
     float grazing = 1.0 - ndotv;
     float falloff_sharp = 1.0 + 0.14 * clamp(pc.extra.z - 0.169, 0.0, 1.0);
-    float broadFold = pow(grazing, 2.05 * falloff_sharp) * 1.75;
-    float razorCrease = pow(grazing, 5.0 * falloff_sharp) * 3.60;
+    float broadFold = pow(grazing, 2.35 * falloff_sharp) * 0.72;
+    float razorCrease = pow(grazing, 5.8 * falloff_sharp) * 1.55;
     float fresFold = broadFold + razorCrease;
 
-    // Translucent layered silk body (1.05x) + rich luminous grazing fold creases
-    float bodyLum = v_tc1.y * stripe * 1.05;
+    // Delicate translucent silk body (0.44x) + crisp grazing fold creases
+    float bodyLum = v_tc1.y * stripe * 0.44;
     float creaseLum = v_tc1.x * fresFold * (0.90 + 0.10 * fineThreads);
     float lum = (bodyLum + creaseLum) * v_tc1.w * pc.extra.y;
     // Output directly to R16F with additive blending (capped at 0.5 matching _Encode LUT)

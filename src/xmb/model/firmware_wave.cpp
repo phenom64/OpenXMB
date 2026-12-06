@@ -356,8 +356,8 @@ constexpr float kCameraZ = 2.0F;
 
 [[nodiscard]] constexpr FirmwareSceneParams make_music_1_scene() noexcept {
   FirmwareSceneParams s = make_day_scene();
-  s.brightness = 0.52F;
-  s.fresnel = 0.46F;
+  s.brightness = 1.15F;
+  s.fresnel = 1.05F;
   s.timestep = 2.85F;
   // Sleek full-bleed ribbon sweeping horizontally across center (y ~ 0.35..0.58) past BOTH
   // left and right viewport edges (zero soft right-edge fade, compact Sony vertical band)
