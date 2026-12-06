@@ -557,9 +557,7 @@ struct ps3_colour_entry {
         std::pair{std::string_view{"5"},5},std::pair{std::string_view{"tv"},5},
         std::pair{std::string_view{"6"},6},std::pair{std::string_view{"game"},6},std::pair{std::string_view{"category.game"},6},
         std::pair{std::string_view{"7"},7},std::pair{std::string_view{"network"},7},std::pair{std::string_view{"category.network"},7},
-        std::pair{std::string_view{"8"},8},std::pair{std::string_view{"psn"},8},std::pair{std::string_view{"online"},8},
-        std::pair{std::string_view{"playstation.network"},8},std::pair{std::string_view{"category.online"},8},
-        std::pair{std::string_view{"9"},9},std::pair{std::string_view{"friends"},9},std::pair{std::string_view{"category.friends"},9},
+        std::pair{std::string_view{"8"},8},std::pair{std::string_view{"friends"},8},std::pair{std::string_view{"category.friends"},8},
     };
 
     for(const auto& [alias, index] : aliases) {
@@ -764,14 +762,9 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
         session_menus[slot]=wrapped.get();menus.push_back(std::move(wrapped));
     };
     {
-        std::vector<std::unique_ptr<menu::menu_entry>> rows;
-        rows.push_back(tool_entry("Local Profiles", "users", "icon_category_users.png", &menu::tools::profiles));
-        rows.push_back(tool_entry("System Tools", "system", "icon_action_poweroff.png", &menu::tools::system_tools));
-        rows.push_back(tool_entry("Custom Sections", "custom", "icon_files_folder.png", &menu::tools::custom_sections));
-        // The PS3 lists Turn Off System, Create New User and the users at the
-        // top of the category; the OpenXMB panels follow below them.
+        // PS3 Users column: Turn Off System, Create New User and local profiles.
+        // Custom Sections and System Tools now live cleanly in Settings.
         auto users = make_simple<menu::users_menu>("Users", preferred_icon(asset_directory,"xmb_icon_000.png","icon_category_users.png"), loader, xmb, loader);
-        users->append_rows(std::move(rows));
         menus.push_back(std::move(users));
     }
     menus.push_back(make_simple<menu::settings_menu>("Settings"_(),
@@ -803,36 +796,34 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
             [host=xmb] {host->quit_session();return result::success;});
     }
     {
-        std::vector<std::unique_ptr<menu::menu_entry>> rows;
-        rows.push_back(tool_entry("Game Library", "games", "icon_category_game.png", &menu::tools::game_library));
-        rows.push_back(tool_entry("Emulation", "emulation", "icon_category_game.png", &menu::tools::emulation));
-        rows.push_back(tool_entry("Disc Media", "discs", "icon_category_video.png", &menu::tools::discs));
-        rows.push_back(make_simple<menu::applications_menu>("Installed Applications", asset_directory/"icons/icon_category_application.png", loader, xmb,loader,::menu::categoryFilter("Game")));
+        // PS3 Game column: inserted disc(s) at top, then Trophy Collection,
+        // one clean Game Data Utility folder (library, cores, discs, apps),
+        // followed directly by the user's games (Square cycles sort mode).
+        std::vector<std::unique_ptr<menu::menu_entry>> utility_children;
+        utility_children.push_back(tool_entry("Game Library", "games", "icon_category_game.png", &menu::tools::game_library));
+        utility_children.push_back(tool_entry("Emulation & Cores", "emulation", "icon_category_game.png", &menu::tools::emulation));
+        utility_children.push_back(tool_entry("Disc Media", "discs", "icon_category_video.png", &menu::tools::discs));
+        utility_children.push_back(make_simple<menu::applications_menu>("Installed Applications", asset_directory/"icons/icon_category_application.png", loader, xmb,loader,::menu::categoryFilter("Game")));
+
+        std::vector<std::unique_ptr<menu::menu_entry>> top_rows;
+        top_rows.push_back(panel_entry("Trophy Collection", "trophies", "theme/icon_trophy.png"));
+        top_rows.push_back(panel_menu("Game Data Utility", asset_directory/"icons/icon_files_folder.png", std::move(utility_children)));
+
         std::vector<openxmb::desktop::Game> games;
         try { games = openxmb::desktop::Library{}.games(); }
         catch(const std::exception& error) { spdlog::warn("Could not load games: {}",error.what()); }
-        // A disc in the drive appears first in the Game column, as on the PS3.
-        { auto discs=xmb->inserted_discs(); games.insert(games.begin(),std::make_move_iterator(discs.begin()),std::make_move_iterator(discs.end())); }
-        auto games_menu=make_simple<menu::games_menu>("Game",preferred_icon(asset_directory,"xmb_icon_005.png","icon_category_game.png"),loader,xmb,loader,std::move(games),std::move(rows));
+        auto discs = xmb->inserted_discs();
+        auto games_menu=make_simple<menu::games_menu>("Game",preferred_icon(asset_directory,"xmb_icon_005.png","icon_category_game.png"),loader,xmb,loader,std::move(discs),std::move(top_rows),std::move(games));
         session_menu(2,std::move(games_menu),"Quit Game",asset_directory/"icons/actions/quit_session.png",
             [host=xmb] {host->quit_session();return result::success;});
     }
     {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
-        // One Internet Browser, under Network, with the WWW mark rather than
-        // the Network globe (RPCS3 category inventory).
+        // One clean Internet Browser under Network (no misplaced Settings/System Tools).
         rows.push_back(make_simple<menu::action_menu_entry>("Internet Browser",
             preferred_icon(asset_directory, "xmb_icon_040.png", "theme/icon_browser.png"), loader,
             [xmb = this->xmb] { xmb->open_panel("browser"); return result::success; }));
-        rows.push_back(tool_entry("System Tools", "system", "icon_category_settings.png", &menu::tools::system_tools));
-        rows.push_back(panel_entry("OpenXMB Settings", "settings"));
         menus.push_back(panel_menu("Network",preferred_icon(asset_directory,"xmb_icon_006.png","icon_category_network.png"),std::move(rows)));
-    }
-    {
-        std::vector<std::unique_ptr<menu::menu_entry>> rows;
-        rows.push_back(tool_entry("Local Account", "account", "xmb_icon_psn.png", &menu::tools::account));
-        rows.push_back(panel_entry("Trophy Collection", "trophies", "theme/icon_trophy.png"));
-        menus.push_back(panel_menu("PlayStation Network",preferred_icon(asset_directory,"xmb_icon_psn.png","icon_category_network.png"),std::move(rows)));
     }
     {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;

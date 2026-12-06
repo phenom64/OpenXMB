@@ -52,6 +52,7 @@ inline const std::vector<Entry>& entries() {
         {"System","pictures.folder","Pictures Folder","Choose the root folder for photos."},
         {"System","music.folder","Music Folder","Choose the root folder for music and playlists."},
         {"System","videos.folder","Videos Folder","Choose the root folder for videos."},
+        {"System","system.custom_sections","Custom XMB Sections","Manage custom folder categories on the crossbar."},
         {"System","about","System Information","OpenXMB version and information about this computer."},
         {"System","licenses","Licenses","Read the program and third-party license notices."},
         {"System","reset","Restore Default Settings","Restore this profile's shell settings; preserve media."},
@@ -80,8 +81,13 @@ inline const std::vector<Entry>& entries() {
         {"Music","music.background","Background Music","Continue music after closing the player.",{"On","Off"}},
         {"Music","music.repeat","Default Repeat","Repeat setting when opening the player.",{"Off","All","One"}},
         {"Music","music.shuffle","Default Shuffle","Shuffle tracks in the play queue.",{"Off","On"}},
-        {"Music","music.visualizer","Music Visualiser","Choose the full-screen music presentation.",{"Wave","Flow"}},
+        {"Music","music.visualizer","Visual Player","Choose the full-screen music visualiser.",{"Wave","Gaia","Canyon","Off"}},
+        {"Music","music.crossfade","Crossfade","Blend smoothly between consecutive tracks.",{"Off","2 seconds","4 seconds","6 seconds"}},
+        {"Music","music.frequency","Output Frequency","Preferred music playback sample rate.",{"44.1 kHz","48 kHz"}},
         {"Music","music.artwork","Album Artwork","Display available cover artwork.",{"On","Off"}},
+        {"Chat","chat.mic.device","Microphone Input Device","Select an available microphone for voice chat."},
+        {"Chat","chat.mic.volume","Microphone Volume","Input gain for voice chat.",{"0","25","50","75","100"}},
+        {"Chat","chat.ptt","Push-to-Talk","Require holding a button to transmit voice.",{"Off","On"}},
         {"Video","video.hardware","Video Decoding","Automatically use hardware decoding when available.",{"auto","off","d3d11va","vaapi","vulkan"}},
         {"Video","video.audio.language","Audio Language","Preferred audio track language.",{"Default","eng","fra","deu","spa","jpn"}},
         {"Video","video.subtitle.language","Subtitle Language","Preferred subtitle track language.",{"Off","Default","eng","fra","deu","spa","jpn"}},
@@ -99,7 +105,13 @@ inline const std::vector<Entry>& entries() {
         {"Accessory","input.repeat","Navigation Repeat","Delay between held directional inputs in milliseconds.",{"150","180","220","300"}},
         {"Accessory","input.keyboard","Keyboard Bindings","Choose an action, then press its keyboard key."},
         {"Accessory","input.controller","Controller Bindings","Choose an action, then press its controller button."},
+        {"Accessory","accessory.bluetooth","Manage Bluetooth Devices","Open system Bluetooth settings to pair wireless controllers."},
         {"Accessory","input.osk","On-Screen Keyboard","Show the controller keyboard during text entry.",{"On","Off"}},
+        {"Printer","printer.default","Default Printer","Select an installed system printer for photo printing."},
+        {"Printer","printer.status","Printer Selection & Status","View installed printers, drivers and connection state."},
+        {"Security","security.pin","Change Passcode","Set or update a 4-digit OpenXMB passcode."},
+        {"Security","security.browser.lock","Internet Browser Start Control","Require passcode before opening the Internet Browser.",{"Off","On"}},
+        {"Remote Play","remoteplay.status","Remote Play Services","Inspect installed Sunshine, Moonlight and Steam Remote Play support."},
         {"Date and Time","date.format","Date Format","Order of year, month and day.",{"DD/MM/YYYY","MM/DD/YYYY","YYYY-MM-DD"}},
         {"Date and Time","time.format","Time Format","Choose a 12-hour or 24-hour clock.",{"24-hour","12-hour"}},
         {"Date and Time","time.seconds","Show Seconds","Show seconds in the clock.",{"Off","On"}},
@@ -108,16 +120,19 @@ inline const std::vector<Entry>& entries() {
         {"Power Save","power.background.fps","Background Frame Limit","Reduce rendering while unfocused.",{"15","30","60"}},
         {"Power Save","power.reduced.motion","Reduced Motion","Reduce background movement and sparkles.",{"Off","On"}},
         {"Power Save","power.keep.awake","Prevent Sleep During Playback","Keep this computer awake while media plays.",{"On","Off"}},
-        {"Browser","browser.homepage","Homepage","Page opened when launching the browser."},
-        {"Browser","browser.search","Search Engine","Search provider used for non-address text.",{"DuckDuckGo","Google","Bing"}},
-        {"Browser","browser.zoom","Page Zoom","Default browser page scale.",{"0.8","1.0","1.25","1.5","2.0"}},
-        {"Browser","browser.downloads","Downloads Folder","Directory for browser downloads."},
-        {"Browser","browser.clear","Clear Browsing Data","Remove browser cookies and cached site data."},
+        {"Network","network.status","Settings and Connection Status List","View this computer's network adapter and connectivity status."},
+        {"Network","network.test","Internet Connection Test","Check internet reachability and response latency."},
+        {"Network","browser.homepage","Homepage","Page opened when launching the browser."},
+        {"Network","browser.search","Search Engine","Search provider used for non-address text.",{"DuckDuckGo","Google","Bing"}},
+        {"Network","browser.zoom","Page Zoom","Default browser page scale.",{"0.8","1.0","1.25","1.5","2.0"}},
+        {"Network","browser.downloads","Downloads Folder","Directory for browser downloads."},
+        {"Network","browser.clear","Clear Browsing Data","Remove browser cookies and cached site data."},
+        {"Game","games.guide.takeover","Guide Button Takeover (Steam & Game Bar)","Use the Guide / PS button for In-Game XMB in Steam games."},
+        {"Game","games.cores.download","Download Libretro Cores","Download and update RetroArch cores directly from OpenXMB."},
         {"Game","games.folder","Game Library Folder","Choose the folder scanned for games."},
         {"Game","games.rescan","Rescan Game Library","Refresh the configured game library."},
         {"Game","games.launch","After Launching a Game","Choose how the shell behaves while a game runs.",{"Keep Running","Minimise"}},
         {"Game","games.emulation","Emulation Configuration","Select an installed core and game content."},
-        {"Video","youtube.executable","YouTube Application","Choose an installed application, or leave empty for automatic discovery."},
         {"Game","games.runners","Game Runners","Detect installed emulators and configure executable paths."},
         {"Game","artwork.steamgriddb.automatic","Automatic Game Artwork","Fill missing icons and backgrounds after an exact title match.",{"On","Off"}},
         {"Game","artwork.steamgriddb.key_env","Artwork API Key Variable","Environment variable containing your SteamGridDB API key."},
@@ -143,9 +158,11 @@ inline void populate(openxmb::xmb::Catalog& catalog,
             const std::vector<std::pair<std::string,std::string>> icons{
                 {"System","category.settings.system.settings"},{"Display","category.settings.display.settings"},
                 {"Sound","category.settings.sound.settings"},{"Music","category.settings.music.settings"},
-                {"Video","category.settings.video.settings"},{"Accessory","category.settings.accessory.settings"},
+                {"Video","category.settings.video.settings"},{"Chat","category.settings.chat.settings"},
+                {"Accessory","category.settings.accessory.settings"},{"Printer","category.settings.printer.settings"},
                 {"Date and Time","category.settings.date.and.time.settings"},{"Power Save","category.settings.power.save.settings"},
-                {"Game","category.settings.game.settings"},{"Browser","category.settings.network.settings"}};
+                {"Security","category.settings.security.settings"},{"Remote Play","category.settings.remote.play.settings"},
+                {"Game","category.settings.game.settings"},{"Network","category.settings.network.settings"}};
             node.icon_ref="compat.icon.xmb.icon.001";
             for(const auto& [name,id]:icons)if(name==entry.group&&catalog.nodes.contains(id))node.icon_ref=catalog.nodes.at(id).icon_ref;
             node.action_id="navigate.children";
@@ -165,15 +182,15 @@ inline void populate(openxmb::xmb::Catalog& catalog,
         }
         catalog.nodes.at(group).children.push_back(node.id);catalog.nodes.emplace(node.id,std::move(node));
     }
-    // Root order observed on the PS3 (RPCS3 category inventory): System Update,
-    // Game, Video, Music, [Chat], System, Theme, Date and Time, Power Save,
-    // Accessory, [Printer], Display, Sound. Bracketed rows have no OpenXMB
-    // equivalent; OpenXMB-only groups keep their order after the PS3 rows.
-    constexpr std::array<std::string_view,11> ps3_order{
+    // Full PS3 XMB Settings root order (System Update through Network Settings),
+    // with every category backed by real desktop controls.
+    constexpr std::array<std::string_view,16> ps3_order{
         "category.settings.system.update","category.settings.desktop.Game","category.settings.desktop.Video",
-        "category.settings.desktop.Music","category.settings.desktop.System","category.settings.theme.settings",
-        "category.settings.desktop.Date and Time","category.settings.desktop.Power Save",
-        "category.settings.desktop.Accessory","category.settings.desktop.Display","category.settings.desktop.Sound"};
+        "category.settings.desktop.Music","category.settings.desktop.Chat","category.settings.desktop.System",
+        "category.settings.theme.settings","category.settings.desktop.Date and Time","category.settings.desktop.Power Save",
+        "category.settings.desktop.Accessory","category.settings.desktop.Printer","category.settings.desktop.Display",
+        "category.settings.desktop.Sound","category.settings.desktop.Security","category.settings.desktop.Remote Play",
+        "category.settings.desktop.Network"};
     std::ranges::stable_sort(root.children,{},[&](const std::string& id) {
         return static_cast<std::size_t>(std::ranges::find(ps3_order,id)-ps3_order.begin());
     });

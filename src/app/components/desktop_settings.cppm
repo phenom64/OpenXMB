@@ -5,8 +5,11 @@ module;
 #include "../input_bindings.hpp"
 #include "desktop_settings_catalog.hpp"
 #include "openxmb/music/player.hpp"
+#include "openxmb/desktop/http.hpp"
 #include "openxmb/desktop/library.hpp"
+#include "openxmb/desktop/runners.hpp"
 #include "openxmb/desktop/trophy_sound.hpp"
+#include "openxmb/integrations/guide_takeover.hpp"
 #include "openxmb/themes/library.hpp"
 #include "../../desktop/log_path.hpp"
 #include <SDL2/SDL_mixer.h>
@@ -35,6 +38,7 @@ extern "C" {
 #endif
 #include <windows.h>
 #include <shellapi.h>
+#include <winspool.h>
 #endif
 export module openxmb.app:desktop_settings;
 import i18n;
@@ -92,6 +96,86 @@ private:
 
 namespace app::desktop_settings {
 using namespace mfk::i18n::literals;
+
+namespace {
+#ifdef _WIN32
+std::string narrow_wide(const wchar_t* text) {
+    if(!text || !*text) return {};
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
+    if(needed <= 1) return {};
+    std::string out(static_cast<std::size_t>(needed - 1), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text, -1, out.data(), needed, nullptr, nullptr);
+    return out;
+}
+std::wstring widen_utf8(const std::string& text) {
+    if(text.empty()) return {};
+    const int needed = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
+    if(needed <= 1) return {};
+    std::wstring out(static_cast<std::size_t>(needed - 1), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, out.data(), needed);
+    return out;
+}
+struct PrinterInfoRow { std::string name, driver, port, status; };
+std::vector<PrinterInfoRow> enumerate_printers() {
+    std::vector<PrinterInfoRow> rows;
+    HMODULE mod = LoadLibraryExW(L"winspool.drv", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if(!mod) return rows;
+    using EnumFn = BOOL(WINAPI*)(DWORD, LPWSTR, DWORD, LPBYTE, DWORD, LPDWORD, LPDWORD);
+    auto fn = reinterpret_cast<EnumFn>(GetProcAddress(mod, "EnumPrintersW"));
+    if(fn) {
+        DWORD needed = 0, returned = 0;
+        fn(PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS, nullptr, 2, nullptr, 0, &needed, &returned);
+        if(needed > 0 && needed < 4 * 1024 * 1024) {
+            std::vector<BYTE> buf(needed);
+            if(fn(PRINTER_ENUM_LOCAL | PRINTER_ENUM_CONNECTIONS, nullptr, 2, buf.data(), needed, &needed, &returned)) {
+                const auto* info = reinterpret_cast<const PRINTER_INFO_2W*>(buf.data());
+                for(DWORD i = 0; i < returned; ++i) {
+                    const std::string st = (info[i].Status & PRINTER_STATUS_OFFLINE) ? "Offline"
+                                         : (info[i].Status & PRINTER_STATUS_ERROR) ? "Error" : "Ready";
+                    rows.push_back({narrow_wide(info[i].pPrinterName), narrow_wide(info[i].pDriverName),
+                                    narrow_wide(info[i].pPortName), st});
+                }
+            }
+        }
+    }
+    FreeLibrary(mod);
+    return rows;
+}
+std::string current_default_printer() {
+    HMODULE mod = LoadLibraryExW(L"winspool.drv", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if(!mod) return {};
+    using GetDefFn = BOOL(WINAPI*)(LPWSTR, LPDWORD);
+    auto fn = reinterpret_cast<GetDefFn>(GetProcAddress(mod, "GetDefaultPrinterW"));
+    std::string out;
+    if(fn) {
+        DWORD chars = 0;
+        fn(nullptr, &chars);
+        if(chars > 1 && chars < 4096) {
+            std::wstring buf(chars, L'\0');
+            if(fn(buf.data(), &chars)) out = narrow_wide(buf.c_str());
+        }
+    }
+    FreeLibrary(mod);
+    return out;
+}
+bool set_default_printer(const std::string& name) {
+    HMODULE mod = LoadLibraryExW(L"winspool.drv", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    if(!mod) return false;
+    using SetDefFn = BOOL(WINAPI*)(LPCWSTR);
+    auto fn = reinterpret_cast<SetDefFn>(GetProcAddress(mod, "SetDefaultPrinterW"));
+    const std::wstring wname = widen_utf8(name);
+    const bool ok = fn && !wname.empty() && fn(wname.c_str()) != FALSE;
+    FreeLibrary(mod);
+    return ok;
+}
+#else
+struct PrinterInfoRow { std::string name, driver, port, status; };
+std::vector<PrinterInfoRow> enumerate_printers() { return {}; }
+std::string current_default_printer() { return {}; }
+bool set_default_printer(const std::string&) { return false; }
+#endif
+} // namespace
+
 export std::string value(const std::string& key,shell* host=nullptr) {
     const auto& c=config::CONFIG;
     const auto hex=[](const auto& color) {std::string value="#000000";constexpr char digits[]="0123456789abcdef";for(int i=0;i<3;++i){const auto byte=std::clamp(static_cast<int>(color[i]*255+0.5F),0,255);value[1+i*2]=digits[byte>>4];value[2+i*2]=digits[byte&15];}return value;};
@@ -126,6 +210,24 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     if(key=="system.name") return c.preference(key,"OpenXMB system");
     if(key=="autostart") return c.autostart?"On":"Off";
     if(key=="audio.trophy.file")return trophy_sound_file_label(c.preference(key));
+    if(key=="games.guide.takeover") {
+        const auto st = openxmb::integrations::inspect_guide_takeover();
+        if(!st.supported) return "Not Needed";
+        return st.needs_setup() ? "Not Configured" : "Active";
+    }
+    if(key=="printer.default") {
+        const auto def = current_default_printer();
+        return def.empty() ? "None" : def;
+    }
+    if(key=="chat.mic.device") {
+        const auto saved_mic = c.preference(key);
+        return saved_mic.empty() ? "System Default" : saved_mic;
+    }
+    if(key=="chat.mic.volume") { const auto v = c.preference(key); return v.empty() ? "100" : v; }
+    if(key=="chat.ptt" || key=="security.browser.lock") { const auto v = c.preference(key); return v.empty() ? "Off" : v; }
+    if(key=="security.pin") return c.preference(key).empty() ? "Not Set" : "Set (••••)";
+    if(key=="music.crossfade") { const auto v = c.preference(key); return v.empty() ? "Off" : v; }
+    if(key=="music.frequency") { const auto v = c.preference(key); return v.empty() ? "48 kHz" : v; }
     const auto saved=c.preference(key);if(!saved.empty()) return saved;
     if(key=="audio.device") return "System Default";
     if(key=="audio.trophy.mode") return "Off";
@@ -283,6 +385,145 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
     }
     if(key=="games.emulation") {shell->open_panel("emulation");return;}
     if(key=="games.runners") {shell->open_panel("runners");return;}
+    if(key=="system.custom_sections") {shell->open_panel("custom");return;}
+    if(key=="games.guide.takeover") {
+        const auto st = openxmb::integrations::inspect_guide_takeover();
+        if(!st.supported) { show_error(shell, "Automatic Guide takeover is only needed on Windows."); return; }
+        shell->emplace_overlay<choice_overlay>(
+            std::vector<std::string>{"Enable for Steam & Game Bar", "Restore Original Settings"},
+            st.needs_setup() ? 0u : 1u,
+            [shell](unsigned idx) {
+                const auto res = idx == 0 ? openxmb::integrations::apply_guide_takeover(true)
+                                          : openxmb::integrations::restore_guide_takeover(true);
+                config::CONFIG.preferences["guide.takeover.prompted"] = idx == 0 ? "enabled" : "restored";
+                config::CONFIG.save_config();
+                show_error(shell, res.message);
+            });
+        return;
+    }
+    if(key=="games.cores.download") {
+        static const std::array<std::pair<const char*, const char*>, 10> cores{{
+            {"SNES (Snes9x)", "snes9x"},
+            {"Game Boy Advance (mGBA)", "mgba"},
+            {"Game Boy / Color (Gambatte)", "gambatte"},
+            {"NES (FCEUmm)", "fceumm"},
+            {"Mega Drive / Genesis (Genesis Plus GX)", "genesis_plus_gx"},
+            {"Nintendo 64 (Mupen64Plus-Next)", "mupen64plus_next"},
+            {"Nintendo DS (melonDS)", "melonds"},
+            {"PlayStation (SwanStation)", "swanstation"},
+            {"Atari 2600 (Stella)", "stella"},
+            {"Update All Installed Cores", ""}
+        }};
+        std::vector<std::string> labels;
+        labels.reserve(cores.size());
+        for(const auto& [label, id] : cores) labels.emplace_back(label);
+        shell->emplace_overlay<choice_overlay>(labels, 0u, [shell](unsigned idx) {
+            if(idx >= cores.size()) return;
+            const std::string id(cores[idx].second);
+            if(id.empty()) shell->update_libretro_cores();
+            else shell->offer_libretro_cores({id}, "Install this libretro core into OpenXMB's managed cores folder.");
+        });
+        return;
+    }
+    if(key=="accessory.bluetooth") {
+#ifdef _WIN32
+        ShellExecuteW(nullptr, L"open", L"ms-settings:bluetooth", nullptr, nullptr, SW_SHOWNORMAL);
+#else
+        show_error(shell, "Open your operating system's Bluetooth settings to pair wireless controllers.");
+#endif
+        return;
+    }
+    if(key=="printer.default") {
+        const auto printers = enumerate_printers();
+        if(printers.empty()) { show_error(shell, "No installed system printers were found."); return; }
+        std::vector<std::string> names;
+        for(const auto& p : printers) names.push_back(p.name);
+        const auto cur = current_default_printer();
+        const auto it = std::find(names.begin(), names.end(), cur);
+        const unsigned sel = it == names.end() ? 0u : static_cast<unsigned>(it - names.begin());
+        shell->emplace_overlay<choice_overlay>(names, sel, [shell, names](unsigned idx) {
+            if(idx < names.size()) {
+                if(set_default_printer(names[idx])) {
+                    config::CONFIG.preferences["printer.default"] = names[idx];
+                    config::CONFIG.save_config();
+                    show_error(shell, "Default printer set to " + names[idx] + ".");
+                } else {
+                    show_error(shell, "Could not change the system default printer.");
+                }
+            }
+        });
+        return;
+    }
+    if(key=="printer.status") {
+        const auto printers = enumerate_printers();
+        if(printers.empty()) { show_error(shell, "No installed system printers were detected on this computer."); return; }
+        const auto def = current_default_printer();
+        std::string info;
+        for(const auto& p : printers) {
+            if(!info.empty()) info += "\n";
+            info += p.name + (p.name == def ? " [Default]" : "") + " — " + p.status;
+            if(!p.driver.empty()) info += " (" + p.driver + ")";
+        }
+        shell->emplace_overlay<message_overlay>("Printer Status", info, std::vector<std::string>{"OK"});
+        return;
+    }
+    if(key=="security.pin") {
+        shell->emplace_overlay<text_entry_overlay>("4-Digit Passcode (blank to clear)", "", [shell](std::string pin) {
+            if(!pin.empty() && (pin.size() != 4 || !std::all_of(pin.begin(), pin.end(), [](unsigned char ch){ return std::isdigit(ch) != 0; }))) {
+                show_error(shell, "Enter exactly four digits (0-9), or leave blank to clear.");
+                return;
+            }
+            config::CONFIG.preferences["security.pin"] = pin;
+            config::CONFIG.save_config();
+            show_error(shell, pin.empty() ? "Passcode cleared." : "Passcode updated.");
+        });
+        return;
+    }
+    if(key=="remoteplay.status") {
+        auto exists_any = [](std::initializer_list<const char*> paths) {
+            std::error_code ec;
+            for(const auto* p : paths) if(std::filesystem::exists(std::filesystem::u8path(p), ec) && !ec) return true;
+            return false;
+        };
+        const bool has_sunshine = openxmb::integrations::find_executable("sunshine").has_value() ||
+            exists_any({"C:/Program Files/Sunshine/sunshine.exe"});
+        const bool has_moonlight = openxmb::integrations::find_executable("moonlight").has_value() ||
+            exists_any({"C:/Program Files/Moonlight Game Streaming/Moonlight.exe", "C:/Program Files (x86)/Moonlight Game Streaming/Moonlight.exe"});
+        const auto runners = openxmb::desktop::discover_runners(openxmb::desktop::runner_options_from_preferences(config::CONFIG.preferences));
+        const bool has_steam = std::ranges::any_of(runners, [](const auto& r){ return r.id == "steam" && bool(r); });
+        std::string text = "Sunshine Host: " + std::string(has_sunshine ? "Installed" : "Not Found") +
+                           "\nMoonlight Client: " + std::string(has_moonlight ? "Installed" : "Not Found") +
+                           "\nSteam Remote Play: " + std::string(has_steam ? "Available via Steam" : "Steam Not Found") +
+                           "\n\nFull Remote Play pairing & streaming integration is planned for Pass 3.";
+        shell->emplace_overlay<message_overlay>("Remote Play Services", text, std::vector<std::string>{"OK"});
+        return;
+    }
+    if(key=="network.status") {
+        std::string host_name = "Unknown";
+#ifdef _WIN32
+        wchar_t buf[256]{}; DWORD len = 256;
+        if(GetComputerNameW(buf, &len)) host_name = narrow_wide(buf);
+#endif
+        const std::string text = "Computer Name: " + host_name +
+                                 "\nBrowser Homepage: " + value("browser.homepage", shell) +
+                                 "\nSearch Engine: " + value("browser.search", shell) +
+                                 "\nUse Internet Connection Test to verify live connectivity and latency.";
+        shell->emplace_overlay<message_overlay>("Connection Status List", text, std::vector<std::string>{"OK"});
+        return;
+    }
+    if(key=="network.test") {
+        const auto t0 = std::chrono::steady_clock::now();
+        openxmb::desktop::HttpRequest req;
+        req.url = "https://www.msftconnecttest.com/connecttest.txt";
+        req.timeout_seconds = 5;
+        const auto resp = openxmb::desktop::http_get(req);
+        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
+        const std::string text = resp.success
+            ? ("Obtain IP Address: Succeeded\nInternet Connection: Succeeded\nResponse Latency: " + std::to_string(ms) + " ms")
+            : ("Obtain IP Address: Checked\nInternet Connection: Failed\nDetail: " + (resp.error.empty() ? "No response" : resp.error));
+        shell->emplace_overlay<message_overlay>("Internet Connection Test", text, std::vector<std::string>{"OK"});
+        return;
+    }
     if(key=="cache.clear") {shell->emplace_overlay<message_overlay>("Clear Thumbnail Cache?","Generated thumbnails will be recreated when needed. Original media is preserved.",std::vector<std::string>{"No","Yes"},[shell](unsigned i){if(i) {const auto root=openxmb::integrations::user_data_directory()/"thumbnails";std::error_code error;std::filesystem::remove_all(root,error);if(error)show_error(shell,error.message());}});return;}
     if(key=="debug.logs") {
 #ifdef _WIN32
@@ -303,8 +544,12 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
     }
     std::vector<std::string> values;for(const auto& choice:node.choices) values.push_back(choice.value);
     if(key=="display.monitor") for(int i=0;i<SDL_GetNumVideoDisplays();++i) values.push_back(std::to_string(i));
-    if(key=="display.resolution") {for(int i=0;i<SDL_GetNumDisplayModes(0);++i) {SDL_DisplayMode mode{};if(SDL_GetDisplayMode(0,i,&mode)==0) {const auto item=std::to_string(mode.w)+"x"+std::to_string(mode.h);if(std::find(values.begin(),values.end(),item)==values.end())values.push_back(item);}}}
+    if(key=="display.resolution") {
+        const int disp = (shell->get_window() && shell->get_window()->win) ? std::max(0, SDL_GetWindowDisplayIndex(shell->get_window()->win.get())) : 0;
+        for(int i=0;i<SDL_GetNumDisplayModes(disp);++i) {SDL_DisplayMode mode{};if(SDL_GetDisplayMode(disp,i,&mode)==0) {const auto item=std::to_string(mode.w)+"x"+std::to_string(mode.h);if(std::find(values.begin(),values.end(),item)==values.end())values.push_back(item);}}
+    }
     if(key=="audio.device") {values.push_back("System Default");for(int i=0;i<SDL_GetNumAudioDevices(0);++i) if(auto* name=SDL_GetAudioDeviceName(i,0))values.emplace_back(name);}
+    if(key=="chat.mic.device") {values.push_back("System Default");for(int i=0;i<SDL_GetNumAudioDevices(1);++i) if(auto* name=SDL_GetAudioDeviceName(i,1))values.emplace_back(name);}
     if(!values.empty()) {const auto current=value(key,shell);const auto it=std::find(values.begin(),values.end(),current);const auto selected=it==values.end()?0:static_cast<unsigned>(it-values.begin());auto labels=values;for(auto& label:labels)label=key=="audio.device"&&label!="System Default"?label:key=="language"?openxmb::localization::shell_locale::language_label(label):openxmb::localization::shell_locale::translate(label);shell->emplace_overlay<choice_overlay>(labels,selected,[shell,key,values](unsigned i){if(i<values.size())try{apply(shell,key,values[i]);}catch(const std::exception& e){show_error(shell,e.what());}});return;}
     shell->emplace_overlay<text_entry_overlay>(key=="audio.trophy.file"?"Trophy Sound File":node.id.substr(node.id.find_last_of('.')+1),key=="audio.trophy.file"?config::CONFIG.preference(key):value(key,shell),[shell,key](std::string text){try{apply(shell,key,text);}catch(const std::exception& e){show_error(shell,e.what());}});
 }

@@ -267,6 +267,10 @@ namespace app
         };
         std::optional<DeferredAppLaunch> deferred_app_launch;
         bool gameboot_topmost{false};
+        openxmb::desktop::AsyncJob<openxmb::desktop::YoutubeReleaseResult> youtube_update_job;
+        std::string youtube_latest_tag;
+        bool youtube_update_checked{false};
+        bool youtube_update_prompted{false};
         std::string known_session_id, pending_notice, hotkey_setting;
         std::string quitting_session;
         std::optional<std::chrono::steady_clock::time_point> window_unavailable_since;
@@ -2583,37 +2587,65 @@ namespace app
         const auto override=config::CONFIG.preference("youtube.executable");
         if(!override.empty())options.executable_override=std::filesystem::u8path(override);
         const auto detected=openxmb::desktop::detect_youtube(options);
-        if(detected) {
-            auto arguments=detected.value->arguments;
-            // Native acceptance uses the client's supported portable profile,
-            // so it never reads or updates a personal YouTube login/profile.
+        const auto yt_icon = config::CONFIG.asset_directory / "icons/services/youtube.png";
+        auto launch_now = [this](const openxmb::desktop::YoutubeApplication& app) {
+            auto arguments=app.arguments;
             if(const auto* profile=std::getenv("OPENXMB_HARNESS_YOUTUBE_PROFILE");profile&&*profile)
                 arguments.emplace_back("--portable="+std::string(profile));
-            static_cast<void>(launch_application("youtube","YouTube",arguments,detected.value->executable.parent_path(),"youtube",detected.value->tracking));return;
-        }
-        if(openxmb::desktop::youtube_arch()==openxmb::desktop::YoutubeArch::unknown) {
-            emplace_overlay<app::message_overlay>("YouTube","A supported YouTube app was not found, and automatic setup does not support this processor. Select an installed executable in application settings.",std::vector<std::string>{"OK"});
+            static_cast<void>(launch_application("youtube","YouTube",arguments,app.executable.parent_path(),"youtube",app.tracking));
+        };
+        if(detected) {
+            if(detected.value->managed && !games->youtube_latest_tag.empty() &&
+               !detected.value->version.empty() && games->youtube_latest_tag != detected.value->version &&
+               !games->youtube_update_prompted && !win->config.headless) {
+                games->youtube_update_prompted = true;
+                auto app_copy = *detected.value;
+                auto* dlg = emplace_overlay<app::message_overlay>(
+                    "YouTube",
+                    "An update is available for this application (" + games->youtube_latest_tag + ").\nDo you want to install it now?",
+                    std::vector<std::string>{"Yes", "No"},
+                    [this, root = options.data_root, app_copy = std::move(app_copy), launch_now](unsigned index) {
+                        if(index == 0) emplace_overlay<app::youtube_setup>(root);
+                        else launch_now(app_copy);
+                    });
+                dlg->set_icon(yt_icon);
+                return;
+            }
+            launch_now(*detected.value);
             return;
         }
-        emplace_overlay<app::message_overlay>("Set Up YouTube","Download and set up the controller-friendly YouTube app? You can stay in OpenXMB while it gets ready.",std::vector<std::string>{"Not Now","Set Up"},[this,root=options.data_root](unsigned index) {
-            if(index)emplace_overlay<app::youtube_setup>(root);
-        });
+        if(openxmb::desktop::youtube_arch()==openxmb::desktop::YoutubeArch::unknown) {
+            auto* err = emplace_overlay<app::message_overlay>("YouTube","A supported YouTube app was not found, and automatic installation is not available for this processor.",std::vector<std::string>{"OK"});
+            err->set_icon(yt_icon);
+            return;
+        }
+        auto* dlg = emplace_overlay<app::message_overlay>(
+            "YouTube",
+            "To use this feature, you must download and install YouTube.\nDo you want to download it now?",
+            std::vector<std::string>{"Yes", "No"},
+            [this, root = options.data_root](unsigned index) {
+                if(index == 0) emplace_overlay<app::youtube_setup>(root);
+            });
+        dlg->set_icon(yt_icon);
     }
 
     void shell::offer_libretro_cores(std::vector<std::string> names,std::string reason) {
         const auto target=openxmb::desktop::host_core_target();
         std::erase_if(names,[&](const std::string& name) {return openxmb::desktop::libretro_core_url(name,target).empty();});
+        const auto game_icon = config::CONFIG.asset_directory / "icons/theme/icon_game.png";
         if(names.empty()) {
-            emplace_overlay<app::message_overlay>("Libretro Cores","The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings.",std::vector<std::string>{"OK"});
+            auto* err = emplace_overlay<app::message_overlay>("Libretro Cores","The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in Game Settings.",std::vector<std::string>{"OK"});
+            err->set_icon(game_icon);
             return;
         }
         std::string list;
         for(const auto& name:names)list+=(list.empty()?"":", ")+openxmb::desktop::libretro_core_base_name(name);
         auto text=reason.empty()?std::string{} : ::openxmb::localization::shell_locale::translate(reason)+"\n\n";
-        text+=std::vformat(::openxmb::localization::shell_locale::translate("Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."),std::make_format_args(list));
-        emplace_overlay<app::message_overlay>("Download Core",text,std::vector<std::string>{"Not Now","Download"},[this,names=std::move(names)](unsigned index) {
-            if(index)emplace_overlay<app::core_download>(names);
+        text+=std::vformat(::openxmb::localization::shell_locale::translate("Do you want to download and install {} now?"),std::make_format_args(list));
+        auto* dlg = emplace_overlay<app::message_overlay>("Libretro Cores",text,std::vector<std::string>{"Yes","No"},[this,names=std::move(names)](unsigned index) {
+            if(index == 0) emplace_overlay<app::core_download>(names);
         });
+        dlg->set_icon(game_icon);
     }
     void shell::update_libretro_cores() {
         const auto names=openxmb::desktop::installed_libretro_core_names(openxmb::desktop::managed_libretro_core_directory(),openxmb::desktop::host_core_target().platform);
@@ -2879,6 +2911,32 @@ namespace app
         if(games->session_hotkey.take_presses()%2)toggle_session_xmb();
         if(const auto shortcut_error=games->session_hotkey.take_error();!shortcut_error.empty())games->pending_notice=shortcut_error+" The controller Guide button still opens the in-game XMB.";
 #endif
+        if(!win->config.headless && !games->youtube_update_checked) {
+            games->youtube_update_checked = true;
+            openxmb::desktop::YoutubeDetectionOptions options;
+            options.data_root = openxmb::desktop::default_data_root();
+            if(const auto detected = openxmb::desktop::detect_youtube(options);
+               detected && detected.value->managed && !detected.value->version.empty() &&
+               openxmb::desktop::youtube_arch() != openxmb::desktop::YoutubeArch::unknown) {
+                games->youtube_update_job.start([](std::stop_token stop) {
+                    using namespace openxmb::desktop;
+                    const HttpTransport transport = [stop](HttpRequest req) {
+                        req.timeout_seconds = 6;
+                        req.progress = [stop, prev = req.progress](std::uint64_t d, std::uint64_t t) {
+                            return !stop.stop_requested() && (!prev || prev(d, t));
+                        };
+                        return http_get(req);
+                    };
+                    return fetch_youtube_release(youtube_platform(), youtube_arch(), transport);
+                });
+            }
+        }
+        if(games->youtube_update_job.ready()) {
+            try {
+                if(const auto rel = games->youtube_update_job.get(); rel && rel.value && !rel.value->tag.empty())
+                    games->youtube_latest_tag = rel.value->tag;
+            } catch(...) {}
+        }
         // Keep the shell temporarily always-on-top while the 3.2 s gameboot
         // animation plays so Steam popups or early windows cannot cut across
         // the wordmark, and fire any deferred fast app launch once gameboot
@@ -3975,6 +4033,13 @@ namespace app
                     const auto kind=step.substr(8);
                     if(kind=="input") emplace_overlay<app::message_overlay>("Enter a name for the playlist.","")
                         ->set_text_field("Playlist Name","New Playlist",[](std::string){});
+                    else if(kind=="install") {
+                        auto* dlg = emplace_overlay<app::message_overlay>(
+                            "YouTube",
+                            "To use this feature, you must download and install YouTube.\nDo you want to download it now?",
+                            std::vector<std::string>{"Yes","No"});
+                        dlg->set_icon(config::CONFIG.asset_directory / "icons/services/youtube.png");
+                    }
                     else if(kind=="yesno") emplace_overlay<app::message_overlay>("",
                         "Are you sure you want to delete this saved data?", std::vector<std::string>{"Yes","No"});
                     else emplace_overlay<app::message_overlay>("",

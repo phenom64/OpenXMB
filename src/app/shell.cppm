@@ -152,6 +152,7 @@ namespace app
             [[nodiscard]] bool launch_pending() const;
             // Play, for the OpenXMB wordmark; null if the face failed to load.
             [[nodiscard]] font_renderer* wordmark_font() const { return wordmark_font_render.get(); }
+            [[nodiscard]] resource_loader* resource_loader_ptr() const { return loader; }
             // Whether the last frame's background was the firmware wave.
             [[nodiscard]] bool firmware_background_drawn() const { return firmware_background_drawn_; }
             // Brings the XMB back from a finished game: black, sparkles, ribbon, crossbar, art.

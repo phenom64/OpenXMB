@@ -187,6 +187,14 @@ public:
   result activate(action input) override {
     if(!host_) return result::failure;
     if(input==action::ok) return host_->launch_game(*game_);
+    if(input==action::extra) {
+      const auto current = config::CONFIG.preference("games.sort", "all");
+      const char* next = current == "all" ? "platform" : current == "platform" ? "favorites" : "all";
+      config::CONFIG.preferences["games.sort"] = next;
+      config::CONFIG.save_config();
+      host_->queue_menu_reload();
+      return result::success | result::ok_sound;
+    }
     if(input!=action::options) return result::unsupported;
     const auto game=game_;const auto root=origin_root_;const auto profile=origin_profile_;auto* host=host_;
     if(desktop::is_inserted_disc_game(*game)) {
@@ -242,21 +250,47 @@ export class games_menu final : public simple_menu {
   app::shell* host_;
   std::shared_ptr<game_icon_cache> cache_;
   std::vector<std::shared_ptr<const desktop::Game>> games_;
+  std::vector<std::shared_ptr<const desktop::Game>> row_games_;
   fs::path origin_root_;
   std::string origin_profile_;
 public:
   games_menu(std::string name,auroreengine::texture&& category_icon,app::shell* host,
-             auroreengine::resource_loader& loader,std::vector<desktop::Game> games,
-             std::vector<std::unique_ptr<menu_entry>> utility_rows)
+             auroreengine::resource_loader& loader,
+             std::vector<desktop::Game> disc_games,
+             std::vector<std::unique_ptr<menu_entry>> top_rows,
+             std::vector<desktop::Game> library_games)
       :simple_menu(std::move(name),std::move(category_icon)),host_(host),cache_(std::make_shared<game_icon_cache>(loader,host)) {
     try {desktop::Library library;origin_root_=library.root();origin_profile_=library.active_profile().id;} catch(...) {}
-    games_.reserve(games.size());
-    for(auto& game:games) {
-      auto value=std::make_shared<const desktop::Game>(std::move(game));
+    const auto mode = config::CONFIG.preference("games.sort", "all");
+    if(mode == "platform") {
+      std::stable_sort(library_games.begin(), library_games.end(), [](const desktop::Game& a, const desktop::Game& b) {
+        if(a.platform != b.platform) return a.platform < b.platform;
+        return a.title < b.title;
+      });
+    } else if(mode == "favorites") {
+      std::stable_sort(library_games.begin(), library_games.end(), [](const desktop::Game& a, const desktop::Game& b) {
+        if(a.favorite != b.favorite) return a.favorite > b.favorite;
+        return a.title < b.title;
+      });
+    }
+    games_.reserve(disc_games.size() + library_games.size());
+    for(auto& game : disc_games) {
+      auto value = std::make_shared<const desktop::Game>(std::move(game));
       games_.push_back(value);
+      row_games_.push_back(value);
       entries.push_back(std::make_unique<game_entry>(value,cache_,host_,origin_root_,origin_profile_));
     }
-    for(auto& row:utility_rows) if(row) entries.push_back(std::move(row));
+    for(auto& row : top_rows) {
+      if(!row) continue;
+      row_games_.push_back(nullptr);
+      entries.push_back(std::move(row));
+    }
+    for(auto& game : library_games) {
+      auto value = std::make_shared<const desktop::Game>(std::move(game));
+      games_.push_back(value);
+      row_games_.push_back(value);
+      entries.push_back(std::make_unique<game_entry>(value,cache_,host_,origin_root_,origin_profile_));
+    }
   }
   void on_open() override {simple_menu::on_open();update_selection();}
   void on_close() override {simple_menu::on_close();if(host_)host_->highlight_game(nullptr);}
@@ -264,17 +298,36 @@ public:
     simple_menu::select_submenu(index);
     if(is_open)update_selection();
   }
+  result activate(action input) override {
+    if(input == action::extra && host_) {
+      const auto current = config::CONFIG.preference("games.sort", "all");
+      const char* next = current == "all" ? "platform" : current == "platform" ? "favorites" : "all";
+      config::CONFIG.preferences["games.sort"] = next;
+      config::CONFIG.save_config();
+      host_->queue_menu_reload();
+      return result::success | result::ok_sound;
+    }
+    return simple_menu::activate(input);
+  }
   void prepare_icons() override {
-    const auto selected=is_open&&selected_submenu<games_.size()?std::string_view(games_[selected_submenu]->id):std::string_view{};
-    cache_->prepare(selected);
+    const auto game = selected_game();
+    cache_->prepare(game ? std::string_view(game->id) : std::string_view{});
   }
   void get_button_actions(std::vector<std::pair<action,std::string>>& actions) override {
-    if(actions.empty()&&selected_submenu<games_.size())actions.emplace_back(action::options,tr("Options"));
+    if(actions.empty() && selected_game() != nullptr) {
+      actions.emplace_back(action::options, tr("Options"));
+      const auto mode = config::CONFIG.preference("games.sort", "all");
+      const char* label = mode == "platform" ? "Sort: Platform" : mode == "favorites" ? "Sort: Favourites" : "Sort: All";
+      actions.emplace_back(action::extra, tr(label));
+    }
   }
 private:
+  std::shared_ptr<const desktop::Game> selected_game() const {
+    return is_open && selected_submenu < row_games_.size() ? row_games_[selected_submenu] : nullptr;
+  }
   void update_selection() {
     if(!host_) return;
-    if(selected_submenu<games_.size()) {cache_->request_selected(*games_[selected_submenu]);host_->highlight_game(games_[selected_submenu]);}
+    if(const auto game = selected_game()) {cache_->request_selected(*game);host_->highlight_game(game);}
     else host_->highlight_game(nullptr);
   }
 };

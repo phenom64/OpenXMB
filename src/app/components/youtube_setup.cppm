@@ -20,6 +20,7 @@ import :dialog_chrome;
 import :message_overlay;
 import auroreengine;
 import glm;
+import openxmb.config;
 import openxmb.utils;
 
 namespace app {
@@ -68,9 +69,21 @@ public:
     if(job_.ready()) {
       try {
         const auto completed=job_.get();
-        if(completed) {host->queue_menu_reload();host->queue_panel("youtube");}
-        else host->emplace_overlay<message_overlay>("YouTube Setup",friendly(completed.error),std::vector<std::string>{"OK"});
-      } catch(...) {host->emplace_overlay<message_overlay>("YouTube Setup","Setup could not finish. Your existing application and files have been preserved.",std::vector<std::string>{"OK"});}
+        if(completed) {
+          host->queue_menu_reload();
+          auto* done = host->emplace_overlay<message_overlay>(
+              "YouTube", "Download and installation complete.\nDo you want to start YouTube now?",
+              std::vector<std::string>{"Launch", "Close"},
+              [host](unsigned idx) { if(idx == 0) host->queue_panel("youtube"); });
+          done->set_icon(config::CONFIG.asset_directory / "icons/services/youtube.png");
+        } else {
+          auto* err = host->emplace_overlay<message_overlay>("YouTube", friendly(completed.error), std::vector<std::string>{"OK"});
+          err->set_icon(config::CONFIG.asset_directory / "icons/services/youtube.png");
+        }
+      } catch(...) {
+        auto* err = host->emplace_overlay<message_overlay>("YouTube", "Installation could not finish. Your existing application and files have been preserved.", std::vector<std::string>{"OK"});
+        err->set_icon(config::CONFIG.asset_directory / "icons/services/youtube.png");
+      }
       return result::close;
     }
     return result::success;

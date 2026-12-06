@@ -23,7 +23,10 @@
 
 module;
 
+#include <filesystem>
 #include <functional>
+#include <future>
+#include <memory>
 #include <string>
 #include <chrono>
 #include <vector>
@@ -45,9 +48,14 @@ export class message_overlay : public component, public action_receiver {
             std::function<void(unsigned int)> confirm_callback = [](unsigned int){},
             bool cancelable = true, std::function<void()> cancel_callback = [](){}
         );
+        ~message_overlay() override;
         // Turns the message into the PS3 name prompt: the title is the prompt,
         // a focusable field opens the on-screen keyboard and OK confirms.
         void set_text_field(std::string keyboard_title, std::string value, std::function<void(std::string)> accept);
+        // Turns the message into the reusable PS3 app/component installer prompt:
+        // icon displayed on the left, wrapped description on the right, choices below.
+        void set_icon(std::filesystem::path icon_path);
+        void set_selected(unsigned int index);
         // Make message overlays opaque so underlying UI is hidden while active
         [[nodiscard]] bool is_opaque() const override { return true; }
         // Enable fade-in/out transitions so shell can animate background zoom/dim
@@ -70,6 +78,11 @@ export class message_overlay : public component, public action_receiver {
         bool has_field = false;
         std::string keyboard_title, field_value;
         std::function<void(std::string)> field_accept;
+
+        std::filesystem::path icon_path_;
+        std::unique_ptr<auroreengine::texture> icon_texture_;
+        std::future<void> icon_ready_;
+        bool icon_requested_ = false;
 
         // Focused button index; field_focused takes precedence when a field exists.
         unsigned int selected = 0;

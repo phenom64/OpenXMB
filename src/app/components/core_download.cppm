@@ -24,6 +24,7 @@ import :dialog_chrome;
 import :message_overlay;
 import auroreengine;
 import glm;
+import openxmb.config;
 import openxmb.utils;
 
 namespace app {
@@ -86,8 +87,12 @@ public:
         for(const auto& core:batch.failed)text+=(text.empty()?"":"\n")+(core.name.empty()?std::string("Core"):core.name)+": "+core_download_text::tr(core.error);
         if(batch.failed.empty())text+="\n"+core_download_text::tr("Choose the game again to start it.");
         host->queue_menu_reload();
-        host->emplace_overlay<message_overlay>("Libretro Cores",text,std::vector<std::string>{"OK"});
-      } catch(...) {host->emplace_overlay<message_overlay>("Libretro Cores","The download could not finish. Installed cores have been preserved.",std::vector<std::string>{"OK"});}
+        auto* done = host->emplace_overlay<message_overlay>("Libretro Cores", text, std::vector<std::string>{"OK"});
+        done->set_icon(config::CONFIG.asset_directory / "icons/theme/icon_game.png");
+      } catch(...) {
+        auto* err = host->emplace_overlay<message_overlay>("Libretro Cores", "The download could not finish. Installed cores have been preserved.", std::vector<std::string>{"OK"});
+        err->set_icon(config::CONFIG.asset_directory / "icons/theme/icon_game.png");
+      }
       return result::close;
     }
     return result::success;
