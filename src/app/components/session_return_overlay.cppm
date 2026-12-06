@@ -40,7 +40,14 @@ namespace app {
 // is not the firmware wave it fades the whole frame in from black instead.
 export class session_return_overlay final : public component, public action_receiver {
 public:
-  explicit session_return_overlay(std::chrono::steady_clock::time_point start) : start_(start) {}
+  // A held return stays black (over the game, once you confirm Quit) until
+  // release() when the game has gone.
+  explicit session_return_overlay(std::chrono::steady_clock::time_point start, bool held = false)
+      : start_(start), held_(held) {}
+  void release(std::chrono::steady_clock::time_point now) {
+    if(!held_) return;
+    held_ = false; start_ = now; ticks_ = 0;
+  }
 
   bool is_opaque() const override { return sample().menu_visibility <= 0.0; }
   float menu_visibility() const override { return static_cast<float>(sample().menu_visibility); }
@@ -48,6 +55,12 @@ public:
   bool do_fade_out() const override { return false; }
 
   result tick(shell*) override {
+    if(held_) {
+      // Never strand the shell on black if the game does not exit.
+      const auto now = std::chrono::steady_clock::now();
+      if(now - start_ < std::chrono::seconds(15)) return result::success;
+      release(now);
+    }
     ++ticks_;
     return sample().finished ? result::close : result::success;
   }
@@ -55,13 +68,14 @@ public:
   result on_action(action) override { return result::success; }
 
   void render(auroreengine::gui_renderer& renderer, shell* host) override {
-    if(host != nullptr && host->firmware_background_drawn()) return;
+    if(!held_ && host != nullptr && host->firmware_background_drawn()) return;
     const auto s = sample();
     const double black = 1.0 - std::max(s.sky, s.menu_visibility);
     if(black > 0.0) renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, static_cast<float>(black)});
   }
 
   [[nodiscard]] double elapsed() const {
+    if(held_) return 0.0;
     if(const auto fixed = openxmb::harness::frame_seconds())
       return static_cast<double>(ticks_) * *fixed;
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count();
@@ -73,6 +87,7 @@ public:
 private:
   std::chrono::steady_clock::time_point start_;
   long long ticks_{0};
+  bool held_{false};
 };
 
 }
