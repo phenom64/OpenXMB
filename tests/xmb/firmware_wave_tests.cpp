@@ -1,5 +1,6 @@
 #include "openxmb/xmb/firmware_wave.hpp"
 #include "openxmb/xmb/gameboot_timeline.hpp"
+#include "openxmb/xmb/session_return_timeline.hpp"
 
 #include <algorithm>
 #include <array>
@@ -234,6 +235,34 @@ int main() {
             "light angles blend the short way round");
     require(std::abs(resolve_firmware_scene(21.0F).icons.lit1_deg[1] - (184.98F + 92.4901F) * 0.5F) < 0.01F,
             "evening light sweeps from dusk to night");
+  }
+
+  // 12. Returning from a game: black, sparkles, ribbon, crossbar, then art
+  {
+    using openxmb::xmb::sample_session_return;
+    using T = openxmb::xmb::SessionReturnTimeline;
+    const auto black = sample_session_return(0.2);
+    require(black.sparkles == 0.0 && black.ribbon == 0.0 && black.sky == 0.0 &&
+                black.menu_visibility == 0.0 && black.art == 0.0,
+            "the return opens on black");
+    require(sample_session_return(T::ribbon_begin).sparkles > 0.5 &&
+                sample_session_return(T::ribbon_begin).ribbon == 0.0,
+            "sparkles come before the ribbon");
+    require(sample_session_return(T::menu_begin).ribbon > 0.99 &&
+                sample_session_return(T::menu_begin).menu_visibility == 0.0,
+            "the crossbar waits for the ribbon");
+    require(sample_session_return(T::art_begin).menu_visibility > 0.9 &&
+                sample_session_return(T::art_begin).art == 0.0,
+            "the game's art fades in after the crossbar");
+    require(sample_session_return(T::art_end).finished && sample_session_return(T::art_end).art == 1.0,
+            "the return finishes with the art up");
+    const auto black_sky = resolve_firmware_return_scene(0.0, 12.0F);
+    const auto day_sky = resolve_firmware_return_scene(1.0, 12.0F);
+    const auto noon = resolve_firmware_scene(12.0F);
+    require(black_sky.bg_colour1[0] < 0.01F && black_sky.bg_colour1[1] < 0.01F,
+            "the return sky starts black");
+    require(near(day_sky.bg_colour1[0], noon.bg_colour1[0]) && near(day_sky.bg_colour2[2], noon.bg_colour2[2]),
+            "the return sky ends on the time of day");
   }
 
   std::cout << "firmware wave contracts passed\n";
