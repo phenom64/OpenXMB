@@ -259,6 +259,9 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     if(key=="games.launch") return "Minimise";
     if(key=="artwork.steamgriddb.automatic") return "On";
     if(key=="artwork.steamgriddb.key_env") return "STEAMGRIDDB_API_KEY";
+    if(key=="social.notifications") return "All";
+    if(key=="social.notifications.in_game"||key=="social.discord.presence") return "On";
+    if(key=="social.steam.key_env") return "STEAM_WEB_API_KEY";
     if(key=="power.background.fps") return "30";
     if(key=="power.dim"||key=="music.shuffle"||key=="music.repeat"||key=="photo.shuffle"||key=="time.seconds"||key=="power.reduced.motion") return "Off";
     if(key=="startup.coldboot.style"||key=="startup.gameboot.style") return "Standard";

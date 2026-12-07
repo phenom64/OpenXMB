@@ -14,6 +14,11 @@
     "max_fps": 30
   },
   "scenes": {
+    "chat-settings": {
+      "description": "Chat Settings with the friend notification and Discord status rows",
+      "pattern": "chat-settings-{:05d}.png",
+      "env": {"OPENXMB_INITIAL_CATEGORY": "settings", "OPENXMB_INITIAL_SETTINGS_MENU": "category.settings.desktop.Chat", "OPENXMB_INITIAL_SETTINGS_SELECTION": "3"}
+    },
     "friends": {
       "description": "Friends column with the made-up Steam friends in tests/fixtures/friends (set OPENXMB_FRIENDS_FIXTURE to that directory)",
       "pattern": "friends-{:05d}.png",

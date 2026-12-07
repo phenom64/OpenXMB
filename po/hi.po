@@ -5843,3 +5843,30 @@ msgstr "{0} ने {1} शुरू किया।"
 
 msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
 msgstr "अपने Steam मित्र देखने के लिए इस कंप्यूटर पर Steam में साइन इन करें, {0} एनवायरनमेंट वेरिएबल को अपनी Steam Web API कुंजी पर सेट करें, फिर OpenXMB को पुनः आरंभ करें।"
+
+msgid "Notifications"
+msgstr "सूचनाएँ"
+
+msgid "Messages Only"
+msgstr "केवल संदेश"
+
+msgid "Notifications During Games"
+msgstr "गेम के दौरान सूचनाएँ"
+
+msgid "Discord Status"
+msgstr "Discord स्थिति"
+
+msgid "Steam API Key Variable"
+msgstr "Steam API कुंजी वेरिएबल"
+
+msgid "Show a notice when a friend comes online or starts a game."
+msgstr "जब कोई मित्र ऑनलाइन आए या गेम शुरू करे तो सूचना दिखाएँ।"
+
+msgid "Show friend notices while you are playing a game."
+msgstr "गेम खेलते समय भी मित्रों की सूचनाएँ दिखाएँ।"
+
+msgid "Show the game you are playing on your Discord profile."
+msgstr "आप जो गेम खेल रहे हैं उसे अपनी Discord प्रोफ़ाइल पर दिखाएँ।"
+
+msgid "Environment variable containing your Steam Web API key."
+msgstr "आपकी Steam Web API कुंजी वाला एनवायरनमेंट वेरिएबल।"
