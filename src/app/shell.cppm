@@ -131,6 +131,8 @@ namespace app
             void open_youtube();
             void install_youtube();
             void show_youtube_information();
+            void start_system_update();
+            void request_quit();
             void offer_libretro_cores(std::vector<std::string> names,std::string reason);
             void update_libretro_cores();
             void show_game_information(const openxmb::desktop::Game& game);

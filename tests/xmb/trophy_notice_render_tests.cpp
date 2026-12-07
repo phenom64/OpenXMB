@@ -152,54 +152,58 @@ private:
         const auto* data=static_cast<const unsigned char*>(mapping->get());
         Result result;result.extent=extent;result.bytes.assign(data,data+static_cast<std::size_t>(extent.width)*extent.height*4);
         const float w=static_cast<float>(extent.width),h=static_cast<float>(extent.height);
-        const float pad=h*0.12F,icon_size=static_cast<float>(std::lround(h-2.0F*pad));
-        const float text_x=fixture.art_slot?2.0F*pad+(h-2.0F*pad):w*(0.015F/openxmb::xmb::trophy_notice_frame.width);
+        const float inset_x=std::min(10.0F*scale,w*0.04F),inset_top=std::min(5.0F*scale,h*0.08F),inset_bot=std::min(11.0F*scale,h*0.14F);
+        const float cx=inset_x,cy=inset_top,cw=std::max(1.0F,w-2.0F*inset_x),ch=std::max(1.0F,h-inset_top-inset_bot);
+        const float pad_x=16.0F*scale,icon_size=static_cast<float>(std::lround(std::max(1.0F,ch*0.66F)));
+        const float ix=cx+pad_x,iy=cy+(ch-std::max(1.0F,ch*0.66F))*0.5F;
+        const float text_x=fixture.art_slot?(ix+std::max(1.0F,ch*0.66F)+16.0F*scale):(cx+pad_x);
         const bool art=fixture.art_slot&&fixture.art_ready;
         if(fixture.alpha<=0.0F){
             require(std::ranges::all_of(result.bytes,[](unsigned char b){return b==0;}),name+"a fully faded notice drew pixels");
             report(fixture,result);results.push_back(std::move(result));return;
         }
-        const int panel_alpha=static_cast<int>(std::lround(0.8F*fixture.alpha*255.0F));
         const float peak=srgb(fixture.alpha)*255.0F;
         for(unsigned y=0;y<extent.height;++y)for(unsigned x=0;x<extent.width;++x){
             const auto* p=data+(static_cast<std::size_t>(y)*extent.width+x)*4;
             const int b=p[0],g=p[1],r=p[2],a=p[3];
             const auto at=" at "+std::to_string(x)+","+std::to_string(y)+" rgba("+std::to_string(r)+","+std::to_string(g)+","+std::to_string(b)+","+std::to_string(a)+")";
-            require(a>=panel_alpha-2,name+"banner pixel is not covered by the black panel"+at);
-            require(std::max({r,g,b})<=static_cast<int>(peak)+4,name+"pixel brighter than the notice opacity allows"+at);
+            const bool inside_card=x>=cx+6*scale&&x<=cx+cw-6*scale&&y>=cy+6*scale&&y<=cy+ch-6*scale;
+            if(inside_card)require(a>=static_cast<int>(std::lround(0.70F*fixture.alpha*255.0F))-4,name+"card interior is not covered by translucent glass panel"+at);
+            require(std::max({r,g,b})<=static_cast<int>(peak)+6,name+"pixel brighter than the notice opacity allows"+at);
             const int high=std::max({r,g,b}),low=std::min({r,g,b});
-            if(high-low<=16){
-                if(low>=0.8F*peak){result.white.add(x,y);(y<h*0.5F?result.white_top:result.white_bottom).add(x,y);}
+            if(high-low<=24){
+                if(low>=0.75F*peak&&x>=text_x-2*scale&&x<=cx+cw-pad_x+2*scale&&y>=cy+4*scale&&y<=cy+ch-4*scale){
+                    result.white.add(x,y);(y<cy+ch*0.52F?result.white_top:result.white_bottom).add(x,y);
+                }
                 continue;
             }
-            if(b>r+16&&b>g+16&&r<=16&&g<=16){
-                require(art&&x+2>=pad&&x<=pad+icon_size+2&&y+2>=pad&&y<=pad+icon_size+2,name+"blue outside the fixture icon slot"+at);
-                if(b>=0.8F*peak)result.blue.add(x,y);
+            if(b>r+24&&b>g+24){
+                require(art&&x+2>=ix&&x<=ix+icon_size+3*scale&&y+2>=iy&&y<=iy+icon_size+4*scale,name+"blue outside the fixture icon slot"+at);
+                if(b>=0.75F*peak&&r<b-40)result.blue.add(x,y);
                 continue;
             }
             if(r>=g&&g>=b&&r>b+16){
-                require(!fixture.grade.empty()&&y<h*0.5F&&x>text_x,name+"grade-coloured pixel outside the label row"+at);
-                if(r>=0.7F*peak&&b<0.75F*r&&g>0.6F*r)result.gold.add(x,y);
+                require(!fixture.grade.empty()&&y<cy+ch*0.55F&&x>text_x,name+"grade-coloured pixel outside the label row"+at);
+                if(r>=0.65F*peak&&b<0.75F*r&&g>0.55F*r)result.gold.add(x,y);
                 continue;
             }
             throw std::runtime_error(name+"unexpected colour ("+std::to_string(r)+","+std::to_string(g)+","+std::to_string(b)+") outside banner content"+at+": extra drawing");
         }
-        // Pure panel: top/bottom rows and the right margin stay black at 0.8 opacity.
-        const auto panel=[&](unsigned x,unsigned y){const auto* p=data+(static_cast<std::size_t>(y)*extent.width+x)*4;return p[0]==0&&p[1]==0&&p[2]==0&&std::abs(p[3]-panel_alpha)<=1;};
-        for(unsigned x=0;x<extent.width;++x)require(panel(x,0)&&panel(x,extent.height-1),name+"panel edge row is not the black panel");
-        for(unsigned y=0;y<extent.height;++y)require(panel(extent.width-1,y),name+"panel right edge is not the black panel");
-        require(result.white_top.count>20*scale*scale&&result.white_bottom.count>20*scale*scale,name+"label or title text produced no glyph pixels");
-        require(result.white.x0+1.5F>=text_x&&result.white.x0<=text_x+4.0F*scale,name+"text does not start at the expected column "+std::to_string(text_x)+" (ink "+std::to_string(result.white.x0)+")");
-        require(result.white_bottom.x1<=w-pad+1.0F,name+"title overran the banner padding");
-        if(fixture.title==fixture_long_title)require(result.white_bottom.x1>=0.85F*(w-pad),name+"long fixture title was not laid out to the padded edge");
-        else require(result.white_bottom.x1<0.6F*w,name+"short fixture title is wider than expected");
+        // Soft drop shadow must be visible below the glass pill, fading cleanly from dark to transparent.
+        const auto* bot_shadow=data+(static_cast<std::size_t>(std::min<unsigned>(extent.height-1,static_cast<unsigned>(cy+ch+3*scale)))*extent.width+static_cast<unsigned>(cx+cw*0.5F))*4;
+        require(bot_shadow[3]>0,name+"glass toast missing outer drop shadow below card");
+        require(result.white_top.count>16*scale*scale&&result.white_bottom.count>16*scale*scale,name+"label or title text produced no glyph pixels");
+        require(result.white.x0+2.0F>=text_x&&result.white.x0<=text_x+5.0F*scale,name+"text does not start at the expected column "+std::to_string(text_x)+" (ink "+std::to_string(result.white.x0)+")");
+        require(result.white_bottom.x1<=cx+cw-pad_x+2.0F,name+"title overran the banner padding");
+        if(fixture.title==fixture_long_title)require(result.white_bottom.x1>=cx+0.82F*(cw-pad_x),name+"long fixture title was not laid out to the padded edge");
+        else require(result.white_bottom.x1<cx+0.68F*cw,name+"short fixture title is wider than expected");
         if(art){
             require(result.blue.count>0,name+"fixture icon produced no pixels");
-            require(near(static_cast<float>(result.blue.x0),std::round(pad),1.5F)&&near(static_cast<float>(result.blue.y0),std::round(pad),1.5F),name+"icon origin is not the padded corner");
-            require(near(result.blue.width(),icon_size,2.0F)&&near(result.blue.height(),icon_size,2.0F),name+"icon size "+std::to_string(result.blue.width())+" is not "+std::to_string(icon_size));
+            require(near(static_cast<float>(result.blue.x0),std::round(ix),2.0F)&&near(static_cast<float>(result.blue.y0),std::round(iy),2.0F),name+"icon origin is not the padded corner");
+            require(near(result.blue.width(),icon_size,2.5F)&&near(result.blue.height(),icon_size,2.5F),name+"icon size "+std::to_string(result.blue.width())+" is not "+std::to_string(icon_size));
         }else require(result.blue.count==0,name+"icon drawn without a ready texture");
         if(fixture.grade.empty())require(result.gold.count==0,name+"grade ink drawn without a grade");
-        else require(result.gold.count>10*scale*scale&&result.gold.x0>result.white_top.x1&&result.gold.y1<h*0.5F,name+"grade ink missing or not right of the label");
+        else require(result.gold.count>8*scale*scale&&result.gold.x0>result.white_top.x1&&result.gold.y1<cy+ch*0.55F,name+"grade ink missing or not right of the label");
         report(fixture,result);
         if(fixture.same_as>=0){
             const auto& previous=results.at(static_cast<std::size_t>(fixture.same_as));

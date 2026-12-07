@@ -5880,3 +5880,87 @@ msgstr "Show the game you are playing on your Discord profile."
 
 msgid "Environment variable containing your Steam Web API key."
 msgstr "Environment variable containing your Steam Web API key."
+
+msgid "Update Channel"
+msgstr "Update Channel"
+
+msgid "Prerelease"
+msgstr "Prerelease"
+
+msgid "Automatic Updates"
+msgstr "Automatic Updates"
+
+msgid "Notify Only"
+msgstr "Notify Only"
+
+msgid "Check for system software updates over the Internet."
+msgstr "Check for system software updates over the Internet."
+
+msgid "Choose stable releases (Default) or beta prerelease builds."
+msgstr "Choose stable releases (Default) or beta prerelease builds."
+
+msgid "Check for system software updates automatically in the background."
+msgstr "Check for system software updates automatically in the background."
+
+msgid "Checking for updates..."
+msgstr "Checking for updates..."
+
+msgid "The latest version of the system software is"
+msgstr "The latest version of the system software is"
+
+msgid "Data size:"
+msgstr "Data size:"
+
+msgid "Delta update"
+msgstr "Delta update"
+
+msgid "Full package"
+msgstr "Full package"
+
+msgid "Do you want to download and install this update?"
+msgstr "Do you want to download and install this update?"
+
+msgid "System Software Version"
+msgstr "System Software Version"
+
+msgid "Downloading..."
+msgstr "Downloading..."
+
+msgid "Verifying update data..."
+msgstr "Verifying update data..."
+
+msgid "Applying delta patch..."
+msgstr "Applying delta patch..."
+
+msgid "Installing..."
+msgstr "Installing..."
+
+msgid "Do not turn off the system."
+msgstr "Do not turn off the system."
+
+msgid "The system software update is complete.\nThe system will restart to apply the update."
+msgstr "The system software update is complete.\nThe system will restart to apply the update."
+
+msgid "Restart Now"
+msgstr "Restart Now"
+
+msgid "Later"
+msgstr "Later"
+
+msgid "A new system software update is available."
+msgstr "A new system software update is available."
+
+msgid "An error occurred while checking for updates.\n(8002F14E)"
+msgstr "An error occurred while checking for updates.\n(8002F14E)"
+
+msgid "An error occurred during the update operation.\n(8002F157)"
+msgstr "An error occurred during the update operation.\n(8002F157)"
+
+msgid "The update package has been downloaded to:"
+msgstr "The update package has been downloaded to:"
+
+msgid "Install this package to complete the update."
+msgstr "Install this package to complete the update."
+
+msgid "Screenshot saved"
+msgstr "Screenshot saved"

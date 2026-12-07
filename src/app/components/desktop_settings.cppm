@@ -205,6 +205,9 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     if(key=="debug.fps") return c.showFPS?"On":"Off";
     if(key=="debug.memory") return c.showMemory?"On":"Off";
     if(key=="about") return "OpenXMB " OPENXMB_VERSION_STRING;
+    if(key=="system.update.internet") return "OpenXMB " OPENXMB_VERSION_STRING;
+    if(key=="update.channel") return c.preference(key,"Default");
+    if(key=="update.automatic") return c.preference(key,"Notify Only");
     if(key=="system.name") return c.preference(key,"OpenXMB system");
     if(key=="autostart") return c.autostart?"On":"Off";
     if(key=="audio.trophy.file")return trophy_sound_file_label(c.preference(key));
@@ -361,7 +364,7 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
 }
 export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
     const auto key=node.action_id.substr(8);const auto title=key;
-    if(key=="system.update") {shell->emplace_overlay<message_overlay>("System Update"_(),"This feature is not available yet. This will be implemented in a future beta. Sorry!"_());return;}
+    if(key=="system.update" || key=="system.update.internet") {shell->start_system_update();return;}
     if(key=="theme.install") {shell->emplace_overlay<text_entry_overlay>("Theme archive or folder","",[shell](std::string path){try {shell->theme_library()->import_theme(std::filesystem::u8path(path));shell->reload_menu();}catch(const std::exception& e){show_error(shell,e.what());}});return;}
     if(key=="theme.preset.save") {shell->emplace_overlay<text_entry_overlay>("Preset name","",[shell](std::string name){try {auto library=shell->theme_library();const auto theme=library->create_custom_theme(name,nlohmann::json::parse(config::CONFIG.shell_snapshot()));library->save_preset(name,theme.id,{});}catch(const std::exception& e){show_error(shell,e.what());}});return;}
     if(key=="theme.preset.load") {const auto names=shell->theme_library()->presets();if(names.empty()){show_error(shell,"No saved theme presets.");return;}shell->emplace_overlay<choice_overlay>(names,0,[shell,names](unsigned i){try{shell->apply_theme(shell->theme_library()->load_preset(names.at(i)));}catch(const std::exception& e){show_error(shell,e.what());}});return;}

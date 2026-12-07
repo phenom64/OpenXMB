@@ -53,15 +53,19 @@ public:
   explicit avatar_cache(auroreengine::resource_loader& loader)
       : loader_(loader), fallback_(std::make_shared<auroreengine::texture>(loader.getDevice(), loader.getAllocator())) {
     try {
-      static_cast<void>(loader_.loadTexture(fallback_.get(), config::CONFIG.asset_directory / "icons/theme/icon_friend.png"));
+      const auto path = config::CONFIG.resolve_icon(config::CONFIG.asset_directory / "icons/theme/icon_friend.png");
+      static_cast<void>(loader_.loadTexture(fallback_.get(), path));
     } catch(...) {
     }
   }
-  [[nodiscard]] const auroreengine::texture& icon(const std::string& id) const {
+  [[nodiscard]] bool has_custom_avatar(const std::string& id) const {
     const auto found = items_.find(id);
-    if(found == items_.end() || found->second.failed || !found->second.texture) return *fallback_;
-    if(!found->second.texture->loaded.load(std::memory_order_acquire)) return *fallback_;
-    return *found->second.texture;
+    if(found == items_.end() || found->second.failed || !found->second.texture) return false;
+    return found->second.texture->loaded.load(std::memory_order_acquire);
+  }
+  [[nodiscard]] const auroreengine::texture& icon(const std::string& id) const {
+    if(!has_custom_avatar(id)) return *fallback_;
+    return *items_.at(id).texture;
   }
   // Keeps the avatars of `wanted` (id -> image file), dropping the rest.
   void prepare(const std::map<std::string, fs::path>& wanted) {
@@ -109,7 +113,7 @@ public:
   std::string_view get_name() const override { return friend_.name; }
   std::string_view get_description() const override { return status_; }
   const auroreengine::texture& get_icon() const override { return avatars_->icon(friend_.id); }
-  bool preserve_icon_colour() const override { return true; }
+  bool preserve_icon_colour() const override { return avatars_->has_custom_avatar(friend_.id); }
   result activate(action input) override {
     if(input != action::options && input != action::ok) return result::unsupported;
     // Cross and Triangle both open the friend's options, as on the PS3.

@@ -87,6 +87,7 @@ module;
 #include "openxmb/xmb/trophy_notice.hpp"
 #include "openxmb/desktop/runners.hpp"
 #include "openxmb/desktop/youtube.hpp"
+#include "openxmb/desktop/updater.hpp"
 #include "openxmb/desktop/libretro_cores.hpp"
 #include "openxmb/harness_clock.hpp"
 #include "openxmb/desktop/steamgriddb.hpp"
@@ -145,6 +146,7 @@ import :desktop_settings;
 import :initial_setup;
 import :game_presentation;
 import :youtube_setup;
+import :system_update;
 import :core_download;
 import :gameboot_overlay;
 import :session_return_overlay;
@@ -242,7 +244,7 @@ namespace app
         float notice_scale{1.0F};
         std::uint64_t notice_unavailable{};
         std::shared_ptr<std::vector<openxmb::integrations::OverlayInput>> overlay_input=std::make_shared<std::vector<openxmb::integrations::OverlayInput>>();
-        bool overlay_dismiss{},overlay_return{},overlay_return_after_dismiss{},screenshot_status{},screenshot_passive_notice{};
+        bool overlay_dismiss{},overlay_return{},overlay_return_after_dismiss{};
         std::chrono::steady_clock::time_point overlay_opened_at{};
 #ifdef _WIN32
         // Authoritative Windows XInput fallback while In-Game XMB overlay is
@@ -297,7 +299,6 @@ namespace app
             }
         } overlay_xinput;
 #endif
-        std::optional<std::chrono::steady_clock::time_point> screenshot_status_started;
         std::chrono::steady_clock::time_point gameboot_topmost_at{};
         bool initial_focus_claimed{};
         struct PendingCapture {
@@ -343,6 +344,9 @@ namespace app
         std::string youtube_latest_tag;
         bool youtube_update_checked{false};
         bool youtube_update_prompted{false};
+        openxmb::desktop::AsyncJob<openxmb::desktop::updater::UpdateCheckResult> system_update_job;
+        std::chrono::steady_clock::time_point system_update_next_check{};
+        std::string system_update_notified_version;
         std::string known_session_id, pending_notice, hotkey_setting;
         std::string quitting_session;
         std::optional<std::chrono::steady_clock::time_point> window_unavailable_since;
@@ -971,6 +975,50 @@ namespace app
             emplace_overlay<app::startup_overlay>();
         }
         reload_trophy_sound();
+        openxmb::desktop::updater::finalize_post_update_cleanup(config::CONFIG.exe_directory);
+        // Headless visual harness previews for unified PS3 toast & System Update screens
+        if(win->config.headless) {
+            if(const char* toast_env = std::getenv("OPENXMB_PREVIEW_TOAST"); toast_env && *toast_env) {
+                const std::string_view kind(toast_env);
+                if(kind == "friend") {
+                    static_cast<void>(games->trophy_notices.push_social({{}, "Marcus is now online.",
+                        config::CONFIG.resolve_icon(config::CONFIG.asset_directory / "icons/theme/icon_friend.png")}));
+                } else if(kind == "screenshot") {
+                    static_cast<void>(games->trophy_notices.push_social({{}, "Screenshot saved",
+                        config::CONFIG.resolve_icon(config::CONFIG.asset_directory / "icons/actions/screenshot.png")}));
+                } else if(kind == "update") {
+                    static_cast<void>(games->trophy_notices.push_social({{}, "A new system software update is available.",
+                        config::CONFIG.resolve_icon(config::CONFIG.asset_directory / "icons/theme/icon_update.png")}));
+                } else if(kind == "trophy") {
+                    static_cast<void>(games->trophy_notices.push_social({"RPCS3 trophy earned", "The First Step",
+                        config::CONFIG.resolve_icon(config::CONFIG.asset_directory / "icons/theme/icon_trophy.png")}));
+                }
+                games->trophy_notices.start(app::session_xmb::seconds() - 1.5);
+            }
+            if(const char* upd_env = std::getenv("OPENXMB_PREVIEW_UPDATE"); upd_env && *upd_env) {
+                const std::string_view kind(upd_env);
+                const auto upd_icon = config::CONFIG.resolve_icon(config::CONFIG.asset_directory / "icons/theme/icon_update.png");
+                if(kind == "downloading") {
+                    emplace_overlay<app::system_update_overlay>(app::system_update_overlay::PreviewSpec{
+                        "0.4.0-beta.5", "Downloading...", 0.42, 5400000, 12800000});
+                } else if(kind == "installing") {
+                    emplace_overlay<app::system_update_overlay>(app::system_update_overlay::PreviewSpec{
+                        "0.4.0-beta.5", "Installing...", 0.74, 0, 0});
+                } else if(kind == "available") {
+                    auto* dlg = emplace_overlay<app::message_overlay>(
+                        "System Update",
+                        "The latest version of the system software is 0.4.0-beta.5.\nData size: 12.2 MB (Delta update)\n\nDo you want to download and install this update?",
+                        std::vector<std::string>{"Accept", "Cancel"});
+                    dlg->set_icon(upd_icon);
+                } else if(kind == "uptodate") {
+                    auto* dlg = emplace_overlay<app::message_overlay>(
+                        "System Update",
+                        "The system software is up to date.\n\nThe latest version of the system software has already been installed.",
+                        std::vector<std::string>{"OK"});
+                    dlg->set_icon(upd_icon);
+                }
+            }
+        }
         fixed_components_loaded = true;
     }
 
@@ -2383,47 +2431,41 @@ namespace app
         // One compact banner for every surface. Coordinates are framebuffer
         // pixels of the current target extent; scale maps 1080p typography.
         const float notice_alpha=games->trophy_notices.opacity(app::session_xmb::seconds(),config::CONFIG.enabled("power.reduced.motion",false));
-        const auto draw_trophy_notice=[&](float x,float y,float w,float h,float scale) {
+        const auto draw_trophy_notice=[&](float x,float y,float w,float h,float scale,bool fit_width) {
             const auto* entry=games->trophy_notices.current();
             if(!entry||notice_alpha<=0.0F)return;
             const auto& earned=entry->event.achievement;
             const auto& art=games->trophy_art;
-            const auto& icon=entry->social?entry->social->icon:earned.icon;
+            auto icon=entry->social?entry->social->icon:earned.icon;
+            if(!entry->social&&icon.empty())icon=config::CONFIG.resolve_icon(config::CONFIG.asset_directory/"icons/theme/icon_trophy.png");
             const bool art_slot=art.serial==entry->serial&&!icon.empty()&&!art.failed;
             // loaded is read only after the upload future has ended.
             const texture* const image=art_slot&&art.image&&!art.ready.valid()&&art.image->loaded?art.image.get():nullptr;
             if(entry->social) {
-                trophy_notice_view::draw(renderer,trophy_notice_view::Notice<texture,glm::vec4>{entry->social->label,{},{1,1,1,notice_alpha},entry->social->title,art_slot,image},
-                    notice_alpha,x,y,w,h,scale);
+                const trophy_notice_view::Notice<texture,glm::vec4> notice{entry->social->label,{},{1,1,1,notice_alpha},entry->social->title,art_slot,image};
+                float draw_x=x,draw_w=w;
+                if(fit_width) {
+                    const float right=x+w;
+                    draw_w=trophy_notice_view::preferred_width(renderer,notice,h,scale,w*0.64F,w*1.12F);
+                    draw_x=std::max(0.0F,right-draw_w);
+                }
+                trophy_notice_view::draw(renderer,notice,notice_alpha,draw_x,y,draw_w,h,scale);
                 return;
             }
             const auto label=::openxmb::localization::shell_locale::translate("RPCS3 trophy earned");
             const auto grade=::openxmb::localization::shell_locale::translate(trophy_detail::grade(earned.grade));
-            trophy_notice_view::draw(renderer,trophy_notice_view::Notice<texture,glm::vec4>{label,grade,trophy_detail::grade_colour(earned.grade,notice_alpha),earned.title,art_slot,image},
-                notice_alpha,x,y,w,h,scale);
+            const trophy_notice_view::Notice<texture,glm::vec4> notice{label,grade,trophy_detail::grade_colour(earned.grade,notice_alpha),earned.title,art_slot,image};
+            float draw_x=x,draw_w=w;
+            if(fit_width) {
+                const float right=x+w;
+                draw_w=trophy_notice_view::preferred_width(renderer,notice,h,scale,w*0.64F,w*1.12F);
+                draw_x=std::max(0.0F,right-draw_w);
+            }
+            trophy_notice_view::draw(renderer,notice,notice_alpha,draw_x,y,draw_w,h,scale);
         };
         if(games->notice&&games->notice->active()) {
-            // The passive host's framebuffer is exactly the banner.
-            if(games->screenshot_passive_notice && games->screenshot_status) {
-                const auto now = std::chrono::steady_clock::now();
-                if(!games->screenshot_status_started) games->screenshot_status_started = now;
-                const float elapsed = std::chrono::duration<float>(now - *games->screenshot_status_started).count();
-                const float fade_in = std::clamp(elapsed / 0.18F, 0.0F, 1.0F);
-                const float fade_out = std::clamp((3.0F - elapsed) / 0.28F, 0.0F, 1.0F);
-                const float alpha = fade_in * fade_out;
-                const float h = static_cast<float>(renderer.frame_size.height);
-                const float s = games->notice_scale;
-                renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.06F, 0.07F, 0.10F, 0.86F * alpha});
-                renderer.draw_text_pixels(::openxmb::localization::shell_locale::translate("Screenshot saved"),
-                    24.0F * s, h * 0.58F, 24.0F * s, {1.0F, 1.0F, 1.0F, alpha}, 0.7F);
-                if(elapsed >= 3.0F) {
-                    games->screenshot_status = false;
-                    games->screenshot_passive_notice = false;
-                    games->screenshot_status_started.reset();
-                }
-                return;
-            }
-            draw_trophy_notice(0,0,static_cast<float>(renderer.frame_size.width),static_cast<float>(renderer.frame_size.height),games->notice_scale);
+            // The passive host's framebuffer is exactly the unified PS3 toast banner.
+            draw_trophy_notice(0,0,static_cast<float>(renderer.frame_size.width),static_cast<float>(renderer.frame_size.height),games->notice_scale,false);
             return;
         }
         const bool session_transition=ingame_mode&&games->overlay&&games->overlay->active();
@@ -2533,19 +2575,10 @@ namespace app
 
         }
 
-        if(games->screenshot_status && overlays.empty()) {
-            if(!games->screenshot_status_started)games->screenshot_status_started=now;
-            if(now-*games->screenshot_status_started<std::chrono::seconds(3)) {
-                const auto width=static_cast<float>(renderer.frame_size.width),height=static_cast<float>(renderer.frame_size.height);
-                const auto scale=std::min(width/1920.0F,height/1080.0F);
-                renderer.draw_rect({0.70F,0.13F},{0.27F,0.06F},{0,0,0,0.65F});
-                renderer.draw_text_pixels(::openxmb::localization::shell_locale::translate("Screenshot saved"),width*0.715F,height*0.170F,26*scale,{1,1,1,1},0.7F);
-            } else {games->screenshot_status=false;games->screenshot_status_started.reset();}
-        }
-        if(games->trophy_notices.started()&&!games->screenshot_status&&overlays.empty()&&!old_overlay) {
+        if(games->trophy_notices.started()&&overlays.empty()&&!old_overlay) {
             const auto width=static_cast<float>(renderer.frame_size.width),height=static_cast<float>(renderer.frame_size.height);
             const auto& frame=openxmb::xmb::trophy_notice_frame;
-            draw_trophy_notice(width*frame.x,height*frame.y,width*frame.width,height*frame.height,std::min(width/1920.0F,height/1080.0F));
+            draw_trophy_notice(width*frame.x,height*frame.y,width*frame.width,height*frame.height,std::min(width/1920.0F,height/1080.0F),true);
         }
         bool enable_cursor = false;
         for(unsigned int i=overlay_begin; i < overlays.size(); i++) {
@@ -3958,7 +3991,8 @@ namespace app
                 // Submitted frames may still sample the retiring artwork.
                 if(art.image&&art.image->loaded)win->waitIdle();
                 art.image.reset();art.ready={};art.failed=false;art.serial=serial;
-                const auto icon=current?(current->social?current->social->icon:current->event.achievement.icon):std::filesystem::path{};
+                auto icon=current?(current->social?current->social->icon:current->event.achievement.icon):std::filesystem::path{};
+                if(current&&!current->social&&icon.empty())icon=config::CONFIG.resolve_icon(config::CONFIG.asset_directory/"icons/theme/icon_trophy.png");
                 if(current&&!icon.empty()) {
                     std::error_code error;
                     if(std::filesystem::is_regular_file(icon,error)&&!error) {
@@ -3972,18 +4006,15 @@ namespace app
             }
             const bool shell_visible=win->config.headless||(games->overlay&&games->overlay->active())||shell_focused();
             const bool capture_busy=games->screenshot_requested||games->pending_capture.has_value();
-            const bool screenshot_passive_due = games->screenshot_status && !shell_visible && !games->shell_focus_requested && !capture_busy;
-            const bool passive_due=(current||screenshot_passive_due)&&!shell_visible&&!games->shell_focus_requested&&!capture_busy&&(screenshot_passive_due||serial!=games->notice_unavailable);
-            if(!passive_due) { games->screenshot_passive_notice = false; close_notice(); }
-            if(current&&shell_visible&&overlays.empty()&&!old_overlay&&!games->screenshot_status)notices.start(now);
+            const bool passive_due=current&&!shell_visible&&!games->shell_focus_requested&&!capture_busy&&serial!=games->notice_unavailable;
+            if(!passive_due)close_notice();
+            if(current&&shell_visible&&overlays.empty()&&!old_overlay)notices.start(now);
             if(passive_due) {
-                games->screenshot_passive_notice = screenshot_passive_due;
                 // An unavailable host drains its notice instead of holding it.
                 const auto unavailable=[&](std::string_view reason) {
                     spdlog::warn("Passive notice unavailable: {}",reason);
                     close_notice();
-                    if(games->screenshot_passive_notice) { games->screenshot_status = false; games->screenshot_passive_notice = false; }
-                    else { games->notice_unavailable=serial; notices.start(now); }
+                    games->notice_unavailable=serial;notices.start(now);
                 };
                 if(!games->notice||!games->notice->active()) {
                     std::optional<openxmb::integrations::OverlayBounds> monitor;
@@ -4012,7 +4043,7 @@ namespace app
                 else if(games->notice->display_changed())close_notice();
                 else if(games->notice->presented())notices.start(now);
             }
-            const bool notice_visible=shell_visible?(overlays.empty()&&!old_overlay&&!games->screenshot_status):
+            const bool notice_visible=shell_visible?(overlays.empty()&&!old_overlay):
                 (games->notice&&games->notice->active()&&games->notice->presented());
             if(openxmb::xmb::trophy_notice_sound_ready(notices,games->trophy_origin,notice_visible,capture_busy,games->notice_unavailable))
                 static_cast<void>(games->trophy_sound.play_once(serial));
@@ -4093,7 +4124,8 @@ namespace app
                 }
                 }
                 if(captured) {
-                    games->screenshot_status=true;games->screenshot_status_started.reset();
+                    const auto shot_icon=config::CONFIG.resolve_icon(config::CONFIG.asset_directory/"icons/actions/screenshot.png");
+                    static_cast<void>(games->trophy_notices.push_social({{},::openxmb::localization::shell_locale::translate("Screenshot saved"),shot_icon}));
                     games->shell_is_session_xmb=false;games->launched_minimized=true;
                 } else if(captured.state==openxmb::integrations::CaptureState::pending && std::chrono::steady_clock::now()<request->deadline) {
                     games->pending_capture=*request;
@@ -4200,14 +4232,73 @@ namespace app
             if(const auto at=title.find("{0}");at!=std::string::npos)title.replace(at,3,event.name);
             if(const auto at=title.find("{1}");at!=std::string::npos)title.replace(at,3,event.game);
             std::filesystem::path icon;
-            if(const auto found=snapshot.avatars.find(event.friend_id);found!=snapshot.avatars.end())icon=found->second;
-            static_cast<void>(games->trophy_notices.push_social({tr("Steam"),std::move(title),std::move(icon)}));
+            std::error_code icon_err;
+            if(const auto found=snapshot.avatars.find(event.friend_id);
+               found!=snapshot.avatars.end() && std::filesystem::is_regular_file(found->second,icon_err) && !icon_err)
+                icon=found->second;
+            else
+                icon=config::CONFIG.resolve_icon(config::CONFIG.asset_directory/"icons/theme/icon_friend.png");
+            // Single-line PS3 style notification ("Alex is now online." / "Alex started Elden Ring.")
+            static_cast<void>(games->trophy_notices.push_social({{},std::move(title),std::move(icon)}));
         }
+    }
+
+    void shell::start_system_update() {
+        const auto ch = openxmb::desktop::updater::parse_update_channel(
+            config::CONFIG.preference("update.channel", "Default"));
+        emplace_overlay<app::system_update_overlay>(ch);
+    }
+
+    void shell::request_quit() {
+        SDL_Event quit{};
+        quit.type = SDL_QUIT;
+        SDL_PushEvent(&quit);
     }
 
     void shell::tick_games() {
         tick_discord_presence();
         tick_friends();
+        // Silent background system update check: once after startup idle, then every 24h
+        // when no game is running, respecting Settings -> System Update -> Automatic Updates.
+        if(!win->config.headless && !games->sessions.active_session() &&
+           config::CONFIG.preference("update.automatic", "Notify Only") != "Off") {
+            const auto now_upd = std::chrono::steady_clock::now();
+            if(games->system_update_next_check.time_since_epoch().count() == 0) {
+                games->system_update_next_check = now_upd + std::chrono::seconds(12);
+            }
+            if(games->system_update_job.ready()) {
+                try {
+                    const auto res = games->system_update_job.get();
+                    if(res.ok && res.update_available && res.release &&
+                       res.release->version != games->system_update_notified_version) {
+                        games->system_update_notified_version = res.release->version;
+                        const auto icon = config::CONFIG.resolve_icon(config::CONFIG.asset_directory / "icons/theme/icon_update.png");
+                        static_cast<void>(games->trophy_notices.push_social({
+                            {},
+                            ::openxmb::localization::shell_locale::translate("A new system software update is available."),
+                            icon}));
+                    }
+                } catch(...) {}
+                games->system_update_next_check = now_upd + std::chrono::hours(24);
+            } else if(!games->system_update_job.running() && now_upd >= games->system_update_next_check) {
+                games->system_update_next_check = now_upd + std::chrono::hours(24);
+                const auto ch = openxmb::desktop::updater::parse_update_channel(
+                    config::CONFIG.preference("update.channel", "Default"));
+                games->system_update_job.start([ch](std::stop_token stop) {
+                    using namespace openxmb::desktop;
+                    updater::UpdateCheckOptions opts;
+                    opts.channel = ch;
+                    HttpTransport transport = [stop](const HttpRequest& req) {
+                        HttpRequest r = req;
+                        r.progress = [stop, prev = req.progress](std::uint64_t d, std::uint64_t t) {
+                            return !stop.stop_requested() && (!prev || prev(d, t));
+                        };
+                        return http_get(r);
+                    };
+                    return updater::check_for_system_update(opts, transport);
+                });
+            }
+        }
         // Discovery/import and full-menu texture rebuilds must not interrupt
         // an in-game frame or consume its entrance animation on the UI thread.
         if(games->sessions.active_session())return;

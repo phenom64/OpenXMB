@@ -31,6 +31,9 @@ inline std::string trophy_sound_file_label(std::string_view path) {
 }
 inline const std::vector<Entry>& entries() {
     static const std::vector<Entry> data{
+        {"System Update","system.update.internet","Update via Internet","Check GitHub Releases and download the latest OpenXMB system software."},
+        {"System Update","update.channel","Update Channel","Choose Default (stable releases; follows betas while only prereleases exist) or Prerelease.",{"Default","Prerelease"}},
+        {"System Update","update.automatic","Automatic Updates","Check silently on startup and every 24 hours when idle.",{"Notify Only","On","Off"}},
         {"Theme","theme.install","Install Theme","Import a theme archive or theme folder."},
         {"Theme","theme.wallpaper","Background File","Choose a photo or video background."},
         {"Theme","theme.icon.style","Icon Style","Choose the icon material.",{"default","flat"}},
@@ -153,9 +156,16 @@ inline void populate(openxmb::xmb::Catalog& catalog,
     using namespace openxmb::xmb;
     auto& root=catalog.nodes.at("category.settings");
     root.children={"category.settings.system.update","category.settings.theme.settings"};root.default_selection=1;
-    catalog.nodes.at("category.settings.system.update").action_id="desktop.system.update";
+    {
+        auto& upd=catalog.nodes.at("category.settings.system.update");
+        upd.kind=NodeKind::menu;
+        upd.action_id="navigate.children";
+        upd.children.clear();
+    }
     for(const auto& entry:entries()) {
-        const auto group=entry.group=="Theme"?std::string{"category.settings.theme.settings"}:"category.settings.desktop."+entry.group;
+        const auto group=entry.group=="Theme"?std::string{"category.settings.theme.settings"}
+            :(entry.group=="System Update"?std::string{"category.settings.system.update"}
+            :"category.settings.desktop."+entry.group);
         if(!catalog.nodes.contains(group)) {
             CatalogNode node;node.id=group;node.kind=NodeKind::menu;node.label_key=group+".label";
             const std::vector<std::pair<std::string,std::string>> icons{

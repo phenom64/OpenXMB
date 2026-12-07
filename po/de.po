@@ -5872,3 +5872,87 @@ msgstr "Das gespielte Spiel in deinem Discord-Profil anzeigen."
 
 msgid "Environment variable containing your Steam Web API key."
 msgstr "Umgebungsvariable mit deinem Steam-Web-API-Schlüssel."
+
+msgid "Update Channel"
+msgstr "Aktualisierungskanal"
+
+msgid "Prerelease"
+msgstr "Vorabversion"
+
+msgid "Automatic Updates"
+msgstr "Automatische Updates"
+
+msgid "Notify Only"
+msgstr "Nur benachrichtigen"
+
+msgid "Check for system software updates over the Internet."
+msgstr "Über das Internet nach System-Software-Aktualisierungen suchen."
+
+msgid "Choose stable releases (Default) or beta prerelease builds."
+msgstr "Stabile Versionen (Standard) oder Beta-Vorabversionen auswählen."
+
+msgid "Check for system software updates automatically in the background."
+msgstr "Im Hintergrund automatisch nach System-Software-Aktualisierungen suchen."
+
+msgid "Checking for updates..."
+msgstr "Suche nach Aktualisierungen..."
+
+msgid "The latest version of the system software is"
+msgstr "Die neueste Version der System-Software ist"
+
+msgid "Data size:"
+msgstr "Datengröße:"
+
+msgid "Delta update"
+msgstr "Delta-Aktualisierung"
+
+msgid "Full package"
+msgstr "Vollständiges Paket"
+
+msgid "Do you want to download and install this update?"
+msgstr "Möchtest du diese Aktualisierung herunterladen und installieren?"
+
+msgid "System Software Version"
+msgstr "System-Software-Version"
+
+msgid "Downloading..."
+msgstr "Herunterladen..."
+
+msgid "Verifying update data..."
+msgstr "Aktualisierungsdaten werden überprüft..."
+
+msgid "Applying delta patch..."
+msgstr "Delta-Patch wird angewendet..."
+
+msgid "Installing..."
+msgstr "Installieren..."
+
+msgid "Do not turn off the system."
+msgstr "Schalte das System nicht aus."
+
+msgid "The system software update is complete.\nThe system will restart to apply the update."
+msgstr "Die System-Software-Aktualisierung ist abgeschlossen.\nDas System wird neu gestartet, um die Aktualisierung anzuwenden."
+
+msgid "Restart Now"
+msgstr "Jetzt neu starten"
+
+msgid "Later"
+msgstr "Später"
+
+msgid "A new system software update is available."
+msgstr "Eine neue System-Software-Aktualisierung ist verfügbar."
+
+msgid "An error occurred while checking for updates.\n(8002F14E)"
+msgstr "Bei der Suche nach Aktualisierungen ist ein Fehler aufgetreten.\n(8002F14E)"
+
+msgid "An error occurred during the update operation.\n(8002F157)"
+msgstr "Während des Aktualisierungsvorgangs ist ein Fehler aufgetreten.\n(8002F157)"
+
+msgid "The update package has been downloaded to:"
+msgstr "Das Aktualisierungspaket wurde heruntergeladen nach:"
+
+msgid "Install this package to complete the update."
+msgstr "Installiere dieses Paket, um die Aktualisierung abzuschließen."
+
+msgid "Screenshot saved"
+msgstr "Screenshot gespeichert"

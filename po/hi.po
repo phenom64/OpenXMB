@@ -5870,3 +5870,87 @@ msgstr "आप जो गेम खेल रहे हैं उसे अप�
 
 msgid "Environment variable containing your Steam Web API key."
 msgstr "आपकी Steam Web API कुंजी वाला एनवायरनमेंट वेरिएबल।"
+
+msgid "Update Channel"
+msgstr "अपडेट चैनल"
+
+msgid "Prerelease"
+msgstr "प्री-रिलीज़"
+
+msgid "Automatic Updates"
+msgstr "स्वचालित अपडेट"
+
+msgid "Notify Only"
+msgstr "केवल सूचित करें"
+
+msgid "Check for system software updates over the Internet."
+msgstr "इंटरनेट के माध्यम से सिस्टम सॉफ़्टवेयर अपडेट की जांच करें।"
+
+msgid "Choose stable releases (Default) or beta prerelease builds."
+msgstr "स्थिर रिलीज़ (डिफ़ॉल्ट) या बीटा प्री-रिलीज़ बिल्ड चुनें।"
+
+msgid "Check for system software updates automatically in the background."
+msgstr "पृष्ठभूमि में स्वचालित रूप से सिस्टम सॉफ़्टवेयर अपडेट की जांच करें।"
+
+msgid "Checking for updates..."
+msgstr "अपडेट की जांच हो रही है..."
+
+msgid "The latest version of the system software is"
+msgstr "सिस्टम सॉफ़्टवेयर का नवीनतम संस्करण है"
+
+msgid "Data size:"
+msgstr "डेटा आकार:"
+
+msgid "Delta update"
+msgstr "डेल्टा अपडेट"
+
+msgid "Full package"
+msgstr "पूर्ण पैकेज"
+
+msgid "Do you want to download and install this update?"
+msgstr "क्या आप इस अपडेट को डाउनलोड और इंस्टॉल करना चाहते हैं?"
+
+msgid "System Software Version"
+msgstr "सिस्टम सॉफ़्टवेयर संस्करण"
+
+msgid "Downloading..."
+msgstr "डाउनलोड हो रहा है..."
+
+msgid "Verifying update data..."
+msgstr "अपडेट डेटा सत्यापित किया जा रहा है..."
+
+msgid "Applying delta patch..."
+msgstr "डेल्टा पैच लागू किया जा रहा है..."
+
+msgid "Installing..."
+msgstr "इंस्टॉल हो रहा है..."
+
+msgid "Do not turn off the system."
+msgstr "सिस्टम को बंद न करें।"
+
+msgid "The system software update is complete.\nThe system will restart to apply the update."
+msgstr "सिस्टम सॉफ़्टवेयर अपडेट पूरा हो गया है।\nअपडेट लागू करने के लिए सिस्टम पुनः आरंभ होगा।"
+
+msgid "Restart Now"
+msgstr "अभी पुनः आरंभ करें"
+
+msgid "Later"
+msgstr "बाद में"
+
+msgid "A new system software update is available."
+msgstr "एक नया सिस्टम सॉफ़्टवेयर अपडेट उपलब्ध है।"
+
+msgid "An error occurred while checking for updates.\n(8002F14E)"
+msgstr "अपडेट की जांच करते समय एक त्रुटि हुई।\n(8002F14E)"
+
+msgid "An error occurred during the update operation.\n(8002F157)"
+msgstr "अपडेट संचालन के दौरान एक त्रुटि हुई।\n(8002F157)"
+
+msgid "The update package has been downloaded to:"
+msgstr "अपडेट पैकेज यहाँ डाउनलोड किया गया है:"
+
+msgid "Install this package to complete the update."
+msgstr "अपडेट पूरा करने के लिए इस पैकेज को इंस्टॉल करें।"
+
+msgid "Screenshot saved"
+msgstr "स्क्रीनशॉट सहेजा गया"

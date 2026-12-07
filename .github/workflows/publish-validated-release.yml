@@ -46,6 +46,35 @@ jobs:
           github-token: ${{ github.token }}
           merge-multiple: true
           path: dist/release
+      - name: Build signed System Update manifests (when signing key secret is configured)
+        env:
+          OPENXMB_UPDATE_SIGNING_KEY: ${{ secrets.OPENXMB_UPDATE_SIGNING_KEY }}
+        run: |
+          if [ -z "${OPENXMB_UPDATE_SIGNING_KEY:-}" ]; then
+            echo "OPENXMB_UPDATE_SIGNING_KEY not set; skipping signed update manifest generation."
+            exit 0
+          fi
+          VERSION="$(cat VERSION)"
+          BASE_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}"
+          NOTES_FILE="docs/releases/v${VERSION}.md"
+          [ -f "$NOTES_FILE" ] || NOTES_FILE=""
+          for pkg in dist/release/*.zip dist/release/*-linux-x86_64.tar.gz; do
+            [ -f "$pkg" ] || continue
+            case "$pkg" in
+              *windows-x86_64*.zip) PLAT="windows-x86_64" ;;
+              *linux-x86_64*.tar.gz) PLAT="linux-x86_64" ;;
+              *macos-arm64*.*) PLAT="macos-arm64" ;;
+              *macos-x86_64*.*) PLAT="macos-x86_64" ;;
+              *) continue ;;
+            esac
+            python3 scripts/ci/update_manifest.py build \
+              --version "$VERSION" \
+              --platform "$PLAT" \
+              --package "$pkg" \
+              --base-url "$BASE_URL" \
+              ${NOTES_FILE:+--notes "$NOTES_FILE"} \
+              --out dist/release
+          done
       - name: Verify artifacts and publish the completed release
         env:
           GH_TOKEN: ${{ github.token }}
