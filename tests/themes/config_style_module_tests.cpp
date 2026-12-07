@@ -203,6 +203,19 @@ int main() {
     b.reset_to_defaults();require(b.music_path()==demo/"Music","forced home survives settings reset");
     b.forcedMediaDirectory.clear();
     require(b.music_path()==b.musicPath&&b.pictures_path()==b.picturesPath&&b.videos_path()==b.videosPath,"normal configured folders restored without override");
+    {
+      // --fresh: media folders are empty ones inside the session, never the user's own.
+      scoped_environment session;session.set("OPENXMB_DATA_DIR",(root/"fresh session"/"data").string());
+      config::config throwaway;throwaway.freshSession=true;throwaway.profileConfigPath=root/"fresh session"/"config.json";throwaway.load();
+      const auto media=root/"fresh session"/"data"/"media";
+      require(throwaway.initialSetupRequired,"a fresh session starts in Initial Setup");
+      require(throwaway.music_path()==media/"Music"&&throwaway.pictures_path()==media/"Pictures"&&throwaway.videos_path()==media/"Videos","fresh session uses its own media folders");
+      require(fs::is_directory(media/"Music")&&fs::is_empty(media/"Music"),"fresh session media folders exist and are empty");
+      throwaway.forcedMediaDirectory=demo;
+      require(throwaway.music_path()==demo/"Music","--force-dir still applies in a fresh session");
+      throwaway.forcedMediaDirectory.clear();throwaway.reset_to_defaults();
+      require(throwaway.freshSession&&throwaway.musicPath==media/"Music","settings reset keeps the fresh session");
+    }
     fs::remove_all(root);std::cout<<"Config styles: "<<checks<<" checks passed\n";return 0;
   } catch(const std::exception& error){fs::remove_all(root);std::cerr<<error.what()<<'\n';return 1;}
 }

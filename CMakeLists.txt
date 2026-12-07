@@ -149,9 +149,6 @@ set(OPENXMB_XMB_WEB_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../xmb-web" CACHE PATH
 set(HWACCEL "auto" CACHE STRING "Preferred hardware video decode backend")
 set_property(CACHE HWACCEL PROPERTY STRINGS auto off vaapi d3d11 videotoolbox)
 
-# Interface/FX debug overlays (fonts, UI visuals)
-option(INTERFACE_FX_DEBUG "Enable interface/UI graphics debug overlays" OFF)
-
 # Set color for ENABLE_BROWSER
 if(ENABLE_BROWSER)
     set(BROWSER_COLOR "${COLOR_GREEN}")
@@ -180,14 +177,7 @@ else()
     set(LIBRETRO_COLOR "${COLOR_RED}")
 endif()
 
-# Set color for INTERFACE_FX_DEBUG
-if(INTERFACE_FX_DEBUG)
-    set(DEBUG_COLOR "${COLOR_GREEN}")
-else()
-    set(DEBUG_COLOR "${COLOR_RED}")
-endif()
-
-message(STATUS "${COLOR_YELLOW}Enabled features: ${COLOR_RESET}BROWSER=${BROWSER_COLOR}${ENABLE_BROWSER}${COLOR_RESET} VIDEO=${VIDEO_PLAYER_COLOR}${ENABLE_VIDEO_PLAYER}${COLOR_RESET} DISC=${DISC_MEDIA_COLOR}${ENABLE_DISC_MEDIA}${COLOR_RESET} LIBRETRO=${LIBRETRO_COLOR}${ENABLE_LIBRETRO}${COLOR_RESET} HWACCEL=${HWACCEL}${COLOR_RESET} DEBUG=${DEBUG_COLOR}${INTERFACE_FX_DEBUG}${COLOR_RESET}")
+message(STATUS "${COLOR_YELLOW}Enabled features: ${COLOR_RESET}BROWSER=${BROWSER_COLOR}${ENABLE_BROWSER}${COLOR_RESET} VIDEO=${VIDEO_PLAYER_COLOR}${ENABLE_VIDEO_PLAYER}${COLOR_RESET} DISC=${DISC_MEDIA_COLOR}${ENABLE_DISC_MEDIA}${COLOR_RESET} LIBRETRO=${LIBRETRO_COLOR}${ENABLE_LIBRETRO}${COLOR_RESET} HWACCEL=${HWACCEL}${COLOR_RESET}")
 
 set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 set(CMAKE_CXX_STANDARD 23)
@@ -579,7 +569,6 @@ set(XMS_MODULE_SOURCES
   src/xmb/renderer/status_bar_renderer.cppm
   src/utils.cppm
 )
-list(APPEND XMS_MODULE_SOURCES src/debug.cppm)
 
 if(ENABLE_VIDEO_PLAYER)
   list(APPEND XMS_MODULE_SOURCES src/programs/video_player.cppm)
@@ -816,7 +805,7 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   add_test(NAME openxmb_startup_version COMMAND XMS --version)
   set_tests_properties(openxmb_startup_help openxmb_startup_version PROPERTIES
     TIMEOUT 30 ENVIRONMENT "OPENXMB_STARTUP_TRACE=1" LABELS "startup")
-  set_tests_properties(openxmb_startup_help PROPERTIES PASS_REGULAR_EXPRESSION "--open-panel")
+  set_tests_properties(openxmb_startup_help PROPERTIES PASS_REGULAR_EXPRESSION "--fresh.*--list-displays.*--system-info")
   set_tests_properties(openxmb_startup_version PROPERTIES PASS_REGULAR_EXPRESSION "${OPENXMB_RELEASE_VERSION}")
 
   function(openxmb_configure_native_test target_name)
@@ -1093,11 +1082,6 @@ foreach(stage IN ITEMS vert frag)
     APPEND DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/flow_scene.glsl")
 endforeach()
 target_include_directories(XMS PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/shaders)
-
-# Wire the interface/FX debug option to a preprocessor define usable in code
-if(INTERFACE_FX_DEBUG)
-  target_compile_definitions(XMS PRIVATE IFXDEBUG=1)
-endif()
 
 # =============================================================================
 # --- Installation ---

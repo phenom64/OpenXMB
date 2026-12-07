@@ -8,7 +8,6 @@ WIDTH=${OPENXMB_RENDER_SMOKE_WIDTH:-640}
 HEIGHT=${OPENXMB_RENDER_SMOKE_HEIGHT:-360}
 WAIT_SECONDS=${OPENXMB_RENDER_SMOKE_WAIT_SECONDS:-12}
 MIN_NONBLANK_RATIO=${OPENXMB_RENDER_SMOKE_MIN_NONBLANK_RATIO:-0.01}
-MIN_YELLOW_PIXELS=${OPENXMB_RENDER_SMOKE_MIN_YELLOW_PIXELS:-20}
 MAX_READY_SECONDS=${OPENXMB_RENDER_SMOKE_MAX_READY_SECONDS:-0}
 KEEP_OUTPUT=${OPENXMB_RENDER_SMOKE_KEEP_OUTPUT:-0}
 OUTPUT_DIR=${OPENXMB_RENDER_SMOKE_OUTPUT_DIR:-}
@@ -132,7 +131,6 @@ mkdir -p "$DATA_DIR"
 export OPENXMB_CONFIG="$CONFIG"
 export OPENXMB_CONFIG_READ_ONLY=1
 export OPENXMB_DATA_DIR="$DATA_DIR"
-export OPENXMB_IFXDEBUG=1
 export SDL_AUDIODRIVER=${SDL_AUDIODRIVER:-dummy}
 
 capture_frame() {
@@ -175,15 +173,14 @@ capture_frame() {
 
 CHECKER="$ROOT_DIR/scripts/render-image-check.py"
 LOG="$RUN_DIR/openxmb.log"
-SHOT="$RUN_DIR/original-interfacefx.png"
+SHOT="$RUN_DIR/original-shell.png"
 CHECK_LOG="$RUN_DIR/image-check.log"
 START_SECONDS=$(date +%s)
 DEADLINE=$((START_SECONDS + WAIT_SECONDS))
 
 (
     cd "$RUN_DIR"
-    "$APP" --width "$WIDTH" --height "$HEIGHT" --no-fullscreen \
-        --background-only --interfacefx-debug >"$LOG" 2>&1
+    "$APP" --width "$WIDTH" --height "$HEIGHT" --windowed >"$LOG" 2>&1
 ) &
 APP_PID=$!
 
@@ -200,9 +197,7 @@ while [ "$(date +%s)" -le "$DEADLINE" ]; do
     if capture_frame "$SHOT"; then
         CAPTURE_STATUS=0
         if python3 "$CHECKER" "$SHOT" \
-            --min-nonblank-ratio "$MIN_NONBLANK_RATIO" \
-            --require-yellow \
-            --min-yellow-pixels "$MIN_YELLOW_PIXELS" >"$CHECK_LOG" 2>&1; then
+            --min-nonblank-ratio "$MIN_NONBLANK_RATIO" >"$CHECK_LOG" 2>&1; then
             CHECK_STATUS=0
             READY_SECONDS=$(( $(date +%s) - START_SECONDS ))
             break

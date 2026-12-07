@@ -160,6 +160,13 @@ export namespace config
             std::filesystem::path   videosPath;
             // Command-line home/library root; never serialised into profile settings.
             std::filesystem::path   forcedMediaDirectory;
+            // --fresh: a throwaway first-boot session. Media folders and
+            // VacuumTube installed outside OpenXMB's data are not looked for.
+            bool                    freshSession = false;
+            // Command-line window placement for this run; overrides the saved
+            // display.monitor and display.mode without changing them.
+            int                     forcedDisplayIndex = -1;
+            std::string             forcedDisplayMode;
             const std::filesystem::path& pictures_path() const {return media_path(0,picturesPath);}
             const std::filesystem::path& music_path() const {return media_path(1,musicPath);}
             const std::filesystem::path& videos_path() const {return media_path(2,videosPath);}

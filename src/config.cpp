@@ -461,6 +461,17 @@ config::config()
 }
 
 void set_default_user_dirs(config& cfg) {
+    if(cfg.freshSession) {
+        // Empty folders inside the throwaway session, never the user's own.
+        const char* data = std::getenv("OPENXMB_DATA_DIR");
+        const auto media = std::filesystem::path(data && *data ? data : ".") / "media";
+        cfg.picturesPath = media / "Pictures";
+        cfg.musicPath = media / "Music";
+        cfg.videosPath = media / "Videos";
+        std::error_code error;
+        for(const auto* path : {&cfg.picturesPath, &cfg.musicPath, &cfg.videosPath}) std::filesystem::create_directories(*path, error);
+        return;
+    }
 #if _WIN32
     CHAR szPath[MAX_PATH];
     if (SUCCEEDED(SHGetFolderPathA(NULL, CSIDL_MYPICTURES, NULL, 0, szPath))) cfg.picturesPath = szPath;
@@ -1446,10 +1457,16 @@ void config::reset_to_defaults() {
     const auto retained_profile = profileConfigPath;
     const auto retained_media_directory = forcedMediaDirectory;
     const auto retained_autostart = autostart;
+    const auto retained_fresh = freshSession;
+    const auto retained_display_index = forcedDisplayIndex;
+    const auto retained_display_mode = forcedDisplayMode;
     *this = config{};
     callbacks = std::move(retained_callbacks);
     profileConfigPath = retained_profile;
     forcedMediaDirectory = retained_media_directory;
+    freshSession = retained_fresh;
+    forcedDisplayIndex = retained_display_index;
+    forcedDisplayMode = retained_display_mode;
     autostart = retained_autostart;
     set_default_user_dirs(*this);
     setFontPath("default");

@@ -127,7 +127,6 @@ import sdl2;
 import openxmb.config;
 import openxmb.constants;
 import openxmb.render;
-import openxmb.debug;
 import openxmb.utils;
 import openxmb.xmb.captured_wave_renderer;
 import openxmb.xmb.canyon_visualizer;
@@ -640,7 +639,7 @@ namespace app
         // Noninteractive captures must not consume a controller used by a
         // separate visible preview. Harness events are dispatched explicitly.
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,win->config.headless?"0":"1");
-        initial_setup_active=(!win->config.headless&&config::CONFIG.initialSetupRequired)||
+        initial_setup_active=((!win->config.headless||config::CONFIG.freshSession)&&config::CONFIG.initialSetupRequired)||
             std::getenv("OPENXMB_SETUP_PAGE")||truthy_environment_flag("OPENXMB_FORCE_SETUP");
         font_render = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, device, allocator, win->swapchainExtent, win->gpuFeatures);
         try {
@@ -956,7 +955,7 @@ namespace app
         // Push startup splash overlay (plays jingle, fades text). Headless
         // runs keep their settled-scene default unless visual verification
         // explicitly opts into the real boot overlay.
-        if((!win->config.headless && config::CONFIG.initialSetupRequired) ||
+        if(((!win->config.headless || config::CONFIG.freshSession) && config::CONFIG.initialSetupRequired) ||
            std::getenv("OPENXMB_SETUP_PAGE") || truthy_environment_flag("OPENXMB_FORCE_SETUP")) {
             begin_initial_setup();
         } else if(win->config.headless && truthy_environment_flag("OPENXMB_HEADLESS_GAMEBOOT")) {
@@ -2403,21 +2402,6 @@ namespace app
                 openxmb::xmb::FirmwareGlassIconRenderer::set_active(nullptr);
             }
 
-            // Interface/FX debug overlays: draw font atlas for verification
-            if(openxmb::debug::interfacefx_debug) {
-                const auroreengine::texture* atlas = font_render->get_atlas();
-                if(atlas && atlas->loaded) {
-                    if(!openxmb::debug::interfacefx_debug_once_atlas_logged) {
-                        spdlog::info("[InterfaceFXDEBUG] Font atlas: {}x{}", atlas->width, atlas->height);
-                        openxmb::debug::interfacefx_debug_once_atlas_logged = true;
-                    }
-                    int dw = std::min(256, atlas->width);
-                    int dh = std::min(256, atlas->height);
-                    ctx.draw_image_sized(*atlas, 0.02f, 0.02f, dw, dh);
-                }
-                // Text probe: ensure font rendering path emits visible geometry
-                ctx.draw_text("InterfaceFX TEXT PROBE: The quick brown fox jumps over the lazy dog.", 0.02f, 0.14f, 0.06f, glm::vec4(1.0f, 1.0f, 0.0f, 1.0f));
-            }
             if(!background_only) {
                 render_gui(ctx);
             }
@@ -3096,7 +3080,7 @@ namespace app
 
     void shell::open_youtube() {
         openxmb::desktop::YoutubeDetectionOptions options;
-        options.data_root=openxmb::desktop::default_data_root();
+        options.data_root=openxmb::desktop::default_data_root();options.search_defaults=!config::CONFIG.freshSession;
         const auto override=config::CONFIG.preference("youtube.executable");
         if(!override.empty())options.executable_override=std::filesystem::u8path(override);
         const auto detected=openxmb::desktop::detect_youtube(options);
@@ -3189,7 +3173,7 @@ namespace app
         offer_libretro_cores(names,"Refresh the cores OpenXMB downloaded earlier to their latest builds.");
     }
     void shell::show_youtube_information() {
-        openxmb::desktop::YoutubeDetectionOptions options;options.data_root=openxmb::desktop::default_data_root();
+        openxmb::desktop::YoutubeDetectionOptions options;options.data_root=openxmb::desktop::default_data_root();options.search_defaults=!config::CONFIG.freshSession;
         const auto override=config::CONFIG.preference("youtube.executable");if(!override.empty())options.executable_override=std::filesystem::u8path(override);
         const auto detected=openxmb::desktop::detect_youtube(options);
         auto text=std::string(openxmb::desktop::youtube_information);
@@ -3518,6 +3502,7 @@ namespace app
             games->youtube_update_checked = true;
             openxmb::desktop::YoutubeDetectionOptions options;
             options.data_root = openxmb::desktop::default_data_root();
+            options.search_defaults = !config::CONFIG.freshSession;
             if(const auto detected = openxmb::desktop::detect_youtube(options);
                detected && detected.value->managed && !detected.value->version.empty() &&
                openxmb::desktop::youtube_arch() != openxmb::desktop::YoutubeArch::unknown) {
@@ -5068,11 +5053,12 @@ namespace app
                     SDL_GetWindowSize(win->win.get(),&desktop_default_width,&desktop_default_height);
                 }
                 if(const auto name=config::CONFIG.preference("system.name","OpenXMB system");!name.empty())SDL_SetWindowTitle(win->win.get(),name.c_str());
-                const auto mode=config::CONFIG.preference("display.mode");
+                const auto mode=config::CONFIG.forcedDisplayMode.empty()?config::CONFIG.preference("display.mode"):config::CONFIG.forcedDisplayMode;
                 SDL_SetWindowFullscreen(win->win.get(),mode.empty()?desktop_default_flags:mode=="Windowed"?0:mode=="Borderless"?SDL_WINDOW_FULLSCREEN_DESKTOP:SDL_WINDOW_FULLSCREEN);
-                if(config::CONFIG.preference("display.monitor").empty())SDL_SetWindowPosition(win->win.get(),desktop_default_x,desktop_default_y);
+                const int forced_monitor=config::CONFIG.forcedDisplayIndex;
+                if(forced_monitor<0&&config::CONFIG.preference("display.monitor").empty())SDL_SetWindowPosition(win->win.get(),desktop_default_x,desktop_default_y);
                 if(config::CONFIG.preference("display.resolution").empty()){SDL_SetWindowDisplayMode(win->win.get(),nullptr);SDL_SetWindowSize(win->win.get(),desktop_default_width,desktop_default_height);}
-                if(const auto monitor=config::CONFIG.preference("display.monitor");!monitor.empty()) {SDL_Rect bounds{};if(SDL_GetDisplayBounds(static_cast<int>(config::CONFIG.number("display.monitor",0)),&bounds)==0)SDL_SetWindowPosition(win->win.get(),bounds.x,bounds.y);}
+                if(const auto monitor=config::CONFIG.preference("display.monitor");forced_monitor>=0||!monitor.empty()) {SDL_Rect bounds{};if(SDL_GetDisplayBounds(forced_monitor>=0?forced_monitor:static_cast<int>(config::CONFIG.number("display.monitor",0)),&bounds)==0)SDL_SetWindowPosition(win->win.get(),bounds.x,bounds.y);}
                 if(const auto resolution=config::CONFIG.preference("display.resolution");!resolution.empty()) {const auto x=resolution.find('x');if(x!=std::string::npos)try{SDL_DisplayMode display{};display.w=std::stoi(resolution.substr(0,x));display.h=std::stoi(resolution.substr(x+1));if(display.w>0&&display.h>0){SDL_SetWindowDisplayMode(win->win.get(),&display);SDL_SetWindowSize(win->win.get(),display.w,display.h);}}catch(const std::exception&) {spdlog::warn("Ignoring invalid saved resolution");}}
                 const auto requested_device=config::CONFIG.preference("audio.device");
                 const auto wanted_device=requested_device=="System Default"?std::string{}:requested_device;
