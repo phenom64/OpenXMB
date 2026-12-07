@@ -6,11 +6,11 @@
 namespace openxmb::xmb {
 
 struct BootMilestones {
-  static constexpr double wave_emerge_seconds = 0.8;
-  static constexpr double identity_in_seconds = 1.92;
-  static constexpr double identity_full_seconds = 3.0;
+  static constexpr double wave_emerge_seconds = 0.30;
+  static constexpr double identity_in_seconds = 1.25;
+  static constexpr double identity_full_seconds = 2.98;
   static constexpr double identity_fade_seconds = 4.05;
-  static constexpr double identity_out_seconds = 5.41;
+  static constexpr double identity_out_seconds = 5.45;
   static constexpr double warning_in_seconds = 7.665;
   static constexpr double warning_out_seconds = 12.53;
   static constexpr double ui_in_seconds = 15.9;

@@ -216,6 +216,14 @@ blend_firmware_scenes(const FirmwareSceneParams &a,
 resolve_firmware_coldboot_scene(double boot_elapsed_seconds,
                                 float local_hour) noexcept;
 
+// Prototype 0.90 coldboot (matched 1:1 to nx2mSJm-ZOs & XMB0.89 lines.qrc):
+// intense crimson-red glowing wave surges in from the right on pure black,
+// billows across the screen during identity reveal, then cools & morphs
+// seamlessly into the active XMB month/day/hour palette.
+[[nodiscard]] FirmwareSceneParams
+resolve_firmware_coldboot_scene_prototype_090(double boot_elapsed_seconds,
+                                              float local_hour) noexcept;
+
 // The wave coming back from a game: coldboot1's black sky exposing into the
 // time of day's as `sky` goes 0 -> 1 (sample_session_return).
 [[nodiscard]] FirmwareSceneParams
@@ -226,6 +234,14 @@ resolve_firmware_return_scene(double sky, float local_hour) noexcept;
 [[nodiscard]] FirmwareSceneParams
 resolve_firmware_gameboot_scene(double gameboot_elapsed_seconds,
                                 const FirmwareSceneParams &base_scene) noexcept;
+
+// Prototype 0.90 gameboot (matched 1:1 to nx2mSJm-ZOs): keeps the live silk
+// ribbon gently drifting behind the centered logo on black, then flares bright
+// crimson-red on the right edge before fading to pure black.
+[[nodiscard]] FirmwareSceneParams
+resolve_firmware_gameboot_scene_prototype_090(
+    double gameboot_elapsed_seconds,
+    const FirmwareSceneParams &base_scene) noexcept;
 
 // Resolves back_colours0 uniforms from civil calendar date/time.
 [[nodiscard]] FirmwareBackgroundUniforms

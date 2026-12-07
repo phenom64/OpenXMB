@@ -58,6 +58,10 @@ struct FirmwareWaveRenderInput {
   bool sheet_shading{false};
   // Continuous [0..1] blend into back_colours1 (negative = derive from scene.colour_shader)
   float bg1_blend{-1.0F};
+  // Optional radial corner underglow/flare (used by retail gameboot bottom-right
+  // XMB colour underglow and Prototype 0.90 gameboot crimson flare).
+  std::array<float, 4> corner_glow{0.0F, 0.0F, 0.0F, 0.0F};
+  std::array<float, 4> corner_geom{0.82F, 0.95F, 1.35F, 1.85F};
 };
 
 class FirmwareWaveRenderer {
@@ -339,6 +343,8 @@ struct GlareAccPush {
 
 struct PresentPush {
   std::array<float, 4> glare_params{};
+  std::array<float, 4> corner_glow{};
+  std::array<float, 4> corner_geom{};
 };
 
 struct ParticlePush {
@@ -1244,6 +1250,8 @@ void FirmwareWaveRenderer::render(vk::CommandBuffer cmd, int frame_index,
           input.boot_exposure_top,
           input.boot_exposure_bottom,
       },
+      .corner_glow = input.corner_glow,
+      .corner_geom = input.corner_geom,
   };
   cmd.pushConstants(pl_present_.get(), vk::ShaderStageFlagBits::eFragment, 0, sizeof(ppush), &ppush);
   cmd.draw(3, 1, 0, 0);

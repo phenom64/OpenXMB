@@ -24,5 +24,6 @@ public:
   [[nodiscard]] virtual unsigned take_presses() = 0;
 };
 [[nodiscard]] std::unique_ptr<Hotkey> make_hotkey(unsigned function_key_1_to_4, Result& error);
+[[nodiscard]] std::unique_ptr<Hotkey> make_home_hotkey(Result& error);
 } // namespace openxmb::integrations::macos_detail
 #endif

@@ -1,5 +1,6 @@
 module;
 #include "../../localization/ui_literal_text.hpp"
+#include "openxmb/xmb/boot_pack.hpp"
 #include "openxmb/xmb/catalog.hpp"
 #include "../../localization/shell_locale.hpp"
 #include "../input_bindings.hpp"
@@ -181,7 +182,6 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     const auto hex=[](const auto& color) {std::string value="#000000";constexpr char digits[]="0123456789abcdef";for(int i=0;i<3;++i){const auto byte=std::clamp(static_cast<int>(color[i]*255+0.5F),0,255);value[1+i*2]=digits[byte>>4];value[2+i*2]=digits[byte&15];}return value;};
     if(key=="theme.icon.color")return c.iconColorAuto?"auto":hex(c.iconColor);
     if(key=="theme.text.color")return hex(c.textColor);
-    if(key=="theme.particle.color")return hex(c.particleColor);
     if(host&&!host->get_window()->config.headless) {
         if(key=="display.mode") {const auto flags=SDL_GetWindowFlags(host->get_window()->win.get());return (flags&SDL_WINDOW_FULLSCREEN_DESKTOP)==SDL_WINDOW_FULLSCREEN_DESKTOP?"Borderless":(flags&SDL_WINDOW_FULLSCREEN)?"Fullscreen":"Windowed";}
         if(key=="display.monitor")return std::to_string(SDL_GetWindowDisplayIndex(host->get_window()->win.get()));
@@ -194,8 +194,6 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     if(key=="fps") return c.maxFPS>10000?"Unlimited":std::to_string(static_cast<int>(c.maxFPS));
     if(key=="samples") return std::to_string(static_cast<int>(c.sampleCount));
     if(key=="glass") return c.iconGlassRefraction?"On":"Off";
-    if(key=="theme.waves") return c.wavesEnabled?"On":"Off";
-    if(key=="theme.particles") return c.particlesEnabled?"On":"Off";
     if(key=="theme.icon.style") return c.iconStyle;
     if(key=="theme.font") return c.fontPath.string();
     if(key=="controller.type") return c.controllerType;
@@ -263,6 +261,7 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     if(key=="artwork.steamgriddb.key_env") return "STEAMGRIDDB_API_KEY";
     if(key=="power.background.fps") return "30";
     if(key=="power.dim"||key=="music.shuffle"||key=="music.repeat"||key=="photo.shuffle"||key=="time.seconds"||key=="power.reduced.motion") return "Off";
+    if(key=="startup.coldboot.style"||key=="startup.gameboot.style") return "Standard";
     if(key=="startup.intro"||key=="startup.warning"||key=="audio.startup"||key=="audio.background"||key=="audio.duck"||key=="music.background"||key=="music.artwork"||key=="video.resume"||key=="photo.repeat"||key=="input.osk"||key=="power.keep.awake") return "On";
     return {};
 }
@@ -287,7 +286,7 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
         const auto checked=openxmb::desktop::TrophySound::inspect(selected);
         if(!checked.ok()){show_error(shell,openxmb::desktop::TrophySound::describe(checked.status));return;}
     }
-    if(key=="theme.icon.color"||key=="theme.text.color"||key=="theme.particle.color") {
+    if(key=="theme.icon.color"||key=="theme.text.color") {
         const bool automatic=key=="theme.icon.color"&&(selected=="auto"||selected=="original");
         const bool hex=selected.size()==7&&selected.front()=='#'&&std::all_of(selected.begin()+1,selected.end(),[](unsigned char c){return std::isxdigit(c)!=0;});
         if(!automatic&&!hex){show_error(shell,"Use a six-digit hexadecimal colour such as #ffeefc.");return;}
@@ -304,11 +303,8 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
         if(!(supported&samples)) {show_error(shell,"This sample count is unavailable on the active GPU.");return;}
         window->waitIdle();c.setSampleCount(samples);window->config.sampleCount=samples;window->recreateSwapchain();
     }
-    else if(key=="theme.waves") c.setWavesEnabled(selected=="On");
-    else if(key=="theme.particles") c.setParticlesEnabled(selected=="On");
     else if(key=="theme.icon.style") c.setIconStyle(selected);
     else if(key=="theme.icon.color") c.setIconColor(selected);
-    else if(key=="theme.particle.color") c.setParticleColor(selected);
     else if(key=="theme.text.color") c.setTextColor(selected);
     else if(key=="theme.font") {if(!std::filesystem::is_regular_file(std::filesystem::u8path(selected))) {show_error(shell,"Font file not found.");return;}shell->set_font_file(selected);}
     else if(key=="theme.wallpaper") {if(!std::filesystem::is_regular_file(std::filesystem::u8path(selected))) {show_error(shell,"Background file not found.");return;}auto ext=std::filesystem::u8path(selected).extension().string();std::transform(ext.begin(),ext.end(),ext.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
@@ -381,6 +377,23 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
             shell->queue_menu_reload();
             show_error(shell,"Added "+std::to_string(count)+" games to the library.");
         } catch(const std::exception& error) {show_error(shell,error.what());}
+        return;
+    }
+    if(key=="startup.coldboot.style"||key=="startup.gameboot.style") {
+        const auto kind = key=="startup.coldboot.style"
+            ? openxmb::xmb::BootPackKind::coldboot
+            : openxmb::xmb::BootPackKind::gameboot;
+        const std::vector<std::filesystem::path> roots{
+            config::CONFIG.asset_directory,
+            openxmb::integrations::user_data_directory(),
+        };
+        const auto labels = openxmb::xmb::boot_pack_labels(kind, roots);
+        const auto current = value(key, shell);
+        const auto it = std::find(labels.begin(), labels.end(), current);
+        const unsigned sel = it == labels.end() ? 0u : static_cast<unsigned>(it - labels.begin());
+        shell->emplace_overlay<choice_overlay>(labels, sel, [shell, key, labels](unsigned idx) {
+            if(idx < labels.size()) apply(shell, key, labels[idx]);
+        });
         return;
     }
     if(key=="games.emulation") {shell->open_panel("emulation");return;}

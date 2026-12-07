@@ -26,7 +26,9 @@ module;
 #include <string_view>
 #include <vector>
 
+#include "openxmb/integrations/desktop.hpp"
 #include "openxmb/xmb/boot_layout.hpp"
+#include "openxmb/xmb/boot_pack.hpp"
 #include "openxmb/xmb/boot_timeline.hpp"
 #include "openxmb/xmb/identity.hpp"
 
@@ -93,12 +95,20 @@ result startup_overlay::tick(app::shell* xmb) {
   host = xmb;
   // Start audio on first tick to ensure mixer is ready
   if (!started_audio) {
-    const std::array sound_paths{
-      config::CONFIG.asset_directory/"sounds/startup.ogg",
-      config::CONFIG.asset_directory/"sounds/startup.wav",
-      config::CONFIG.asset_directory/"sounds/NSE.startup.ogg",
-      config::CONFIG.asset_directory/"sounds/NSE.startup.GameBoot.wav"
-    };
+    const std::string pack_pref = [] {
+      if(const char* env = std::getenv("OPENXMB_COLDBOOT_STYLE"); env && *env) return std::string(env);
+      return config::CONFIG.preference("startup.coldboot.style", "Standard");
+    }();
+    const auto active_pack = openxmb::xmb::resolve_boot_pack(
+        openxmb::xmb::BootPackKind::coldboot, pack_pref,
+        {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()});
+
+    std::vector<std::filesystem::path> sound_paths;
+    if(!active_pack.audio_path.empty()) sound_paths.push_back(active_pack.audio_path);
+    sound_paths.push_back(config::CONFIG.asset_directory/"sounds/startup.ogg");
+    sound_paths.push_back(config::CONFIG.asset_directory/"sounds/startup.wav");
+    sound_paths.push_back(config::CONFIG.asset_directory/"sounds/NSE.startup.ogg");
+    sound_paths.push_back(config::CONFIG.asset_directory/"sounds/NSE.startup.GameBoot.wav");
 
     for(const auto& path : sound_paths) {
       if(!config::CONFIG.enabled("audio.startup")) break;
@@ -173,7 +183,17 @@ void startup_overlay::render(auroreengine::gui_renderer& renderer, app::shell* x
   // The firmware's boot background is not veiled: during the identity and
   // warning it already has its steady brightness (measured on RPCS3).
 
-  const auto identity=openxmb::xmb::kStartupIdentity;
+  const std::string pack_pref = [] {
+    if(const char* env = std::getenv("OPENXMB_COLDBOOT_STYLE"); env && *env) return std::string(env);
+    return config::CONFIG.preference("startup.coldboot.style", "Standard");
+  }();
+  const auto active_pack = openxmb::xmb::resolve_boot_pack(
+      openxmb::xmb::BootPackKind::coldboot, pack_pref,
+      {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()});
+  const std::string identity_owned = active_pack.identity_text.empty()
+      ? std::string(openxmb::xmb::kStartupIdentity)
+      : active_pack.identity_text;
+  const std::string_view identity = identity_owned;
   float pixels=34.0F*renderer.frame_size.height/1080.0F;
   const float available=static_cast<float>(openxmb::xmb::kBootIdentityMaxWidth)*renderer.frame_size.width;
   const float measured=renderer.text_width_pixels(identity,pixels);

@@ -209,33 +209,28 @@ constexpr float kCameraZ = 2.0F;
 }
 
 [[nodiscard]] constexpr FirmwareSceneParams make_coldboot1_scene() noexcept {
-  FirmwareSceneParams s{};
-  s.spacing = 357.46F;
-  s.brightness = 0.512099F;
+  // Match retail PS3 coldboot (AF5V8y78yGk): tall, multi-fold silk ribbon
+  // emerging promptly on pure black before the monthly sky rises behind it.
+  FirmwareSceneParams s = make_day_scene();
+  s.spacing = 407.658F;
+  s.brightness = 0.92F;
   s.mipmap_bias = 1.86707F;
-  s.fresnel = 2.0F;
-  s.falloff = 0.900768F;
-  s.timestep = 2.0F;
-  s.perturbation = 0.0F;
-  s.pos = {-7.67933F, -1.08844F, -7.0F};
+  s.fresnel = 0.72F;
+  s.falloff = 0.85F;
+  s.timestep = 3.2F;
+  s.perturbation = 0.098F;
+  s.pos = {-7.67933F, -1.08844F, -6.20F};
   s.ang_rot_deg = 18.1208F;
-  s.ffd_scale2 = {2.82755F, 0.999999F, 2.85341F};
+  s.ffd_scale2 = {2.82755F, 1.24F, 2.88F};
   s.fovy_deg = 71.796F;
-  s.bg_colour1 = {0.0021302F, 0.00213025F, 0.00213032F};
-  s.bg_colour2 = {0.00213051F, 0.00213051F, 0.00213082F};
+  s.bg_colour1 = {0.0F, 0.0F, 0.0F};
+  s.bg_colour2 = {0.0F, 0.0F, 0.0F};
   s.ribbon_colour3 = {0.0F, 0.0F, 0.0F};
   s.ribbon_colour4 = {0.0F, 0.0F, 0.0F};
-  s.night_blend = 1.0F;
-  s.night2day_begin = 4.0F;
-  s.night2day_end = 6.0F;
-  s.day2night_begin = 18.498F;
-  s.day2night_end = 24.0F;
-  s.day_spread = 2.73593F;
-  s.night_white_bias = 0.513834F;
-  s.exposure = 1.64F;
-  s.white_level = 1.0F;
-  s.glare_level = 1.74F;
-  s.glare_thresh = 0.2F;
+  s.exposure = 1.48F;
+  s.white_level = 0.95F;
+  s.glare_level = 1.32F;
+  s.glare_thresh = 0.62F;
   s.glare_sum_pow = 0.557478F;
   s.particle_global_alpha = 0.0F;
   s.particles = make_coldboot_particles();
@@ -733,34 +728,104 @@ FirmwareSceneParams resolve_firmware_coldboot_scene(double boot_elapsed_seconds,
     return u * u * (3.0F - 2.0F * u);
   };
 
-  // 0.0s..0.8s: coldboot1 pure black before ribbon emerges
-  if (t < 0.8) {
+  // 0.0s..0.15s: brief black lead-in before the tall multi-fold silk ribbon emerges
+  if (t < 0.15) {
     return cb1;
   }
-  // 0.8s..2.2s: silver Fresnel ribbon emerges softly on pure black sky
-  if (t < 2.2) {
+  // 0.15s..1.15s: tall, multi-fold silver silk ribbon sweeps cleanly into full
+  // visibility on pure black sky (matching retail PS3 AF5V8y78yGk @ 0:00.8s).
+  if (t < 1.15) {
     FirmwareSceneParams out = cb1;
-    const float r_t = smoothstep((t - 0.8) / 1.4);
-    out.ribbon_colour3 = lerp3(cb1.ribbon_colour3, cb2.ribbon_colour3, r_t * 0.55F);
-    out.ribbon_colour4 = lerp3(cb1.ribbon_colour4, cb2.ribbon_colour4, r_t * 0.55F);
-    out.glare_thresh = lerpf(0.68F, 0.72F, r_t);
-    out.glare_level = lerpf(0.75F, 1.0F, r_t);
+    const float r_t = smoothstep((t - 0.15) / 1.00);
+    out.ribbon_colour3 = lerp3(cb1.ribbon_colour3, cb2.ribbon_colour3, r_t);
+    out.ribbon_colour4 = lerp3(cb1.ribbon_colour4, cb2.ribbon_colour4, r_t);
     return out;
   }
-  // 2.2s..6.4s: smooth morph into coldboot2 (monthly sky exposes alongside identity bloom)
-  if (t < 6.4) {
-    FirmwareSceneParams mid = cb1;
-    mid.ribbon_colour3 = lerp3(cb1.ribbon_colour3, cb2.ribbon_colour3, 0.55F);
-    mid.ribbon_colour4 = lerp3(cb1.ribbon_colour4, cb2.ribbon_colour4, 0.55F);
-    mid.glare_thresh = 0.72F;
-    mid.glare_level = 1.0F;
-    return lerp_scene(mid, cb2, smoothstep((t - 2.2) / 4.2));
+  // 1.15s..4.85s: monthly sky rises smoothly behind the already-vivid ribbon
+  if (t < 4.85) {
+    FirmwareSceneParams lit = cb1;
+    lit.ribbon_colour3 = cb2.ribbon_colour3;
+    lit.ribbon_colour4 = cb2.ribbon_colour4;
+    return lerp_scene(lit, cb2, smoothstep((t - 1.15) / 3.70));
   }
-  // 6.4s..15.9s: hold coldboot2 (month's standard daylight look through warning screen)
+  // 4.85s..15.9s: hold coldboot2 (month's standard daylight look through warning screen)
   if (t < 15.9) {
     return cb2;
   }
   // 15.9s..18.5s: hand over from coldboot2 to active time-of-day scene & fade particles in
+  if (t < 18.5) {
+    return lerp_scene(cb2, tod, smoothstep((t - 15.9) / 2.6));
+  }
+  return tod;
+}
+
+FirmwareSceneParams resolve_firmware_coldboot_scene_prototype_090(
+    double boot_elapsed_seconds, float local_hour) noexcept {
+  const double t = std::isfinite(boot_elapsed_seconds)
+                       ? std::max(0.0, boot_elapsed_seconds)
+                       : 0.0;
+  const auto cb2 = make_coldboot2_scene();
+  const auto tod = resolve_firmware_scene(local_hour);
+
+  auto smoothstep = [](double x) noexcept -> float {
+    const float u = static_cast<float>(std::clamp(x, 0.0, 1.0));
+    return u * u * (3.0F - 2.0F * u);
+  };
+
+  // Prototype 0.90 crimson wave base (calibrated to nx2mSJm-ZOs & XMB0.89 QRC):
+  // preserves translucent silk folds and luminous ruby-magenta cores without
+  // clipping the ribbon interior to flat solid red.
+  auto make_crimson_scene = [&](float left_gain, float right_gain, float bloom_gain) noexcept {
+    FirmwareSceneParams s = make_day_scene();
+    s.spacing = 404.5F;
+    s.brightness = 1.06F;
+    s.mipmap_bias = 2.05F;
+    s.fresnel = 0.44F;
+    s.falloff = 1.15F;
+    s.timestep = 3.8F;
+    s.perturbation = 0.115F;
+    s.pos = {-7.67933F, -1.08844F, -6.15F};
+    s.ffd_scale2 = {2.95F, 1.36F, 2.95F};
+    s.bg_colour1 = {0.0F, 0.0F, 0.0F};
+    s.bg_colour2 = {0.0F, 0.0F, 0.0F};
+    s.ribbon_colour3 = {1.32F * left_gain, 0.055F * left_gain, 0.16F * left_gain};
+    s.ribbon_colour4 = {1.78F * right_gain, 0.085F * right_gain, 0.28F * right_gain};
+    s.exposure = 1.36F;
+    s.white_level = 0.72F;
+    s.glare_level = 2.15F * bloom_gain;
+    s.glare_thresh = 0.16F;
+    s.gaussian_rad = {2.45F, 1.90F, 1.95F};
+    s.glare_sum_pow = 0.85F;
+    s.particle_global_alpha = 0.0F;
+    s.particles = make_coldboot_particles();
+    s.icons = cb2.icons;
+    return s;
+  };
+
+  // 0.0s..0.40s: brief black lead-in
+  if (t < 0.40) {
+    return make_crimson_scene(0.0F, 0.0F, 0.0F);
+  }
+  // 0.40s..2.10s: glowing crimson-red wave sweeps in strongly from the right edge first
+  if (t < 2.10) {
+    const float r = smoothstep((t - 0.40) / 1.15);
+    const float l = smoothstep((t - 0.95) / 1.15);
+    return make_crimson_scene(l, r, std::max(l, r));
+  }
+  // 2.10s..5.10s: full-width billowing crimson-red wave across pure black sky
+  if (t < 5.10) {
+    const float pulse = 0.94F + 0.12F * std::sin(static_cast<float>(t - 2.10) * 2.1F);
+    return make_crimson_scene(pulse, pulse, 1.0F);
+  }
+  // 5.10s..8.20s: cool & morph seamlessly from crimson wave directly into the
+  // active XMB month/day/hour colour (coldboot2 sky & silver-tinted ribbon).
+  if (t < 8.20) {
+    const auto crimson = make_crimson_scene(1.0F, 1.0F, 1.0F);
+    return lerp_scene(crimson, cb2, smoothstep((t - 5.10) / 3.10));
+  }
+  if (t < 15.9) {
+    return cb2;
+  }
   if (t < 18.5) {
     return lerp_scene(cb2, tod, smoothstep((t - 15.9) / 2.6));
   }
@@ -801,6 +866,51 @@ FirmwareSceneParams resolve_firmware_gameboot_scene(
     return lerp_scene(gb2, gb3, smoothstep((t - 0.50) / 0.40));
   }
   return lerp_scene(gb3, gb4, smoothstep((t - 2.80) / 0.40));
+}
+
+FirmwareSceneParams resolve_firmware_gameboot_scene_prototype_090(
+    double gameboot_elapsed_seconds,
+    const FirmwareSceneParams &base_scene) noexcept {
+  const double t = std::isfinite(gameboot_elapsed_seconds)
+                       ? std::max(0.0, gameboot_elapsed_seconds)
+                       : 0.0;
+  const auto gb4 = make_gameboot4_scene();
+  auto smoothstep = [](double x) noexcept -> float {
+    const float u = static_cast<float>(std::clamp(x, 0.0, 1.0));
+    return u * u * (3.0F - 2.0F * u);
+  };
+
+  // Hold phase (0.30s..1.65s): black sky with silk ribbon remaining gently lit
+  // behind the centered logo (matching nx2mSJm-ZOs 0:16.7..0:18.7).
+  FirmwareSceneParams hold = base_scene;
+  hold.bg_colour1 = {0.0F, 0.0F, 0.0F};
+  hold.bg_colour2 = {0.0F, 0.0F, 0.0F};
+  hold.ribbon_colour3 = {0.72F, 0.72F, 0.74F};
+  hold.ribbon_colour4 = {0.82F, 0.82F, 0.85F};
+  hold.particle_global_alpha = 0.0F;
+  hold.timestep = 2.6F;
+
+  // Crimson flare phase (1.65s..2.30s): right side flares crimson-red behind
+  // the logo's tail before dissolving into pure black (nx2mSJm-ZOs 0:19.3).
+  FirmwareSceneParams flare = hold;
+  flare.ribbon_colour3 = {0.04F, 0.0F, 0.01F};
+  flare.ribbon_colour4 = {2.45F, 0.05F, 0.14F};
+  flare.exposure = 1.42F;
+  flare.white_level = 0.50F;
+  flare.glare_level = 2.45F;
+  flare.glare_thresh = 0.12F;
+  flare.gaussian_rad = {2.55F, 1.95F, 1.95F};
+
+  if (t < 0.35) {
+    return lerp_scene(base_scene, hold, smoothstep(t / 0.35));
+  }
+  if (t < 1.55) {
+    return hold;
+  }
+  if (t < 2.20) {
+    return lerp_scene(hold, flare, smoothstep((t - 1.55) / 0.65));
+  }
+  return lerp_scene(flare, gb4, smoothstep((t - 2.20) / 0.65));
 }
 
 FirmwareBackgroundUniforms resolve_firmware_background_uniforms(

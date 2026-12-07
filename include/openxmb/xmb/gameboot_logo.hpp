@@ -30,7 +30,16 @@ namespace openxmb::xmb {
 enum class GamebootBrand {
   openxmb,
   ps3,
+  // Emulator-native PS2 (PCSX2) and PS1 (DuckStation): OpenXMB runs a fast
+  // logo-less wave/sparkle/underglow fade to black and hands off immediately
+  // so the emulator plays the authentic BIOS disc logo animation.
+  ps2_native,
+  ps1_native,
 };
+
+[[nodiscard]] constexpr bool gameboot_is_emulator_native(GamebootBrand brand) noexcept {
+  return brand == GamebootBrand::ps2_native || brand == GamebootBrand::ps1_native;
+}
 
 [[nodiscard]] GamebootBrand resolve_gameboot_brand(
     std::string_view runner, std::string_view platform) noexcept;

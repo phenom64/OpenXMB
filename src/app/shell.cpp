@@ -60,6 +60,7 @@ module;
 
 #include <glm/vec2.hpp>
 
+#include "openxmb/xmb/boot_pack.hpp"
 #include "openxmb/xmb/boot_timeline.hpp"
 #include "openxmb/xmb/gameboot_logo.hpp"
 #include "openxmb/xmb/session_return_timeline.hpp"
@@ -235,6 +236,59 @@ namespace app
         std::shared_ptr<std::vector<openxmb::integrations::OverlayInput>> overlay_input=std::make_shared<std::vector<openxmb::integrations::OverlayInput>>();
         bool overlay_dismiss{},overlay_return{},overlay_return_after_dismiss{},screenshot_status{},screenshot_passive_notice{};
         std::chrono::steady_clock::time_point overlay_opened_at{};
+#ifdef _WIN32
+        // Authoritative Windows XInput fallback while In-Game XMB overlay is
+        // active and focused: if SDL drops controller events (e.g. minimised
+        // SDL window, Steam Input mode change, or reconnect), direct XInput
+        // polling still drives the overlay seamlessly. Deduplicated per button
+        // and axis against real SDL events arriving in the same window.
+        struct OverlayXInputFallback {
+            struct XInputGamepad {
+                WORD wButtons;
+                BYTE bLeftTrigger;
+                BYTE bRightTrigger;
+                SHORT sThumbLX;
+                SHORT sThumbLY;
+                SHORT sThumbRX;
+                SHORT sThumbRY;
+            };
+            struct XInputState {
+                DWORD dwPacketNumber;
+                XInputGamepad Gamepad;
+            };
+            using GetStateFn = DWORD(WINAPI*)(DWORD, XInputState*);
+            HMODULE module{};
+            GetStateFn get_state{};
+            bool initialized{};
+            bool primed{};
+            WORD prev_buttons{};
+            std::array<int16_t, 6> prev_axes{};
+            std::array<std::chrono::steady_clock::time_point, 24> last_sdl_button{};
+            std::array<std::chrono::steady_clock::time_point, 6> last_sdl_axis{};
+
+            void ensure_loaded() noexcept {
+                if(initialized) return;
+                initialized = true;
+                for(const wchar_t* dll : {L"xinput1_4.dll", L"xinput1_3.dll", L"xinput9_1_0.dll"}) {
+                    module = LoadLibraryW(dll);
+                    if(!module) continue;
+                    get_state = reinterpret_cast<GetStateFn>(GetProcAddress(module, MAKEINTRESOURCEA(100)));
+                    if(!get_state) get_state = reinterpret_cast<GetStateFn>(GetProcAddress(module, "XInputGetState"));
+                    if(get_state) break;
+                    FreeLibrary(module);
+                    module = nullptr;
+                }
+            }
+            void reset() noexcept {
+                primed = false;
+                prev_buttons = 0;
+                prev_axes.fill(0);
+            }
+            ~OverlayXInputFallback() {
+                if(module) FreeLibrary(module);
+            }
+        } overlay_xinput;
+#endif
         std::optional<std::chrono::steady_clock::time_point> screenshot_status_started;
         std::chrono::steady_clock::time_point gameboot_topmost_at{};
         bool initial_focus_claimed{};
@@ -674,14 +728,8 @@ namespace app
             firmware_wave_failed = true;
             spdlog::error("Firmware-wave Vulkan pipeline initialization failed ({}); falling back to procedural wave", error.what());
         }
-        try {
-            gaia_visualizer->preload(
-                {backgroundRenderPass.get()}, win->config.sampleCount,
-                win->pipelineCache.get());
-        } catch(const std::exception& error) {
-            gaia_visualizer_failed = true;
-            spdlog::error("Gaia visualizer initialization failed ({})", error.what());
-        }
+        // Lazy-load GaiaVisualizer (~96 MiB VRAM + ~72 MiB staging) on first
+        // use instead of eagerly decoding 18 cubemap JPEGs at startup.
         try {
             canyon_visualizer->preload(
                 {backgroundRenderPass.get()}, win->config.sampleCount,
@@ -952,12 +1000,14 @@ namespace app
                 firmware_wave_failed = true;
                 spdlog::error("Firmware-wave Vulkan pipeline initialization failed ({}); falling back to procedural wave", error.what());
             }
-            try {
-                gaia_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-                gaia_visualizer_failed = false;
-            } catch(const std::exception& error) {
-                gaia_visualizer_failed = true;
-                spdlog::error("Gaia visualizer recreation failed ({})", error.what());
+            if(gaia_visualizer && gaia_visualizer->ready()) {
+                try {
+                    gaia_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+                    gaia_visualizer_failed = false;
+                } catch(const std::exception& error) {
+                    gaia_visualizer_failed = true;
+                    spdlog::error("Gaia visualizer recreation failed ({})", error.what());
+                }
             }
             try {
                 canyon_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
@@ -1252,6 +1302,14 @@ namespace app
             const bool reactive_scene=preview_scene||std::any_of(overlays.begin(),overlays.end(),[](const auto& overlay){return overlay->music_reactive();});
             const std::string visualizer_pref=preview_vis.value_or(config::CONFIG.preference("music.visualizer","Wave"));
             const bool vis_or_fading = reactive_scene || procedural_wave_render->music_mix() > 0.001F;
+            if(vis_or_fading && visualizer_pref=="Gaia" && gaia_visualizer && !gaia_visualizer->ready() && !gaia_visualizer_failed) {
+                try {
+                    gaia_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+                } catch(const std::exception& error) {
+                    gaia_visualizer_failed = true;
+                    spdlog::error("Gaia visualizer lazy initialization failed ({})", error.what());
+                }
+            }
             const bool gaia_scene=vis_or_fading&&visualizer_pref=="Gaia"&&gaia_visualizer&&gaia_visualizer->ready()&&!gaia_visualizer_failed;
             const bool canyon_scene=vis_or_fading&&(visualizer_pref=="Canyon"||visualizer_pref=="Flow")&&canyon_visualizer&&canyon_visualizer->ready()&&!canyon_visualizer_failed;
             const bool music_vis_off=reactive_scene&&visualizer_pref=="Off";
@@ -1332,14 +1390,17 @@ namespace app
 #endif
                 color = vk::ClearColorValue(std::array<float, 4>{0.025f, 0.025f, 0.032f, scrim*visibility});
             }
-            // Original draws the firmware's silk lines (lines1) with particles;
-            // Classic draws the same firmware sky and ribbon as one soft sheet
-            // (lines2) without particles.
+            // Original draws the firmware's silk wave ribbon with sparkles;
+            // Classic draws the exact same firmware silk wave ribbon without sparkles.
             const bool classic_background = config::CONFIG.backgroundType == config::config::background_type::wave;
             const bool use_custom_music_vis = !composited && (gaia_scene || canyon_scene) && music_mix > 0.001F;
             const bool custom_music_vis_opaque = use_custom_music_vis && music_mix >= 0.999F;
+            const bool gameboot_fully_black = std::any_of(overlays.begin(), overlays.end(), [](const auto& overlay) {
+                const auto* gb = dynamic_cast<const app::gameboot_overlay*>(overlay.get());
+                return gb != nullptr && gb->ready_for_handoff();
+            });
             const bool use_firmware_original =
-                !composited && !custom_music_vis_opaque &&
+                !composited && !custom_music_vis_opaque && !gameboot_fully_black &&
                 (config::CONFIG.backgroundType == config::config::background_type::original || classic_background) &&
                 !flow_scene &&
                 firmware_wave_render && firmware_wave_render->ready() && !firmware_wave_failed;
@@ -1354,9 +1415,9 @@ namespace app
                 fw_input.wave_seconds = config::CONFIG.enabled("power.reduced.motion", false)
                     ? 0.0
                     : fixed_wave_seconds_from_environment().value_or(launch_seconds);
-                fw_input.waves_enabled = config::CONFIG.wavesEnabled && procedural_wave_render->waves_enabled;
-                fw_input.sheet_shading = classic_background;
-                fw_input.particles_enabled = !classic_background && config::CONFIG.particlesEnabled &&
+                fw_input.waves_enabled = procedural_wave_render->waves_enabled;
+                fw_input.sheet_shading = false;
+                fw_input.particles_enabled = !classic_background &&
                     !config::CONFIG.enabled("power.reduced.motion", false) &&
                     procedural_wave_render->particles_enabled;
                 fw_input.use_custom_colour = !config::CONFIG.themeOriginalColour;
@@ -1369,12 +1430,20 @@ namespace app
 
                 // Resolve firmware scene override (env preset > gameboot swoop > initial_setting > coldboot > music_1)
                 std::optional<double> gameboot_elapsed = fixed_gameboot_seconds_from_environment();
+                openxmb::xmb::BootStyle gameboot_style = openxmb::xmb::BootStyle::standard;
+                if(const char* env_gb = std::getenv("OPENXMB_GAMEBOOT_STYLE"); env_gb && *env_gb) {
+                    gameboot_style = openxmb::xmb::resolve_boot_pack(
+                        openxmb::xmb::BootPackKind::gameboot, env_gb,
+                        {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()}).style;
+                }
                 if(!gameboot_elapsed) {
                     // The launch sequence owns the clock; after gameboot5 the
                     // scene simply holds while the overlay stays up.
                     for(const auto& overlay : overlays)
-                        if(const auto* boot = dynamic_cast<const app::gameboot_overlay*>(overlay.get()))
+                        if(const auto* boot = dynamic_cast<const app::gameboot_overlay*>(overlay.get())) {
                             gameboot_elapsed = boot->elapsed();
+                            gameboot_style = boot->style();
+                        }
                 }
 
                 std::optional<openxmb::xmb::SessionReturnSample> session_return;
@@ -1399,11 +1468,43 @@ namespace app
                     }
                 } else if(gameboot_elapsed) {
                     fw_input.use_scene_override = true;
-                    fw_input.scene_override = openxmb::xmb::resolve_firmware_gameboot_scene(
-                        *gameboot_elapsed, openxmb::xmb::resolve_firmware_scene(day_night_hour));
+                    const auto base_tod = openxmb::xmb::resolve_firmware_scene(day_night_hour);
                     fw_input.boot_active = false;
                     fw_input.ribbon_gain = 1.0F;
                     fw_input.particle_gain = 1.0F;
+                    const double gt = *gameboot_elapsed;
+                    if(gameboot_style == openxmb::xmb::BootStyle::prototype_090) {
+                        fw_input.scene_override = openxmb::xmb::resolve_firmware_gameboot_scene_prototype_090(
+                            gt, base_tod);
+                        // Prototype 0.90 gameboot (nx2mSJm-ZOs @ 0:19.333): iconic crimson-red
+                        // flare blooms in the bottom-right behind the right half of the logo
+                        // right as the logo zooms & fades out before cutting to pure black.
+                        if(gt >= 1.50 && gt <= 2.85) {
+                            const double in_u = std::clamp((gt - 1.50) / 0.55, 0.0, 1.0);
+                            const double out_u = std::clamp((gt - 2.15) / 0.70, 0.0, 1.0);
+                            const float env = static_cast<float>((in_u * in_u * (3.0 - 2.0 * in_u)) *
+                                                                 (1.0 - out_u * out_u * (3.0 - 2.0 * out_u)));
+                            fw_input.corner_glow = {1.0F, 0.045F, 0.085F, env * 0.88F};
+                            fw_input.corner_geom = {0.86F, 0.56F, 2.25F, 2.85F};
+                        }
+                    } else {
+                        fw_input.scene_override = openxmb::xmb::resolve_firmware_gameboot_scene(
+                            gt, base_tod);
+                        // Retail PS3 gameboot bottom-right XMB colour underglow (AF5V8y78yGk @ 0:20.0):
+                        // retains a soft pool of the active XMB colour in the bottom-right corner
+                        // as the ribbon clears out, fading cleanly to pure black as the logo blooms.
+                        if(gt >= 0.18 && gt <= 1.45) {
+                            const double in_u = std::clamp((gt - 0.18) / 0.32, 0.0, 1.0);
+                            const double out_u = std::clamp((gt - 0.62) / 0.83, 0.0, 1.0);
+                            const float env = static_cast<float>((in_u * in_u * (3.0 - 2.0 * in_u)) *
+                                                                 (1.0 - out_u * out_u * (3.0 - 2.0 * out_u)));
+                            const glm::vec3 underglow_rgb = config::CONFIG.themeOriginalColour
+                                ? glm::vec3(background_gradient.bottom_rgb[0], background_gradient.bottom_rgb[1], background_gradient.bottom_rgb[2])
+                                : glm::vec3(baseThemeColour.r, baseThemeColour.g, baseThemeColour.b);
+                            fw_input.corner_glow = {underglow_rgb.r, underglow_rgb.g, underglow_rgb.b, env * 0.52F};
+                            fw_input.corner_geom = {0.82F, 0.96F, 1.25F, 1.72F};
+                        }
+                    }
                 } else if(session_return) {
                     // Back from a game: black, then sparkles, then the ribbon
                     // as the sky exposes.
@@ -1424,10 +1525,20 @@ namespace app
                     fw_input.particle_gain = 1.0F;
                 } else if(boot.background_active || boot.customise < 0.999) {
                     fw_input.use_scene_override = true;
-                    fw_input.scene_override = openxmb::xmb::resolve_firmware_coldboot_scene(
-                        boot.elapsed_seconds, day_night_hour);
+                    const std::string coldboot_pref = [] {
+                        if(const char* env_cb = std::getenv("OPENXMB_COLDBOOT_STYLE"); env_cb && *env_cb) return std::string(env_cb);
+                        return config::CONFIG.preference("startup.coldboot.style", "Standard");
+                    }();
+                    const auto coldboot_style = openxmb::xmb::resolve_boot_pack(
+                        openxmb::xmb::BootPackKind::coldboot, coldboot_pref,
+                        {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()}).style;
+                    fw_input.scene_override = coldboot_style == openxmb::xmb::BootStyle::prototype_090
+                        ? openxmb::xmb::resolve_firmware_coldboot_scene_prototype_090(boot.elapsed_seconds, day_night_hour)
+                        : openxmb::xmb::resolve_firmware_coldboot_scene(boot.elapsed_seconds, day_night_hour);
                     fw_input.boot_active = false;
-                    fw_input.ribbon_gain = static_cast<float>(boot.wave_gain);
+                    // resolve_firmware_coldboot_scene already drives ribbon_colour3/4 from 0..1;
+                    // keep ribbon_gain = 1.0 so early coldboot frames are not double-attenuated.
+                    fw_input.ribbon_gain = 1.0F;
                     fw_input.particle_gain = static_cast<float>(boot.wave_gain);
                     if(boot.customise < 0.5) {
                         fw_input.use_custom_colour = false;
@@ -2667,10 +2778,37 @@ namespace app
     }
 
     void shell::start_gameboot(openxmb::xmb::GamebootBrand brand, const std::filesystem::path& rpcs3_hint) {
+        const std::string pack_pref = [] {
+            if(const char* env_gb = std::getenv("OPENXMB_GAMEBOOT_STYLE"); env_gb && *env_gb) return std::string(env_gb);
+            return config::CONFIG.preference("startup.gameboot.style", "Standard");
+        }();
+        const auto pack = openxmb::xmb::resolve_boot_pack(
+            openxmb::xmb::BootPackKind::gameboot, pack_pref,
+            {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()});
         std::shared_ptr<texture> logo;
-        if(brand == openxmb::xmb::GamebootBrand::ps3)
+        if(brand == openxmb::xmb::GamebootBrand::ps3) {
             logo = ensure_ps3_gameboot_logo(rpcs3_hint);
-        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo));
+        } else if(!openxmb::xmb::gameboot_is_emulator_native(brand) && !pack.logo_path.empty() && loader) {
+            try {
+                if(pack.logo_path.extension() == ".rco") {
+                    if(auto decoded = openxmb::xmb::load_ps3_gameboot_logo_from_rco_file(pack.logo_path)) {
+                        auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
+                        auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
+                        ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
+                            std::memcpy(dst, rgba->data(), std::min(cap, rgba->size()));
+                        });
+                        logo = std::move(tex);
+                    }
+                } else {
+                    auto tex = std::make_shared<texture>(device, allocator);
+                    loader->loadTexture(tex.get(), pack.logo_path);
+                    logo = std::move(tex);
+                }
+            } catch(const std::exception& error) {
+                spdlog::warn("Custom gameboot logo load failed ({}): {}", pack.logo_path.string(), error.what());
+            }
+        }
+        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack);
     }
 
     std::vector<openxmb::desktop::Game> shell::inserted_discs() const {
@@ -3463,7 +3601,96 @@ namespace app
                     else dispatch(event{action::none,events::mouse_button_up{button}});
                 }
             }
+#ifdef _WIN32
+            if(!win->config.headless && games->overlay->focused()) {
+                auto& xi = games->overlay_xinput;
+                xi.ensure_loaded();
+                if(xi.get_state) {
+                    WORD combined_buttons = 0;
+                    std::array<int16_t, 6> combined_axes{};
+                    bool any_connected = false;
+                    for(DWORD slot = 0; slot < 4; ++slot) {
+                        std::remove_reference_t<decltype(xi)>::XInputState st{};
+                        if(xi.get_state(slot, &st) != ERROR_SUCCESS) continue;
+                        any_connected = true;
+                        combined_buttons |= st.Gamepad.wButtons;
+                        auto pick_axis = [](int16_t cur, int16_t cand) -> int16_t {
+                            return std::abs(static_cast<int>(cand)) > std::abs(static_cast<int>(cur)) ? cand : cur;
+                        };
+                        combined_axes[0] = pick_axis(combined_axes[0], st.Gamepad.sThumbLX);
+                        const int flipped_ly = -static_cast<int>(st.Gamepad.sThumbLY);
+                        const int flipped_ry = -static_cast<int>(st.Gamepad.sThumbRY);
+                        combined_axes[1] = pick_axis(combined_axes[1], static_cast<int16_t>(std::clamp(flipped_ly, -32768, 32767)));
+                        combined_axes[2] = pick_axis(combined_axes[2], st.Gamepad.sThumbRX);
+                        combined_axes[3] = pick_axis(combined_axes[3], static_cast<int16_t>(std::clamp(flipped_ry, -32768, 32767)));
+                        combined_axes[4] = std::max(combined_axes[4], static_cast<int16_t>(static_cast<int>(st.Gamepad.bLeftTrigger) * 128));
+                        combined_axes[5] = std::max(combined_axes[5], static_cast<int16_t>(static_cast<int>(st.Gamepad.bRightTrigger) * 128));
+                    }
+                    if(any_connected) {
+                        const auto now = std::chrono::steady_clock::now();
+                        constexpr auto kSdlDedup = std::chrono::milliseconds(140);
+                        if(!xi.primed) {
+                            xi.prev_buttons = combined_buttons;
+                            xi.prev_axes = combined_axes;
+                            xi.primed = true;
+                        } else {
+                            struct BitMap { WORD mask; sdl::GameControllerButton btn; };
+                            static constexpr std::array<BitMap, 14> kButtons{{
+                                {0x0001, sdl::GameControllerButtonValues::DPAD_UP},
+                                {0x0002, sdl::GameControllerButtonValues::DPAD_DOWN},
+                                {0x0004, sdl::GameControllerButtonValues::DPAD_LEFT},
+                                {0x0008, sdl::GameControllerButtonValues::DPAD_RIGHT},
+                                {0x0010, sdl::GameControllerButtonValues::START},
+                                {0x0020, sdl::GameControllerButtonValues::BACK},
+                                {0x0040, sdl::GameControllerButtonValues::LEFTSTICK},
+                                {0x0080, sdl::GameControllerButtonValues::RIGHTSTICK},
+                                {0x0100, sdl::GameControllerButtonValues::LEFTSHOULDER},
+                                {0x0200, sdl::GameControllerButtonValues::RIGHTSHOULDER},
+                                {0x1000, sdl::GameControllerButtonValues::A},
+                                {0x2000, sdl::GameControllerButtonValues::B},
+                                {0x4000, sdl::GameControllerButtonValues::X},
+                                {0x8000, sdl::GameControllerButtonValues::Y},
+                            }};
+                            const WORD changed = static_cast<WORD>(combined_buttons ^ xi.prev_buttons);
+                            xi.prev_buttons = combined_buttons;
+                            for(const auto& m : kButtons) {
+                                if(!(changed & m.mask)) continue;
+                                const auto idx = static_cast<std::size_t>(m.btn);
+                                if(idx < xi.last_sdl_button.size() && (now - xi.last_sdl_button[idx]) < kSdlDedup) continue;
+                                if(combined_buttons & m.mask) this->button_down(nullptr, m.btn);
+                                else this->button_up(nullptr, m.btn);
+                            }
+                            static constexpr std::array<sdl::GameControllerAxis, 6> kAxes{{
+                                sdl::GameControllerAxisValues::LEFTX,
+                                sdl::GameControllerAxisValues::LEFTY,
+                                sdl::GameControllerAxisValues::RIGHTX,
+                                sdl::GameControllerAxisValues::RIGHTY,
+                                sdl::GameControllerAxisValues::TRIGGERLEFT,
+                                sdl::GameControllerAxisValues::TRIGGERRIGHT,
+                            }};
+                            for(std::size_t a = 0; a < kAxes.size(); ++a) {
+                                const int delta = std::abs(static_cast<int>(combined_axes[a]) - static_cast<int>(xi.prev_axes[a]));
+                                const bool crossed_zero = (std::abs(static_cast<int>(xi.prev_axes[a])) >= 4000 && std::abs(static_cast<int>(combined_axes[a])) < 4000);
+                                if(delta < 1024 && !crossed_zero) continue;
+                                xi.prev_axes[a] = combined_axes[a];
+                                if((now - xi.last_sdl_axis[a]) < kSdlDedup) continue;
+                                this->axis_motion(nullptr, kAxes[a], combined_axes[a]);
+                            }
+                        }
+                    } else {
+                        xi.reset();
+                    }
+                }
+            } else {
+                games->overlay_xinput.reset();
+            }
+#endif
         }
+#ifdef _WIN32
+        else {
+            games->overlay_xinput.reset();
+        }
+#endif
         const bool toggle=std::exchange(games->toggle_requested,false);
         if(toggle)spdlog::debug("In-game XMB toggle: session={}, overlay={}, focused={}",bool(active),games->overlay && games->overlay->active(),shell_focused());
         if(toggle)games->pending_capture.reset();
@@ -4353,7 +4580,12 @@ namespace app
         const bool focused=input_focused();
         if(!focused) {last_controller_axis_input={};controller_axis_position={};cursor_joystick_delta={};button_timing.clear();}
         const auto cap=config::CONFIG.maxFPS>10000?0:config::CONFIG.maxFPS;
-        win->config.fpsLimit=focused?cap:config::CONFIG.number("power.background.fps",30);
+        const bool overlay_active = games->overlay && games->overlay->active();
+        if(overlay_active) {
+            win->config.fpsLimit = cap > 0 ? std::min<int>(static_cast<int>(cap), 60) : 60;
+        } else {
+            win->config.fpsLimit = focused ? cap : config::CONFIG.number("power.background.fps",30);
+        }
         auto& player=openxmb::music::service();
         static bool focus_paused=false;
         if(!focused&&!config::CONFIG.enabled("audio.background")&&player.snapshot().status==openxmb::music::Status::playing) {player.pause();focus_paused=true;}
@@ -4819,6 +5051,13 @@ namespace app
         // SDL can still deliver queued device events to an offscreen window.
         // Only explicit harness input (no device handle) belongs in captures.
         if(win->config.headless&&controller)return;
+#ifdef _WIN32
+        if(controller) {
+            const auto idx = static_cast<std::size_t>(button);
+            if(idx < games->overlay_xinput.last_sdl_button.size())
+                games->overlay_xinput.last_sdl_button[idx] = std::chrono::steady_clock::now();
+        }
+#endif
         if(static_cast<int>(button)==SDL_CONTROLLER_BUTTON_GUIDE && has_running_session()) {
             note_input_device(controller);
             // GameInput v0 uses ExclusiveForegroundGuideButton and does not fire while
@@ -4844,6 +5083,13 @@ namespace app
     void shell::button_up(sdl::GameController* controller, sdl::GameControllerButton button)
     {
         if(win->config.headless&&controller)return;
+#ifdef _WIN32
+        if(controller) {
+            const auto idx = static_cast<std::size_t>(button);
+            if(idx < games->overlay_xinput.last_sdl_button.size())
+                games->overlay_xinput.last_sdl_button[idx] = std::chrono::steady_clock::now();
+        }
+#endif
         spdlog::trace("Button up: {}", fmt::underlying(button));
         if(static_cast<int>(button)==SDL_CONTROLLER_BUTTON_GUIDE) {
             const auto ts = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -4858,6 +5104,13 @@ namespace app
     void shell::axis_motion(sdl::GameController* controller, sdl::GameControllerAxis axis, int16_t value)
     {
         if(win->config.headless&&controller)return;
+#ifdef _WIN32
+        if(controller) {
+            const auto idx = static_cast<std::size_t>(axis);
+            if(idx < games->overlay_xinput.last_sdl_axis.size())
+                games->overlay_xinput.last_sdl_axis[idx] = std::chrono::steady_clock::now();
+        }
+#endif
         if(!input_focused()) {
             last_controller_axis_input={};controller_axis_position={};cursor_joystick_delta={};button_timing.clear();return;
         }

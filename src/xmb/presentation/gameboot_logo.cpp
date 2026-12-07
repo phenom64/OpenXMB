@@ -105,6 +105,55 @@ void unpack_rgb565(std::uint16_t c, std::uint8_t& r, std::uint8_t& g, std::uint8
   b = static_cast<std::uint8_t>((b5 << 3) | (b5 >> 2));
 }
 
+[[nodiscard]] std::optional<DecodedGamebootLogo> decode_dxt3(
+    std::span<const std::uint8_t> pixels, std::uint32_t width, std::uint32_t height) {
+  if(width == 0 || height == 0 || (width % 4U) != 0U || (height % 4U) != 0U) return std::nullopt;
+  const std::size_t blocks_x = width / 4U;
+  const std::size_t blocks_y = height / 4U;
+  const std::size_t required = blocks_x * blocks_y * 16U;
+  if(pixels.size() < required) return std::nullopt;
+
+  DecodedGamebootLogo logo;
+  logo.width = width;
+  logo.height = height;
+  logo.rgba.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4U);
+
+  std::size_t block_off = 0;
+  for(std::uint32_t by = 0; by < height; by += 4U) {
+    for(std::uint32_t bx = 0; bx < width; bx += 4U) {
+      const auto block = pixels.subspan(block_off, 16U);
+      block_off += 16U;
+
+      // DXT3 8-byte explicit 4-bit alpha block + 8-byte RGB565 color block
+      const std::uint16_t c0 = read_le16(block, 8);
+      const std::uint16_t c1 = read_le16(block, 10);
+      std::array<std::array<std::uint8_t, 3>, 4> c_lut{};
+      unpack_rgb565(c0, c_lut[0][0], c_lut[0][1], c_lut[0][2]);
+      unpack_rgb565(c1, c_lut[1][0], c_lut[1][1], c_lut[1][2]);
+      for(int ch = 0; ch < 3; ++ch) {
+        c_lut[2][ch] = static_cast<std::uint8_t>((2 * static_cast<int>(c_lut[0][ch]) + static_cast<int>(c_lut[1][ch])) / 3);
+        c_lut[3][ch] = static_cast<std::uint8_t>((static_cast<int>(c_lut[0][ch]) + 2 * static_cast<int>(c_lut[1][ch])) / 3);
+      }
+      const std::uint32_t color_bits = read_le32(block, 12);
+
+      for(std::uint32_t py = 0; py < 4U; ++py) {
+        for(std::uint32_t px = 0; px < 4U; ++px) {
+          const unsigned p_idx = py * 4U + px;
+          const std::uint8_t a4 = static_cast<std::uint8_t>((block[p_idx / 2U] >> (4U * (p_idx % 2U))) & 0x0FU);
+          const std::uint8_t a = static_cast<std::uint8_t>(a4 * 17U);
+          const auto& rgb = c_lut[(color_bits >> (p_idx * 2U)) & 3U];
+          const std::size_t dst = (static_cast<std::size_t>(by + py) * width + (bx + px)) * 4U;
+          logo.rgba[dst + 0] = rgb[0];
+          logo.rgba[dst + 1] = rgb[1];
+          logo.rgba[dst + 2] = rgb[2];
+          logo.rgba[dst + 3] = a;
+        }
+      }
+    }
+  }
+  return logo;
+}
+
 [[nodiscard]] std::optional<DecodedGamebootLogo> decode_dxt5(
     std::span<const std::uint8_t> pixels, std::uint32_t width, std::uint32_t height) {
   if(width == 0 || height == 0 || (width % 4U) != 0U || (height % 4U) != 0U) return std::nullopt;
@@ -200,7 +249,9 @@ void unpack_rgb565(std::uint16_t c, std::uint8_t& r, std::uint8_t& g, std::uint8
       const std::size_t data_rel = std::max<std::size_t>({hdr_sz, offsets_off, pixels_off});
       if(ih + data_rel >= pos + csize) return std::nullopt;
       const auto pixels = gim.subspan(ih + data_rel, (pos + csize) - (ih + data_rel));
-      if(fmt == 9U) return decode_dxt5(pixels, w, h);
+      // Sony GIM pixel formats: 3=RGBA8888, 9=DXT3 (used by PS3 custom_render_plugin.rco ps3logo), 10=DXT5
+      if(fmt == 9U) return decode_dxt3(pixels, w, h);
+      if(fmt == 10U) return decode_dxt5(pixels, w, h);
       if(fmt == 3U) {
         const std::size_t required = static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4U;
         if(pixels.size() < required) return std::nullopt;
@@ -231,6 +282,20 @@ GamebootBrand resolve_gameboot_brand(std::string_view runner, std::string_view p
      iequals(platform, "playstation3")) {
     return GamebootBrand::ps3;
   }
+  if(iequals(runner, "pcsx2") ||
+     iequals(platform, "ps2") ||
+     iequals(platform, "playstation 2") ||
+     iequals(platform, "playstation2")) {
+    return GamebootBrand::ps2_native;
+  }
+  if(iequals(runner, "duckstation") ||
+     iequals(platform, "ps1") ||
+     iequals(platform, "psx") ||
+     iequals(platform, "playstation") ||
+     iequals(platform, "playstation 1") ||
+     iequals(platform, "playstation1")) {
+    return GamebootBrand::ps1_native;
+  }
   return GamebootBrand::openxmb;
 }
 
@@ -238,6 +303,9 @@ std::string_view gameboot_fallback_wordmark(GamebootBrand brand) noexcept {
   switch(brand) {
     case GamebootBrand::ps3:
       return "PLAYSTATION 3";
+    case GamebootBrand::ps2_native:
+    case GamebootBrand::ps1_native:
+      return "";
     case GamebootBrand::openxmb:
     default:
       return "OpenXMB";

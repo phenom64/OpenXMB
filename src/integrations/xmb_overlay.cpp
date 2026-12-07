@@ -4,6 +4,7 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <limits>
 #include <optional>
 #include <string>
@@ -73,8 +74,41 @@ Result convert_overlay_bgra(std::span<const std::uint8_t> input,unsigned width,u
   if(!frame_bytes(width,height,input_stride,input.size())||!frame_bytes(width,height,output_stride,output.size())||overlaps(input,output))
     return {false,"Invalid overlay frame dimensions, stride, buffer, or overlapping storage."};
   const auto& table=conversion_table();
-  for(unsigned y=0;y<height;++y){const auto* src=input.data()+static_cast<std::size_t>(y)*input_stride;auto* dst=output.data()+static_cast<std::size_t>(y)*output_stride;
-    for(unsigned x=0;x<width;++x){const auto at=static_cast<std::size_t>(x)*4;const auto a=src[at+3];dst[at]=table[a][src[at]];dst[at+1]=table[a][src[at+1]];dst[at+2]=table[a][src[at+2]];dst[at+3]=a;}}
+  // Bit-exact fast path: transparent pixels (a==0), opaque pixels (a==255),
+  // and constant-colour runs (e.g. the 65% In-Game XMB scrim covering ~85% of
+  // the screen) bypass 2D LUT misses with a single 32-bit compare/store.
+  for(unsigned y=0;y<height;++y) {
+    const auto* src=input.data()+static_cast<std::size_t>(y)*input_stride;
+    auto* dst=output.data()+static_cast<std::size_t>(y)*output_stride;
+    std::uint32_t prev_in=0xFFFFFFFFu;
+    std::uint32_t prev_out=0u;
+    bool has_prev=false;
+    for(unsigned x=0;x<width;++x) {
+      std::uint32_t px{};
+      std::memcpy(&px,src+static_cast<std::size_t>(x)*4,4);
+      if(has_prev && px==prev_in) {
+        std::memcpy(dst+static_cast<std::size_t>(x)*4,&prev_out,4);
+        continue;
+      }
+      const std::uint8_t a=static_cast<std::uint8_t>(px>>24);
+      std::uint32_t out_px{};
+      if(a==0u) {
+        out_px=0u;
+      } else if(a==255u) {
+        out_px=px;
+      } else {
+        const auto* row=table[a].data();
+        const std::uint32_t b=row[px&0xFFu];
+        const std::uint32_t g=row[(px>>8)&0xFFu];
+        const std::uint32_t r=row[(px>>16)&0xFFu];
+        out_px=b|(g<<8)|(r<<16)|(static_cast<std::uint32_t>(a)<<24);
+      }
+      prev_in=px;
+      prev_out=out_px;
+      has_prev=true;
+      std::memcpy(dst+static_cast<std::size_t>(x)*4,&out_px,4);
+    }
+  }
   return {true,{}};
 }
 #ifdef _WIN32

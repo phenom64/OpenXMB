@@ -373,6 +373,7 @@ add_library(openxmb_shell_core STATIC
   src/xmb/model/procedural_wave.cpp
   src/xmb/model/wave_data.cpp
   src/xmb/presentation/background.cpp
+  src/xmb/presentation/boot_pack.cpp
   src/xmb/presentation/boot_timeline.cpp
   src/xmb/presentation/gameboot_logo.cpp
   src/xmb/presentation/layout.cpp

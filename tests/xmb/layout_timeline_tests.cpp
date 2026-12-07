@@ -73,7 +73,7 @@ void test_boot_timeline() {
   static_assert(kStartupIdentity == "Syndromatic Limited Bharat Britannia");
   static_assert(kStartupIdentity.find("PS3") == std::string_view::npos);
 
-  const auto wave_start = sample_boot_timeline(0.8);
+  const auto wave_start = sample_boot_timeline(BootMilestones::wave_emerge_seconds);
   require_near(wave_start.wave_boot_time_seconds, 0.0, 1e-12,
                "wave start time");
   require_near(wave_start.wave_gain, 0.0, 1e-12, "wave start gain");
@@ -82,13 +82,13 @@ void test_boot_timeline() {
     return (sample_boot_timeline(time + step).wave_boot_time_seconds -
             sample_boot_timeline(time - step).wave_boot_time_seconds) / (2 * step);
   };
-  require(wave_speed(0.81) > 1.9 && wave_speed(0.81) < 2.1,
+  require(wave_speed(0.31) > 1.9 && wave_speed(0.31) < 2.1,
           "startup wave emerges already flowing at about twice the regular speed");
-  require(wave_speed(2.7) > 3.1, "startup wave peaks as the identity arrives");
+  require(wave_speed(2.2) > 3.1, "startup wave peaks as the identity arrives");
   require(wave_speed(3.8) > 1.7, "startup wave eases before settling");
   require_near(wave_speed(8.0), 1.0, 1e-8,
                "startup wave settles to the regular speed");
-  for (const double boundary : {0.8, 2.7, 4.8, 7.665, 16.9}) {
+  for (const double boundary : {0.3, 2.2, 4.3, 7.665, 16.9}) {
     const auto before = sample_boot_timeline(boundary - 0.00001);
     const auto after = sample_boot_timeline(boundary + 0.00001);
     require(after.wave_boot_time_seconds >= before.wave_boot_time_seconds &&
@@ -112,21 +112,25 @@ void test_boot_timeline() {
   require_near(sample_boot_timeline(18.5).customise, 1.0, 1e-12,
                "user colour and time of day fully applied after the reveal");
 
-  require_near(sample_boot_timeline(1.92).identity_opacity, 0.0, 1e-12,
-               "identity starts at 1.92s");
-  const auto partial_identity=sample_boot_timeline(2.26);
-  require_near(partial_identity.identity_gradient[0],0.31,1e-12,"left identity coverage at 2.26s");
-  require_near(partial_identity.identity_gradient[1],0.13,1e-12,"middle identity coverage at 2.26s");
-  require_near(partial_identity.identity_gradient[2],0.05+(0.06-0.05)*(2.26-2.22)/(2.29-2.22),1e-12,"right identity coverage at 2.26s");
-  const auto identity_full = sample_boot_timeline(4.0);
+  require_near(sample_boot_timeline(BootMilestones::identity_in_seconds).identity_opacity, 0.0, 1e-12,
+               "identity starts at identity_in_seconds");
+  const auto partial_identity = sample_boot_timeline(2.05);
+  require(partial_identity.identity_gradient[0] > partial_identity.identity_gradient[1] + 0.15 &&
+              partial_identity.identity_gradient[1] > partial_identity.identity_gradient[2] + 0.15,
+          "identity sweeps left-to-right during reveal");
+  const auto identity_full = sample_boot_timeline(3.5);
   require_near(identity_full.identity_opacity, 1.0, 1e-12,
-               "identity full at 4.0s");
+               "identity full at 3.5s");
   require_near(identity_full.identity_blur_px, 0.0, 1e-12,
-               "identity sharp at 4.0s");
+               "identity sharp at 3.5s");
   require_near(sample_boot_timeline(4.05).identity_opacity, 1.0, 1e-12,
                "identity fade starts at 4.05s");
-  require_near(sample_boot_timeline(5.41).identity_opacity, 0.0, 1e-12,
-               "identity gone at 5.41s");
+  const auto partial_exit = sample_boot_timeline(4.75);
+  require(partial_exit.identity_gradient[0] < partial_exit.identity_gradient[1] - 0.15 &&
+              partial_exit.identity_gradient[1] < partial_exit.identity_gradient[2] - 0.15,
+          "identity dissolves left-to-right during fade-out");
+  require_near(sample_boot_timeline(BootMilestones::identity_out_seconds).identity_opacity, 0.0, 1e-12,
+               "identity gone at identity_out_seconds");
 
   require_near(sample_boot_timeline(7.665).warning_opacity, 1.0, 1e-12,
                "warning hard cut in");

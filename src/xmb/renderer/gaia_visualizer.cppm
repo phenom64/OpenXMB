@@ -116,6 +116,7 @@ private:
 
   bool ready_{false};
   bool textures_ready_{false};
+  std::uint32_t staging_retire_countdown_{0};
 };
 
 } // namespace openxmb::xmb
@@ -483,9 +484,29 @@ void GaiaVisualizer::preload(const std::vector<vk::RenderPass> &render_passes,
 
 void GaiaVisualizer::ensure_uploaded(vk::CommandBuffer cmd) {
   if (!textures_ready_) return;
+  const bool had_pending = (ground_.has_staging && !ground_.uploaded) ||
+                           (clouds_.has_staging && !clouds_.uploaded) ||
+                           (specular_.has_staging && !specular_.uploaded);
   upload_cubemap(cmd, ground_);
   upload_cubemap(cmd, clouds_);
   upload_cubemap(cmd, specular_);
+  if (had_pending) {
+    // Wait a few frames so all in-flight command buffers finish reading the
+    // staging buffers before freeing ~72 MiB of host-mapped memory.
+    staging_retire_countdown_ = 4;
+  } else if (staging_retire_countdown_ > 0) {
+    --staging_retire_countdown_;
+    if (staging_retire_countdown_ == 0) {
+      auto release_staging = [](CubemapTexture &t) {
+        t.staging_buf.reset();
+        t.staging_alloc.reset();
+        t.has_staging = false;
+      };
+      release_staging(ground_);
+      release_staging(clouds_);
+      release_staging(specular_);
+    }
+  }
 }
 
 void GaiaVisualizer::render(vk::CommandBuffer cmd, vk::RenderPass render_pass,

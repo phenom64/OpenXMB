@@ -33,9 +33,6 @@ inline const std::vector<Entry>& entries() {
     static const std::vector<Entry> data{
         {"Theme","theme.install","Install Theme","Import a theme archive or theme folder."},
         {"Theme","theme.wallpaper","Background File","Choose a photo or video background."},
-        {"Theme","theme.waves","Wave","Show the animated background ribbon.",{"On","Off"}},
-        {"Theme","theme.particles","Sparkles","Show background particles.",{"On","Off"}},
-        {"Theme","theme.particle.color","Sparkle Colour","Use a hexadecimal colour such as #ffeefc."},
         {"Theme","theme.icon.style","Icon Style","Choose the icon material.",{"default","flat"}},
         {"Theme","theme.icon.color","Icon Colour","Use auto or a hexadecimal colour."},
         {"Theme","theme.text.color","Text Colour","Use a hexadecimal colour."},
@@ -47,6 +44,8 @@ inline const std::vector<Entry>& entries() {
         {"System","system.name","System Name","The name displayed by OpenXMB."},
         {"System","language","Language","Preferred interface language.",openxmb::localization::shell_locale::language_values()},
         {"System","startup.intro","Startup Intro","Play the startup sequence.",{"On","Off"}},
+        {"System","startup.coldboot.style","Coldboot Style","Choose Standard, Prototype 0.90, or a custom pack in boot/coldboot.",{"Standard","Prototype 0.90"}},
+        {"System","startup.gameboot.style","Gameboot Style","Choose Standard, Prototype 0.90, or a custom pack in boot/gameboot.",{"Standard","Prototype 0.90"}},
         {"System","startup.warning","Photosensitivity Warning","Show the dismissible startup warning.",{"On","Off"}},
         {"System","autostart","Launch at Login","Start OpenXMB when you sign in.",{"Off","On"}},
         {"System","pictures.folder","Pictures Folder","Choose the root folder for photos."},

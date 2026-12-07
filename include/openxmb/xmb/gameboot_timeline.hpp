@@ -48,6 +48,12 @@ struct GamebootTimeline {
   static constexpr double black_begin = 2.800;
   static constexpr double black_end = 3.200;
   static constexpr double cue = 4.47;             // NSE.startup.GameBoot.wav
+  // Fast logo-less handoff for emulator-native PS1/PS2 games: crossbar fades,
+  // wave + sparkles + bottom-right underglow sweep smoothly to black, then
+  // PCSX2 / DuckStation plays the authentic BIOS disc logo immediately.
+  static constexpr double fast_native_black_begin = 0.55;
+  static constexpr double fast_native_black_end = 0.95;
+  static constexpr double fast_native_finished = 0.95;
 };
 
 struct GamebootSample {
@@ -58,7 +64,7 @@ struct GamebootSample {
   bool finished{false};        // anim_gameboot_Finished has fired
 };
 
-[[nodiscard]] inline GamebootSample sample_gameboot(double seconds) noexcept {
+[[nodiscard]] inline GamebootSample sample_gameboot(double seconds, bool fast_native = false) noexcept {
   using T = GamebootTimeline;
   const double t = std::isfinite(seconds) ? std::max(0.0, seconds) : 0.0;
   const auto unit = [](double x, double a, double b) { return std::clamp((x - a) / (b - a), 0.0, 1.0); };
@@ -66,8 +72,15 @@ struct GamebootSample {
   const auto ease_out = [](double u) { return 1.0 - (1.0 - u) * (1.0 - u); }; // accel 4
   const auto ease_in = [](double u) { return u * u; };                         // accel 1
   GamebootSample s;
-  const double menu = std::clamp(t / T::menu_fade, 0.0, 1.0);
+  const double menu = std::clamp(t / (fast_native ? 0.25 : T::menu_fade), 0.0, 1.0);
   s.menu_visibility = (1.0 - menu) * (1.0 - menu);
+  if(fast_native) {
+    s.logo_alpha = 0.0;
+    s.logo_scale = 1.0;
+    s.black_alpha = ease_in_out(unit(t, T::fast_native_black_begin, T::fast_native_black_end));
+    s.finished = t >= T::fast_native_finished;
+    return s;
+  }
   const double in = unit(t, T::logo_in_begin, T::logo_in_end);
   const double out = ease_in(unit(t, T::logo_out_begin, T::logo_out_end));
   s.logo_alpha = ease_in_out(in) * (1.0 - out);

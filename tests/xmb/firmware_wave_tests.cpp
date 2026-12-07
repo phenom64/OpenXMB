@@ -1,3 +1,4 @@
+#include "openxmb/xmb/boot_pack.hpp"
 #include "openxmb/xmb/firmware_wave.hpp"
 #include "openxmb/xmb/gameboot_logo.hpp"
 #include "openxmb/xmb/gameboot_timeline.hpp"
@@ -112,19 +113,19 @@ int main() {
   const auto cb1 = resolve_firmware_preset(FirmwareScenePreset::coldboot1, 12.0F);
   require(cb1.bg_colour1[0] < 0.01F && near(cb1.particle_global_alpha, 0.0F),
           "coldboot1 has black background and hidden particles");
-  require(cb1.fresnel > 1.0F && near(cb1.ribbon_colour3[0], 0.0F),
-          "coldboot1 starts from pure black ribbon matching override/coldboot1/BACKGROUND.mnu");
+  require(cb1.perturbation > 0.05F && cb1.ffd_scale2[1] > 1.15F && near(cb1.ribbon_colour3[0], 0.0F),
+          "coldboot1 keeps tall multi-fold ribbon geometry starting from black");
 
   const auto cb2 = resolve_firmware_preset(FirmwareScenePreset::coldboot2, 12.0F);
   require(cb2.bg_colour1[0] > 0.7F && near(cb2.particle_global_alpha, 0.0F),
           "coldboot2 reveals month background before particles appear");
 
-  const auto cb_early = resolve_firmware_coldboot_scene(1.5, 12.0F);
-  require(cb_early.bg_colour1[0] < 0.01F && cb_early.ribbon_colour3[0] > 0.10F,
-          "coldboot at 1.5s emerges silver ribbon over black sky");
-  const auto cb_mid = resolve_firmware_coldboot_scene(4.2, 12.0F);
+  const auto cb_early = resolve_firmware_coldboot_scene(1.1, 12.0F);
+  require(cb_early.bg_colour1[0] < 0.01F && cb_early.ribbon_colour3[0] > 0.40F,
+          "coldboot at 1.1s emerges tall luminous silver ribbon over black sky");
+  const auto cb_mid = resolve_firmware_coldboot_scene(3.2, 12.0F);
   require(cb_mid.bg_colour1[0] > 0.1F && cb_mid.bg_colour1[0] < cb2.bg_colour1[0],
-          "coldboot at 4.2s smoothly blends coldboot1 -> coldboot2");
+          "coldboot at 3.2s smoothly blends coldboot1 -> coldboot2");
   const auto cb_done = resolve_firmware_coldboot_scene(19.0, 12.0F);
   require(near(cb_done.particle_global_alpha, 1.0F) && near(cb_done.exposure, noon_scene.exposure, 1e-4F),
           "coldboot at 19.0s reaches steady TOD scene with full particles");
@@ -272,6 +273,12 @@ int main() {
             "RPCS3 runner selects PS3 gameboot brand");
     require(resolve_gameboot_brand("native", "PlayStation 3") == GamebootBrand::ps3,
             "PlayStation 3 platform selects PS3 gameboot brand");
+    require(resolve_gameboot_brand("pcsx2", "PS2") == GamebootBrand::ps2_native &&
+                gameboot_is_emulator_native(GamebootBrand::ps2_native),
+            "PCSX2 / PS2 selects emulator-native fast logo-less gameboot");
+    require(resolve_gameboot_brand("duckstation", "PS1") == GamebootBrand::ps1_native &&
+                gameboot_is_emulator_native(GamebootBrand::ps1_native),
+            "DuckStation / PS1 selects emulator-native fast logo-less gameboot");
     require(resolve_gameboot_brand("steam", "PC") == GamebootBrand::openxmb,
             "Steam/PC selects OpenXMB gameboot brand");
     require(resolve_gameboot_brand("youtube", "") == GamebootBrand::openxmb,
@@ -280,9 +287,39 @@ int main() {
             "PS3 fallback wordmark is PLAYSTATION 3");
     require(gameboot_fallback_wordmark(GamebootBrand::openxmb) == "OpenXMB",
             "OpenXMB fallback wordmark is OpenXMB");
+    require(gameboot_fallback_wordmark(GamebootBrand::ps2_native).empty() &&
+                gameboot_fallback_wordmark(GamebootBrand::ps1_native).empty(),
+            "PS1/PS2 emulator-native brands emit no OpenXMB fallback wordmark");
+    const auto fast_mid = sample_gameboot(0.4, true);
+    const auto fast_done = sample_gameboot(1.0, true);
+    require(fast_mid.logo_alpha == 0.0 && fast_done.logo_alpha == 0.0 &&
+                fast_done.finished && fast_done.black_alpha >= 1.0,
+            "emulator-native fast gameboot omits OpenXMB logo and hands off quickly");
     const std::array<std::uint8_t, 16> garbage{};
     require(!decode_ps3_gameboot_logo_rco(garbage).has_value(),
             "garbage bytes are rejected cleanly by RCO decoder");
+  }
+
+  // 14. Prototype 0.90 coldboot & gameboot wave scenes + modular boot pack resolution
+  {
+    const auto p90_red = resolve_firmware_coldboot_scene_prototype_090(3.2, 12.0F);
+    const auto p90_settled = resolve_firmware_coldboot_scene_prototype_090(19.0, 12.0F);
+    const auto tod_noon = resolve_firmware_scene(12.0F);
+    require(p90_red.ribbon_colour4[0] > 1.4F && p90_red.ribbon_colour4[1] < 0.2F,
+            "Prototype 0.90 coldboot surges bright crimson-red on black");
+    require(near(p90_settled.bg_colour1[0], tod_noon.bg_colour1[0], 1e-3F) &&
+                near(p90_settled.ribbon_colour3[0], tod_noon.ribbon_colour3[0], 1e-3F),
+            "Prototype 0.90 coldboot cools seamlessly into active XMB month/day/hour colour");
+    const auto p90_gb_hold = resolve_firmware_gameboot_scene_prototype_090(1.0, tod_noon);
+    const auto p90_gb_flare = resolve_firmware_gameboot_scene_prototype_090(2.2, tod_noon);
+    require(p90_gb_hold.ribbon_colour3[0] > 0.5F && p90_gb_hold.bg_colour1[0] < 0.01F,
+            "Prototype 0.90 gameboot keeps silk ribbon visible behind logo on black");
+    require(p90_gb_flare.ribbon_colour4[0] > 2.0F && p90_gb_flare.ribbon_colour4[1] < 0.2F,
+            "Prototype 0.90 gameboot flares crimson-red on right edge before black");
+    const auto std_pack = resolve_boot_pack(BootPackKind::coldboot, "Standard", {});
+    const auto p90_pack = resolve_boot_pack(BootPackKind::coldboot, "Prototype 0.90", {});
+    require(std_pack.style == BootStyle::standard && p90_pack.style == BootStyle::prototype_090,
+            "Built-in Standard and Prototype 0.90 boot packs resolve cleanly");
   }
 
   std::cout << "firmware wave contracts passed\n";
