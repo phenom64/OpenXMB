@@ -2881,7 +2881,10 @@ namespace app
     struct render_ps2_intro_job {
         resource_loader* loader;
         std::vector<std::shared_ptr<texture>> frames;
+        std::shared_ptr<texture> wordmark;
         openxmb::xmb::Ps2LogoScreenFit fit;
+        std::uint32_t width{}, height{};
+        float wordmark_width{}, wordmark_height{};
         std::filesystem::path pcsx2;
         void operator()() const {
             try {
@@ -2899,10 +2902,24 @@ namespace app
                     spdlog::warn("PS2 gameboot: no logo animation in {}", bios_path->filename().string());
                     return;
                 }
+                const auto render_start = std::chrono::steady_clock::now();
                 auto rendered = std::make_shared<openxmb::xmb::Ps2LogoIntroFrames>(
-                    openxmb::xmb::render_ps2_logo_intro(*vectors, fit, openxmb::xmb::kPs2IntroWidth, openxmb::xmb::kPs2IntroHeight));
-                if(rendered->frames.size() != frames.size()) return;
+                    openxmb::xmb::render_ps2_logo_intro(*vectors, fit, width, height));
+                spdlog::info("PS2 gameboot intro rendered at {}x{} in {} ms", rendered->width, rendered->height,
+                    std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - render_start).count());
                 std::vector<std::future<void>> uploads;
+                // The wordmark first: it replaces the disc's logo image, which
+                // stays on screen until this texture has loaded.
+                auto word = std::make_shared<openxmb::xmb::Ps2WordmarkImage>(
+                    openxmb::xmb::render_ps2_wordmark(*vectors, wordmark_width, wordmark_height));
+                if(wordmark && word->width == wordmark->width && word->height == wordmark->height)
+                    uploads.push_back(loader->loadTexture(wordmark.get(), [word](std::uint8_t* dst, std::size_t cap) {
+                        std::memcpy(dst, word->rgba.data(), std::min(cap, word->rgba.size()));
+                    }));
+                if(rendered->frames.size() != frames.size()) {
+                    for(auto& upload : uploads) upload.wait();
+                    return;
+                }
                 for(std::size_t i = 0; i < frames.size(); ++i)
                     uploads.push_back(loader->loadTexture(frames[i].get(), [rendered, i](std::uint8_t* dst, std::size_t cap) {
                         std::memcpy(dst, rendered->frames[i].data(), std::min(cap, rendered->frames[i].size()));
@@ -2925,6 +2942,7 @@ namespace app
             {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()});
         std::shared_ptr<texture> logo;
         std::vector<std::shared_ptr<texture>> intro;
+        std::shared_ptr<texture> ps2_wordmark;
         if(brand == openxmb::xmb::GamebootBrand::ps3) {
             logo = ensure_ps3_gameboot_logo(rpcs3_hint);
         } else if(brand == openxmb::xmb::GamebootBrand::ps2_native && !content_path.empty() && loader) {
@@ -2939,11 +2957,22 @@ namespace app
                     const bool pal = decoded->height > 264U;
                     const openxmb::xmb::Ps2LogoScreenFit fit = pal ? openxmb::xmb::Ps2LogoScreenFit{0.621F, 0.138F}
                                                                    : openxmb::xmb::Ps2LogoScreenFit{0.6135F, 0.121F};
+                    // Both are drawn from the BIOS vectors at the screen's own
+                    // resolution: the intro frames up to 1080 lines, the wordmark
+                    // pixel for pixel (see ps2_logo_intro.hpp).
+                    const std::uint32_t screen_height = std::max(1U, win->swapchainExtent.height);
+                    const std::uint32_t intro_w = openxmb::xmb::ps2_intro_width(screen_height), intro_h = openxmb::xmb::ps2_intro_height(screen_height);
                     for(std::size_t i = 0; i < openxmb::xmb::kPs2IntroFrameCount; ++i)
-                        intro.push_back(std::make_shared<texture>(device, allocator, openxmb::xmb::kPs2IntroWidth, openxmb::xmb::kPs2IntroHeight));
+                        intro.push_back(std::make_shared<texture>(device, allocator, intro_w, intro_h));
+                    const float picture = static_cast<float>(screen_height) * (4.0F / 3.0F);
+                    const float word_w = picture * fit.ink_width, word_h = static_cast<float>(screen_height) * fit.ink_height;
+                    ps2_wordmark = std::make_shared<texture>(device, allocator,
+                        static_cast<std::uint32_t>(std::ceil(word_w)) + 2 * openxmb::xmb::kPs2WordmarkPad,
+                        static_cast<std::uint32_t>(std::ceil(word_h)) + 2 * openxmb::xmb::kPs2WordmarkPad);
                     const std::string pcsx2_pref = config::CONFIG.preference("runner.pcsx2.path");
                     ps2GamebootIntroReady = std::async(std::launch::async, render_ps2_intro_job{
-                        loader, intro, fit, std::filesystem::path(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end()))});
+                        loader, intro, ps2_wordmark, fit, intro_w, intro_h, word_w, word_h,
+                        std::filesystem::path(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end()))});
                     auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
                     auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
                     ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
@@ -2975,7 +3004,8 @@ namespace app
                 spdlog::warn("Custom gameboot logo load failed ({}): {}", pack.logo_path.string(), error.what());
             }
         }
-        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(intro));
+        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(intro),
+                                               std::move(ps2_wordmark));
     }
 
     std::vector<openxmb::desktop::InsertedDisc> shell::inserted_discs() const {

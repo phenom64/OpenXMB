@@ -21,7 +21,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
+#include <functional>
+#include <mutex>
+#include <thread>
 
 namespace openxmb::xmb {
 namespace {
@@ -134,14 +138,19 @@ struct Mapping {
   [[nodiscard]] Ps2LogoPoint operator()(Ps2LogoPoint p) const noexcept { return {p.x * sx + ox, p.y * sy + oy}; }
 };
 
+// Cubic segments are split finely enough that chords stay within about a
+// third of a pixel of the curve at any output size.
 [[nodiscard]] std::vector<Ps2LogoPoint> flatten(const Ps2LogoPath& path, const Mapping& m) {
   std::vector<Ps2LogoPoint> pts;
   Ps2LogoPoint cur = m(path.front().p[0]);
   pts.push_back(cur);
+  const auto dist = [](Ps2LogoPoint a, Ps2LogoPoint b) { return std::hypot(b.x - a.x, b.y - a.y); };
   for(std::size_t s = 1; s < path.size(); ++s) {
     const auto a = cur, b = m(path[s].p[0]), c = m(path[s].p[1]), d = m(path[s].p[2]);
-    for(int k = 1; k <= 12; ++k) {
-      const float t = static_cast<float>(k) / 12.0F, v = 1.0F - t;
+    const float hull = dist(a, b) + dist(b, c) + dist(c, d);
+    const int steps = std::clamp(static_cast<int>(std::ceil(std::sqrt(hull) * 1.5F)), 4, 128);
+    for(int k = 1; k <= steps; ++k) {
+      const float t = static_cast<float>(k) / static_cast<float>(steps), v = 1.0F - t;
       pts.push_back({v * v * v * a.x + 3 * v * v * t * b.x + 3 * v * t * t * c.x + t * t * t * d.x,
                      v * v * v * a.y + 3 * v * v * t * b.y + 3 * v * t * t * c.y + t * t * t * d.y});
     }
@@ -152,104 +161,286 @@ struct Mapping {
 
 using Plane = std::vector<float>;
 
-// Even-odd fill of every polygon together, 4x4 supersampled.
-void fill_even_odd(Plane& dst, std::uint32_t w, std::uint32_t h, const std::vector<std::vector<Ps2LogoPoint>>& polys) {
-  constexpr int kSS = 4;
-  std::vector<float> xs;
-  for(std::uint32_t y = 0; y < h; ++y) {
-    for(int sy = 0; sy < kSS; ++sy) {
-      const float py = static_cast<float>(y) + (static_cast<float>(sy) + 0.5F) / kSS;
-      xs.clear();
-      for(const auto& poly : polys)
-        for(std::size_t i = 0; i < poly.size(); ++i) {
-          const auto& a = poly[i];
-          const auto& b = poly[(i + 1) % poly.size()];
-          if((a.y <= py) != (b.y <= py)) xs.push_back(a.x + (py - a.y) / (b.y - a.y) * (b.x - a.x));
-        }
-      std::sort(xs.begin(), xs.end());
-      for(std::size_t i = 0; i + 1 < xs.size(); i += 2) {
-        const float x0 = std::clamp(xs[i], 0.0F, static_cast<float>(w)), x1 = std::clamp(xs[i + 1], 0.0F, static_cast<float>(w));
-        for(auto x = static_cast<std::uint32_t>(x0); x < w && static_cast<float>(x) < x1; ++x) {
-          const float cover = std::min(x1, static_cast<float>(x + 1)) - std::max(x0, static_cast<float>(x));
-          if(cover > 0.0F) dst[static_cast<std::size_t>(y) * w + x] += cover / kSS;
-        }
+// A small fixed pool that splits a row range across the machine's cores for
+// the duration of one render. Rendering runs off the UI thread, and the
+// intro has to be ready within half a second of the launch.
+class Rows {
+public:
+  Rows() {
+    const unsigned n = std::clamp(std::thread::hardware_concurrency(), 1U, 32U);
+    for(unsigned i = 1; i < n; ++i) workers_.emplace_back([this] { work(); });
+  }
+  ~Rows() {
+    {
+      std::lock_guard lock(mutex_);
+      stop_ = true;
+    }
+    wake_.notify_all();
+    for(auto& t : workers_) t.join();
+  }
+  Rows(const Rows&) = delete;
+  Rows& operator=(const Rows&) = delete;
+
+  // Calls fn(first, last) over [0, count) in chunks, on every core; returns
+  // when all chunks are done.
+  void run(std::size_t count, const std::function<void(std::size_t, std::size_t)>& fn) {
+    if(count == 0) return;
+    const std::size_t chunk = std::max<std::size_t>(1, count / ((workers_.size() + 1) * 4));
+    {
+      std::lock_guard lock(mutex_);
+      job_ = &fn; count_ = count; chunk_ = chunk; next_ = 0; pending_ = (count + chunk - 1) / chunk;
+      ++generation_;
+    }
+    wake_.notify_all();
+    drain();
+    std::unique_lock lock(mutex_);
+    done_.wait(lock, [this] { return pending_ == 0; });
+    job_ = nullptr;
+  }
+
+private:
+  void drain() {
+    for(;;) {
+      std::size_t first = 0, last = 0;
+      const std::function<void(std::size_t, std::size_t)>* job = nullptr;
+      {
+        std::lock_guard lock(mutex_);
+        if(!job_ || next_ >= count_) return;
+        first = next_; last = std::min(count_, next_ + chunk_); next_ = last; job = job_;
       }
+      (*job)(first, last);
+      std::lock_guard lock(mutex_);
+      if(--pending_ == 0) done_.notify_all();
     }
   }
-}
+  void work() {
+    std::uint64_t seen = 0;
+    for(;;) {
+      {
+        std::unique_lock lock(mutex_);
+        wake_.wait(lock, [&] { return stop_ || generation_ != seen; });
+        if(stop_) return;
+        seen = generation_;
+      }
+      drain();
+    }
+  }
+  std::vector<std::thread> workers_;
+  std::mutex mutex_;
+  std::condition_variable wake_, done_;
+  const std::function<void(std::size_t, std::size_t)>* job_{};
+  std::size_t count_{}, chunk_{}, next_{}, pending_{};
+  std::uint64_t generation_{};
+  bool stop_{};
+};
 
-// Thin anti-aliased strokes: splats along each edge.
-void stroke(Plane& dst, std::uint32_t w, std::uint32_t h, const std::vector<std::vector<Ps2LogoPoint>>& polys) {
+struct Edge { float x0, y0, x1, y1; };
+
+// Even-odd fill of every polygon together: exact horizontal coverage, 4
+// sub-scanlines per row. Edges are bucketed by row so each row only visits
+// the edges that cross it.
+void fill_even_odd(Rows& rows, Plane& dst, std::uint32_t w, std::uint32_t h, const std::vector<std::vector<Ps2LogoPoint>>& polys,
+                   float gain = 1.0F) {
+  constexpr int kSS = 4;
+  std::vector<Edge> edges;
+  std::vector<std::vector<std::uint32_t>> bucket(h);
   for(const auto& poly : polys)
     for(std::size_t i = 0; i < poly.size(); ++i) {
       const auto& a = poly[i];
       const auto& b = poly[(i + 1) % poly.size()];
-      const float len = std::hypot(b.x - a.x, b.y - a.y);
-      const int steps = std::max(1, static_cast<int>(len * 3.0F));
-      for(int k = 0; k < steps; ++k) {
-        const float t = static_cast<float>(k) / static_cast<float>(steps);
-        const float x = a.x + (b.x - a.x) * t - 0.5F, y = a.y + (b.y - a.y) * t - 0.5F;
-        const auto ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
-        const float fx = x - static_cast<float>(ix), fy = y - static_cast<float>(iy);
-        const float weight = 1.0F / 3.0F;
-        for(int dy = 0; dy < 2; ++dy)
-          for(int dx = 0; dx < 2; ++dx) {
-            const int px = ix + dx, py = iy + dy;
-            if(px < 0 || py < 0 || px >= static_cast<int>(w) || py >= static_cast<int>(h)) continue;
-            dst[static_cast<std::size_t>(py) * w + static_cast<std::size_t>(px)] +=
-                weight * (dx ? fx : 1.0F - fx) * (dy ? fy : 1.0F - fy);
+      if(a.y == b.y) continue;
+      const float lo = std::min(a.y, b.y), hi = std::max(a.y, b.y);
+      if(hi < 0.0F || lo >= static_cast<float>(h)) continue;
+      const auto first = static_cast<std::uint32_t>(std::max(0.0F, std::floor(lo)));
+      const auto last = static_cast<std::uint32_t>(std::min(static_cast<float>(h - 1), std::floor(hi)));
+      const auto index = static_cast<std::uint32_t>(edges.size());
+      edges.push_back({a.x, a.y, b.x, b.y});
+      for(auto y = first; y <= last; ++y) bucket[y].push_back(index);
+    }
+  rows.run(h, [&](std::size_t y0, std::size_t y1) {
+    std::vector<float> xs;
+    for(std::size_t y = y0; y < y1; ++y) {
+      if(bucket[y].empty()) continue;
+      for(int sy = 0; sy < kSS; ++sy) {
+        const float py = static_cast<float>(y) + (static_cast<float>(sy) + 0.5F) / kSS;
+        xs.clear();
+        for(const auto i : bucket[y]) {
+          const auto& e = edges[i];
+          if((e.y0 <= py) != (e.y1 <= py)) xs.push_back(e.x0 + (py - e.y0) / (e.y1 - e.y0) * (e.x1 - e.x0));
+        }
+        std::sort(xs.begin(), xs.end());
+        for(std::size_t i = 0; i + 1 < xs.size(); i += 2) {
+          const float x0 = std::clamp(xs[i], 0.0F, static_cast<float>(w)), x1 = std::clamp(xs[i + 1], 0.0F, static_cast<float>(w));
+          for(auto x = static_cast<std::uint32_t>(x0); x < w && static_cast<float>(x) < x1; ++x) {
+            const float cover = std::min(x1, static_cast<float>(x + 1)) - std::max(x0, static_cast<float>(x));
+            if(cover > 0.0F) dst[y * w + x] += gain * cover / kSS;
           }
+        }
       }
     }
-  for(auto& v : dst) v = std::min(v, 1.0F);
+  });
 }
 
-void blur(Plane& p, std::uint32_t w, std::uint32_t h, float sigma) {
+// Anti-aliased strokes `width` pixels wide, by distance to each edge.
+void stroke(Rows& rows, Plane& dst, std::uint32_t w, std::uint32_t h, const std::vector<std::vector<Ps2LogoPoint>>& polys, float width) {
+  std::vector<Edge> edges;
+  std::vector<std::vector<std::uint32_t>> bucket(h);
+  const float reach = width * 0.5F + 1.0F;
+  for(const auto& poly : polys)
+    for(std::size_t i = 0; i < poly.size(); ++i) {
+      const auto& a = poly[i];
+      const auto& b = poly[(i + 1) % poly.size()];
+      const float lo = std::min(a.y, b.y) - reach, hi = std::max(a.y, b.y) + reach;
+      if(hi < 0.0F || lo >= static_cast<float>(h)) continue;
+      const auto first = static_cast<std::uint32_t>(std::max(0.0F, std::floor(lo)));
+      const auto last = static_cast<std::uint32_t>(std::min(static_cast<float>(h - 1), std::floor(hi)));
+      const auto index = static_cast<std::uint32_t>(edges.size());
+      edges.push_back({a.x, a.y, b.x, b.y});
+      for(auto y = first; y <= last; ++y) bucket[y].push_back(index);
+    }
+  rows.run(h, [&](std::size_t y0, std::size_t y1) {
+    for(std::size_t y = y0; y < y1; ++y) {
+      const float py = static_cast<float>(y) + 0.5F;
+      for(const auto i : bucket[y]) {
+        const auto& e = edges[i];
+        const float lo = std::max(0.0F, std::floor(std::min(e.x0, e.x1) - reach));
+        const float hi = std::min(static_cast<float>(w - 1), std::ceil(std::max(e.x0, e.x1) + reach));
+        const float dx = e.x1 - e.x0, dy = e.y1 - e.y0, len2 = dx * dx + dy * dy;
+        for(auto x = static_cast<std::uint32_t>(lo); static_cast<float>(x) <= hi; ++x) {
+          const float px = static_cast<float>(x) + 0.5F;
+          const float t = len2 > 0.0F ? std::clamp(((px - e.x0) * dx + (py - e.y0) * dy) / len2, 0.0F, 1.0F) : 0.0F;
+          const float d = std::hypot(px - (e.x0 + t * dx), py - (e.y0 + t * dy));
+          const float cover = std::clamp(width * 0.5F + 0.5F - d, 0.0F, std::min(width, 1.0F));
+          auto& v = dst[y * w + x];
+          v = std::max(v, cover);
+        }
+      }
+    }
+  });
+}
+
+// Gaussian blur. Small radii run the exact kernel; larger ones three box
+// passes, whose cost does not grow with the radius. Rows are filtered in
+// place; columns are gathered 16 at a time so every pass reads memory in order.
+void blur(Rows& rows, Plane& p, std::uint32_t w, std::uint32_t h, float sigma) {
   if(sigma <= 0.05F) return;
-  const int r = std::max(1, static_cast<int>(std::ceil(sigma * 3.0F)));
-  std::vector<float> k(static_cast<std::size_t>(2 * r + 1));
-  float sum = 0.0F;
-  for(int i = -r; i <= r; ++i) sum += k[static_cast<std::size_t>(i + r)] = std::exp(-0.5F * static_cast<float>(i * i) / (sigma * sigma));
-  for(auto& v : k) v /= sum;
-  Plane tmp(p.size());
-  const auto W = static_cast<int>(w), H = static_cast<int>(h);
-  for(int y = 0; y < H; ++y)
-    for(int x = 0; x < W; ++x) {
-      float acc = 0.0F;
-      for(int i = -r; i <= r; ++i) {
-        const int xx = x + i;
-        if(xx >= 0 && xx < W) acc += p[static_cast<std::size_t>(y * W + xx)] * k[static_cast<std::size_t>(i + r)];
+  const auto W = static_cast<std::size_t>(w), H = static_cast<std::size_t>(h);
+  // filter(data, scratch, n) filters n values in place.
+  std::function<void(float*, float*, std::size_t)> filter;
+  std::vector<float> k;
+  int r = 0;
+  std::array<int, 3> radius{};
+  if(sigma < 2.0F) {
+    r = std::max(1, static_cast<int>(std::ceil(sigma * 3.0F)));
+    k.resize(static_cast<std::size_t>(2 * r + 1));
+    float sum = 0.0F;
+    for(int i = -r; i <= r; ++i) sum += k[static_cast<std::size_t>(i + r)] = std::exp(-0.5F * static_cast<float>(i * i) / (sigma * sigma));
+    for(auto& v : k) v /= sum;
+    filter = [&](float* data, float* scratch, std::size_t n) {
+      std::copy(data, data + n, scratch);
+      const auto N = static_cast<int>(n);
+      for(int x = 0; x < N; ++x) {
+        float acc = 0.0F;
+        for(int i = std::max(-r, -x); i <= std::min(r, N - 1 - x); ++i) acc += scratch[x + i] * k[static_cast<std::size_t>(i + r)];
+        data[x] = acc;
       }
-      tmp[static_cast<std::size_t>(y * W + x)] = acc;
-    }
-  for(int y = 0; y < H; ++y)
-    for(int x = 0; x < W; ++x) {
-      float acc = 0.0F;
-      for(int i = -r; i <= r; ++i) {
-        const int yy = y + i;
-        if(yy >= 0 && yy < H) acc += tmp[static_cast<std::size_t>(yy * W + x)] * k[static_cast<std::size_t>(i + r)];
+    };
+  } else {
+    // Box widths approximating the Gaussian (Kovesi): three passes per axis.
+    const float ideal = std::sqrt(12.0F * sigma * sigma / 3.0F + 1.0F);
+    int lower = static_cast<int>(std::floor(ideal));
+    if(lower % 2 == 0) --lower;
+    const int upper = lower + 2;
+    const int m = static_cast<int>(std::lround((12.0F * sigma * sigma - 3.0F * static_cast<float>(lower * lower) - 12.0F * static_cast<float>(lower) - 9.0F) /
+                                               (-4.0F * static_cast<float>(lower) - 4.0F)));
+    for(int i = 0; i < 3; ++i) radius[static_cast<std::size_t>(i)] = ((i < m ? lower : upper) - 1) / 2;
+    filter = [&](float* data, float* scratch, std::size_t n) {
+      const auto N = static_cast<int>(n);
+      float* src = data;
+      float* dst = scratch;
+      for(const int br : radius) {
+        const float scale = 1.0F / static_cast<float>(2 * br + 1);
+        float acc = 0.0F;
+        for(int i = 0; i <= std::min(br, N - 1); ++i) acc += src[i];
+        for(int x = 0; x < N; ++x) {
+          dst[x] = acc * scale;
+          if(x + br + 1 < N) acc += src[x + br + 1];
+          if(x - br >= 0) acc -= src[x - br];
+        }
+        std::swap(src, dst);
       }
-      p[static_cast<std::size_t>(y * W + x)] = acc;
+      if(src != data) std::copy(src, src + n, data);
+    };
+  }
+  rows.run(H, [&](std::size_t a, std::size_t b) {
+    std::vector<float> scratch(W);
+    for(std::size_t y = a; y < b; ++y) filter(p.data() + y * W, scratch.data(), W);
+  });
+  constexpr std::size_t B = 16;
+  rows.run((W + B - 1) / B, [&](std::size_t a, std::size_t b) {
+    std::vector<float> block(B * H), scratch(H);
+    for(std::size_t c = a; c < b; ++c) {
+      const std::size_t x0 = c * B, n = std::min(B, W - x0);
+      for(std::size_t y = 0; y < H; ++y)
+        for(std::size_t i = 0; i < n; ++i) block[i * H + y] = p[y * W + x0 + i];
+      for(std::size_t i = 0; i < n; ++i) filter(block.data() + i * H, scratch.data(), H);
+      for(std::size_t y = 0; y < H; ++y)
+        for(std::size_t i = 0; i < n; ++i) p[y * W + x0 + i] = block[i * H + y];
     }
+  });
 }
 
-// Feedback step: content scaled by `zoom` about (cx, cy), moved by (dx, dy), faded.
-void feedback(std::array<Plane, 3>& rgb, std::uint32_t w, std::uint32_t h, float cx, float cy, float zoom, float dx, float dy,
-              float decay) {
-  for(auto& plane : rgb) {
-    Plane out(plane.size(), 0.0F);
+// Feedback step: content scaled by `zoom` about (cx, cy), moved by (dx, dy),
+// faded. The source position of every pixel is the same each tick, so it is
+// worked out once.
+class Feedback {
+public:
+  Feedback(std::uint32_t w, std::uint32_t h, float cx, float cy, float zoom, float dx, float dy, float decay)
+      : w_(w), decay_(decay), taps_(static_cast<std::size_t>(w) * h) {
     for(std::uint32_t y = 0; y < h; ++y)
       for(std::uint32_t x = 0; x < w; ++x) {
         const float sx = cx + (static_cast<float>(x) - dx - cx) / zoom, sy = cy + (static_cast<float>(y) - dy - cy) / zoom;
         const auto ix = static_cast<int>(std::floor(sx)), iy = static_cast<int>(std::floor(sy));
+        auto& tap = taps_[static_cast<std::size_t>(y) * w + x];
         if(ix < 0 || iy < 0 || ix + 1 >= static_cast<int>(w) || iy + 1 >= static_cast<int>(h)) continue;
-        const float fx = sx - static_cast<float>(ix), fy = sy - static_cast<float>(iy);
-        const auto at = [&](int xx, int yy) { return plane[static_cast<std::size_t>(yy) * w + static_cast<std::size_t>(xx)]; };
-        out[static_cast<std::size_t>(y) * w + x] =
-            decay * ((at(ix, iy) * (1 - fx) + at(ix + 1, iy) * fx) * (1 - fy) + (at(ix, iy + 1) * (1 - fx) + at(ix + 1, iy + 1) * fx) * fy);
+        tap = {static_cast<std::int32_t>(static_cast<std::size_t>(iy) * w + static_cast<std::size_t>(ix)), sx - static_cast<float>(ix),
+               sy - static_cast<float>(iy)};
       }
-    plane = std::move(out);
   }
+  void apply(Rows& rows, std::array<Plane, 3>& rgb, std::array<Plane, 3>& spare) const {
+    for(std::size_t c = 0; c < 3; ++c) {
+      const Plane& src = rgb[c];
+      Plane& dst = spare[c];
+      dst.resize(src.size());
+      rows.run(taps_.size() / w_, [&](std::size_t y0, std::size_t y1) {
+        for(std::size_t i = y0 * w_; i < y1 * w_; ++i) {
+          const Tap& t = taps_[i];
+          if(t.at < 0) {
+            dst[i] = 0.0F;
+            continue;
+          }
+          const auto a = static_cast<std::size_t>(t.at);
+          const float top = src[a] + (src[a + 1] - src[a]) * t.fx;
+          const float bottom = src[a + w_] + (src[a + w_ + 1] - src[a + w_]) * t.fx;
+          dst[i] = decay_ * (top + (bottom - top) * t.fy);
+        }
+      });
+      std::swap(rgb[c], spare[c]);
+    }
+  }
+
+private:
+  struct Tap { std::int32_t at{-1}; float fx{}, fy{}; };
+  std::size_t w_;
+  float decay_;
+  std::vector<Tap> taps_;
+};
+
+// The finished wordmark: the outline group's last keyframe.
+[[nodiscard]] const std::vector<Ps2LogoPath>* final_wordmark(const Ps2LogoVectors& v) {
+  for(const auto& g : v.groups)
+    if(g.outline) return &g.keys.back().paths;
+  return nullptr;
 }
 
 } // namespace
@@ -305,6 +496,7 @@ Ps2LogoIntroFrames render_ps2_logo_intro(const Ps2LogoVectors& v, Ps2LogoScreenF
   if(v.groups.empty() || w < 16 || h < 16) return out;
   out.width = w;
   out.height = h;
+  Rows rows;
   // Canvas = the 4:3 picture, centred on the finished ink box.
   const float ink_px_w = static_cast<float>(w) * fit.ink_width, ink_px_h = static_cast<float>(h) * fit.ink_height;
   const float cx = static_cast<float>(w) * 0.5F, cy = static_cast<float>(h) * 0.5F;
@@ -314,68 +506,104 @@ Ps2LogoIntroFrames render_ps2_logo_intro(const Ps2LogoVectors& v, Ps2LogoScreenF
   m.ox = cx - (v.ink_left + v.ink_right) * 0.5F * m.sx;
   m.oy = cy - (v.ink_bottom + v.ink_top) * 0.5F * m.sy;
   // Feedback and softness, fitted to a capture of the BIOS (in units of the
-  // ink box's on-screen width / 200 px, the fit's working scale).
+  // ink box's on-screen width / 200 px, the fit's working scale). Every size
+  // below scales with it, so the picture is the same at any resolution.
   const float px = ink_px_w / 198.75F;
   constexpr float kZoom = 1.03F, kDecay = 0.5F, kSmoke = 0.18F, kOutline = 0.3F, kSolid = 0.7F;
+  // The outline was fitted as a one-pixel line in a 512-wide picture.
+  const float line_width = px * (198.75F / (512.0F * 0.6135F));
   const float shift_x = -1.0F * px, shift_y = -2.0F * px;
   const std::array<float, 3> purple{0.46F, 0.40F, 0.95F}, pale{0.55F, 0.70F, 0.85F}, grey{0.75F, 0.75F, 0.82F};
 
-  std::vector<Ps2LogoPath> wordmark;
-  for(const auto& g : v.groups)
-    if(g.outline) wordmark = g.keys.back().paths;
-
-  std::array<Plane, 3> rgb;
-  for(auto& p : rgb) p.assign(static_cast<std::size_t>(w) * h, 0.0F);
+  const auto* wordmark = final_wordmark(v);
+  const std::size_t n = static_cast<std::size_t>(w) * h;
+  std::array<Plane, 3> rgb, spare;
+  for(auto& p : rgb) p.assign(n, 0.0F);
+  const Feedback feedback(w, h, cx, cy, kZoom, shift_x, shift_y, kDecay);
+  // Linear-light alpha: lin(v) for v in [0, 1].
+  std::array<std::uint8_t, 4096> to_alpha{};
+  for(std::size_t i = 0; i < to_alpha.size(); ++i)
+    to_alpha[i] = static_cast<std::uint8_t>(std::lround(std::pow(static_cast<float>(i) / 4095.0F, 2.2F) * 255.0F));
   out.first_tick = kPs2IntroFirstTick;
   for(int tick = 0; tick <= kPs2IntroLastTick; ++tick) {
-    if(tick > 0) feedback(rgb, w, h, cx, cy, kZoom, shift_x, shift_y, kDecay);
-    Plane fill(rgb[0].size(), 0.0F), line(rgb[0].size(), 0.0F);
+    if(tick > 0) feedback.apply(rows, rgb, spare);
+    Plane fill(n, 0.0F), line(n, 0.0F);
     std::vector<std::vector<Ps2LogoPoint>> smoke_polys, outline_polys;
     for(const auto& g : v.groups)
       for(const auto& path : sample_group(g, tick)) (g.outline ? outline_polys : smoke_polys).push_back(flatten(path, m));
-    fill_even_odd(fill, w, h, smoke_polys);
-    stroke(line, w, h, outline_polys);
+    fill_even_odd(rows, fill, w, h, smoke_polys);
+    stroke(rows, line, w, h, outline_polys, line_width);
     // The finished wordmark, posed as it arrives.
     const Ps2WordmarkPose pose = ps2_wordmark_pose(tick);
-    Plane solid(rgb[0].size(), 0.0F);
-    if(pose.alpha > 0.0F) {
+    Plane solid;
+    if(pose.alpha > 0.0F && wordmark) {
+      solid.assign(n, 0.0F);
       std::vector<std::vector<Ps2LogoPoint>> word;
-      for(const auto& path : wordmark) {
+      for(const auto& path : *wordmark) {
         auto poly = flatten(path, m);
         for(auto& p : poly)
           p = {cx + (p.x - cx) * pose.scale + pose.dx * ink_px_w, cy + (p.y - cy) * pose.scale + pose.dy * ink_px_w};
         word.push_back(std::move(poly));
       }
-      fill_even_odd(solid, w, h, word);
-      blur(solid, w, h, 0.5F * px);
+      fill_even_odd(rows, solid, w, h, word);
+      blur(rows, solid, w, h, 0.5F * px);
     }
-    Plane soft = fill, fine = fill, wide = fill;
-    blur(soft, w, h, 2.4F * px);
-    blur(fine, w, h, 0.7F * px);
-    blur(wide, w, h, 2.0F * px);
-    blur(line, w, h, 0.6F * px);
+    Plane soft = fill, fine = fill, wide = std::move(fill);
+    blur(rows, soft, w, h, 2.4F * px);
+    blur(rows, fine, w, h, 0.7F * px);
+    blur(rows, wide, w, h, 2.0F * px);
+    blur(rows, line, w, h, 0.6F * px);
     const float fade = std::clamp(1.0F - (static_cast<float>(tick) - 16.0F) / 5.0F, 0.0F, 1.0F);
-    for(std::size_t i = 0; i < rgb[0].size(); ++i) {
-      const float s = soft[i], edge = std::abs(fine[i] - wide[i]);
-      for(std::size_t c = 0; c < 3; ++c)
-        rgb[c][i] += fade * (kSmoke * (s * purple[c] + 0.6F * s * s * pale[c] + 0.8F * edge * pale[c]) + kOutline * line[i] * grey[c]) +
-                     fade * kSolid * pose.alpha * solid[i] * grey[c];
-    }
+    const float solid_gain = fade * kSolid * pose.alpha;
+    rows.run(h, [&](std::size_t y0, std::size_t y1) {
+      for(std::size_t i = y0 * w; i < y1 * w; ++i) {
+        const float s = soft[i], edge = std::abs(fine[i] - wide[i]), word = solid.empty() ? 0.0F : solid[i];
+        for(std::size_t c = 0; c < 3; ++c)
+          rgb[c][i] += fade * (kSmoke * (s * purple[c] + 0.6F * s * s * pale[c] + 0.8F * edge * pale[c]) + kOutline * std::min(line[i], 1.0F) * grey[c]) +
+                       solid_gain * word * grey[c];
+      }
+    });
     if(tick < out.first_tick) continue;
     // Straight alpha for a renderer that blends in linear light: the sRGB
     // colour is scaled to full strength and alpha is the linear-light
     // brightness, so the frame over black reproduces the buffer's sRGB values
     // (lin(v / peak) * lin(peak) == lin(v) for a power-law transfer).
-    std::vector<std::uint8_t> frame(rgb[0].size() * 4);
-    for(std::size_t i = 0; i < rgb[0].size(); ++i) {
-      float peak = 0.0F;
-      for(std::size_t c = 0; c < 3; ++c) peak = std::max(peak, std::clamp(rgb[c][i], 0.0F, 1.0F));
-      for(std::size_t c = 0; c < 3; ++c)
-        frame[i * 4 + c] = static_cast<std::uint8_t>(std::lround(peak > 0.0F ? std::clamp(rgb[c][i], 0.0F, 1.0F) / peak * 255.0F : 0.0F));
-      frame[i * 4 + 3] = static_cast<std::uint8_t>(std::lround(std::pow(peak, 2.2F) * 255.0F));
-    }
+    std::vector<std::uint8_t> frame(n * 4);
+    rows.run(h, [&](std::size_t y0, std::size_t y1) {
+      for(std::size_t i = y0 * w; i < y1 * w; ++i) {
+        float peak = 0.0F;
+        for(std::size_t c = 0; c < 3; ++c) peak = std::max(peak, std::clamp(rgb[c][i], 0.0F, 1.0F));
+        for(std::size_t c = 0; c < 3; ++c)
+          frame[i * 4 + c] = static_cast<std::uint8_t>(std::lround(peak > 0.0F ? std::clamp(rgb[c][i], 0.0F, 1.0F) / peak * 255.0F : 0.0F));
+        frame[i * 4 + 3] = to_alpha[static_cast<std::size_t>(std::lround(peak * 4095.0F))];
+      }
+    });
     out.frames.push_back(std::move(frame));
   }
+  return out;
+}
+
+Ps2WordmarkImage render_ps2_wordmark(const Ps2LogoVectors& v, float ink_width, float ink_height) {
+  Ps2WordmarkImage out;
+  const auto* wordmark = final_wordmark(v);
+  if(!wordmark || ink_width < 8.0F || ink_height < 2.0F || ink_width > 8192.0F || ink_height > 4096.0F) return out;
+  out.pad = kPs2WordmarkPad;
+  out.width = static_cast<std::uint32_t>(std::ceil(ink_width)) + 2 * out.pad;
+  out.height = static_cast<std::uint32_t>(std::ceil(ink_height)) + 2 * out.pad;
+  out.ink_width = ink_width;
+  out.ink_height = ink_height;
+  Mapping m{};
+  m.sx = ink_width / (v.ink_right - v.ink_left);
+  m.sy = -ink_height / (v.ink_top - v.ink_bottom);
+  m.ox = static_cast<float>(out.pad) - v.ink_left * m.sx;
+  m.oy = static_cast<float>(out.pad) - v.ink_top * m.sy;
+  std::vector<std::vector<Ps2LogoPoint>> polys;
+  for(const auto& path : *wordmark) polys.push_back(flatten(path, m));
+  Rows rows;
+  Plane cover(static_cast<std::size_t>(out.width) * out.height, 0.0F);
+  fill_even_odd(rows, cover, out.width, out.height, polys);
+  out.rgba.assign(cover.size() * 4, 255);
+  for(std::size_t i = 0; i < cover.size(); ++i) out.rgba[i * 4 + 3] = static_cast<std::uint8_t>(std::lround(std::clamp(cover[i], 0.0F, 1.0F) * 255.0F));
   return out;
 }
 

@@ -67,6 +67,30 @@ struct Ps2LogoScreenFit { float ink_width{0.6135F}, ink_height{0.121F}; };
 [[nodiscard]] Ps2LogoIntroFrames render_ps2_logo_intro(const Ps2LogoVectors& vectors, Ps2LogoScreenFit fit,
                                                        std::uint32_t width = 512, std::uint32_t height = 384);
 
+// The finished "PlayStation 2" wordmark (the outline group's last keyframe),
+// filled white at its on-screen size: its ink box spans ink_width x
+// ink_height pixels inside a transparent border of `pad` pixels. Alpha is
+// coverage. Drawn 1:1 it is sharp at any resolution, in place of the disc's
+// low-resolution logo image.
+inline constexpr std::uint32_t kPs2WordmarkPad = 2;
+struct Ps2WordmarkImage {
+  std::uint32_t width{}, height{}, pad{};
+  float ink_width{}, ink_height{};
+  std::vector<std::uint8_t> rgba;
+};
+[[nodiscard]] Ps2WordmarkImage render_ps2_wordmark(const Ps2LogoVectors& vectors, float ink_width, float ink_height);
+
+// Intro frame size for a screen `screen_height` pixels tall: the 4:3 picture
+// at the screen's height, capped at 1080 lines (the smoke is soft, and 18
+// frames at 1440x1080 already take 112 MB). The wordmark is always drawn at
+// full screen resolution.
+[[nodiscard]] constexpr std::uint32_t ps2_intro_height(std::uint32_t screen_height) noexcept {
+  return std::clamp<std::uint32_t>(screen_height, 384U, 1080U);
+}
+[[nodiscard]] constexpr std::uint32_t ps2_intro_width(std::uint32_t screen_height) noexcept {
+  return (ps2_intro_height(screen_height) * 4U + 2U) / 3U;
+}
+
 
 // Ticks: the intro becomes visible at kPs2IntroVisibleTick (the console's
 // first lit frame) and runs at 60 ticks per second. Frames cover ticks
@@ -76,7 +100,6 @@ inline constexpr double kPs2IntroTicksPerSecond = 60.0;
 inline constexpr int kPs2IntroFirstTick = 6;
 inline constexpr int kPs2IntroLastTick = 23;
 inline constexpr std::size_t kPs2IntroFrameCount = kPs2IntroLastTick - kPs2IntroFirstTick + 1;
-inline constexpr std::uint32_t kPs2IntroWidth = 512, kPs2IntroHeight = 384;
 
 // How the white wordmark arrives over the smoke, fitted to a capture of the
 // BIOS: faint from tick 10.5 and solid by 19, easing from 90% size and from
