@@ -5516,3 +5516,76 @@ msgstr "ядер найдено"
 
 msgid "games were added."
 msgstr "игр добавлено."
+
+# Friends
+msgid "Join Game"
+msgstr "Присоединиться к игре"
+
+msgid "Loading your Steam friends..."
+msgstr "Загрузка друзей Steam..."
+
+msgid "Send Message"
+msgstr "Отправить сообщение"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "Задайте ключ Steam Web API, чтобы видеть друзей Steam."
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Друзья Steam"
+
+msgid "Steam must be installed to do this."
+msgstr "Для этого нужен установленный Steam."
+
+msgid "View Profile"
+msgstr "Открыть профиль"
+
+msgid "You have no Steam friends yet."
+msgstr "У вас пока нет друзей в Steam."
+
+msgid "Could not connect to Steam."
+msgstr "Не удалось подключиться к Steam."
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "Войдите в Steam на этом компьютере, чтобы видеть друзей Steam."
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "Ваш список друзей Steam скрыт. Сделайте его видимым в настройках приватности профиля Steam."
+
+msgid "Steam rejected the Web API key."
+msgstr "Steam отклонил ключ Web API."
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steam занят. OpenXMB скоро повторит попытку."
+
+msgid "In Game: {0}"
+msgstr "В игре: {0}"
+
+msgid "In Game"
+msgstr "В игре"
+
+msgid "Busy"
+msgstr "Не беспокоить"
+
+msgid "Away"
+msgstr "Нет на месте"
+
+msgid "Last online {0} min. ago"
+msgstr "Был(а) в сети {0} мин. назад"
+
+msgid "Last online {0} hr. ago"
+msgstr "Был(а) в сети {0} ч назад"
+
+msgid "Last online {0} days ago"
+msgstr "Был(а) в сети {0} дн. назад"
+
+msgid "{0} is now online."
+msgstr "{0} теперь в сети."
+
+msgid "{0} started {1}."
+msgstr "{0} запускает {1}."
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "Чтобы видеть друзей Steam, войдите в Steam на этом компьютере, задайте переменной среды {0} ваш ключ Steam Web API и перезапустите OpenXMB."

@@ -5780,3 +5780,76 @@ msgstr "cores found"
 
 msgid "games were added."
 msgstr "games were added."
+
+# Friends
+msgid "Join Game"
+msgstr "Join Game"
+
+msgid "Loading your Steam friends..."
+msgstr "Loading your Steam friends..."
+
+msgid "Send Message"
+msgstr "Send Message"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "Set a Steam Web API key to see your Steam friends."
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Steam Friends"
+
+msgid "Steam must be installed to do this."
+msgstr "Steam must be installed to do this."
+
+msgid "View Profile"
+msgstr "View Profile"
+
+msgid "You have no Steam friends yet."
+msgstr "You have no Steam friends yet."
+
+msgid "Could not connect to Steam."
+msgstr "Could not connect to Steam."
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "Sign in to Steam on this computer to see your Steam friends."
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+
+msgid "Steam rejected the Web API key."
+msgstr "Steam rejected the Web API key."
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steam is busy. OpenXMB will try again shortly."
+
+msgid "In Game: {0}"
+msgstr "In Game: {0}"
+
+msgid "In Game"
+msgstr "In Game"
+
+msgid "Busy"
+msgstr "Busy"
+
+msgid "Away"
+msgstr "Away"
+
+msgid "Last online {0} min. ago"
+msgstr "Last online {0} min. ago"
+
+msgid "Last online {0} hr. ago"
+msgstr "Last online {0} hr. ago"
+
+msgid "Last online {0} days ago"
+msgstr "Last online {0} days ago"
+
+msgid "{0} is now online."
+msgstr "{0} is now online."
+
+msgid "{0} started {1}."
+msgstr "{0} started {1}."
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."

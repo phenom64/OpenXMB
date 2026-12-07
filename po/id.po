@@ -5516,3 +5516,76 @@ msgstr "core ditemukan"
 
 msgid "games were added."
 msgstr "permainan ditambahkan."
+
+# Friends
+msgid "Join Game"
+msgstr "Gabung ke Game"
+
+msgid "Loading your Steam friends..."
+msgstr "Memuat teman Steam Anda..."
+
+msgid "Send Message"
+msgstr "Kirim Pesan"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "Atur kunci Steam Web API untuk melihat teman Steam Anda."
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Teman Steam"
+
+msgid "Steam must be installed to do this."
+msgstr "Steam harus terpasang untuk melakukan ini."
+
+msgid "View Profile"
+msgstr "Lihat Profil"
+
+msgid "You have no Steam friends yet."
+msgstr "Anda belum memiliki teman Steam."
+
+msgid "Could not connect to Steam."
+msgstr "Tidak dapat terhubung ke Steam."
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "Masuk ke Steam di komputer ini untuk melihat teman Steam Anda."
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "Daftar teman Steam Anda bersifat pribadi. Tampilkan di pengaturan privasi profil Steam Anda."
+
+msgid "Steam rejected the Web API key."
+msgstr "Steam menolak kunci Web API."
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steam sedang sibuk. OpenXMB akan mencoba lagi sebentar lagi."
+
+msgid "In Game: {0}"
+msgstr "Dalam Game: {0}"
+
+msgid "In Game"
+msgstr "Dalam Game"
+
+msgid "Busy"
+msgstr "Sibuk"
+
+msgid "Away"
+msgstr "Pergi"
+
+msgid "Last online {0} min. ago"
+msgstr "Terakhir online {0} mnt. lalu"
+
+msgid "Last online {0} hr. ago"
+msgstr "Terakhir online {0} jam lalu"
+
+msgid "Last online {0} days ago"
+msgstr "Terakhir online {0} hari lalu"
+
+msgid "{0} is now online."
+msgstr "{0} sekarang online."
+
+msgid "{0} started {1}."
+msgstr "{0} memulai {1}."
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "Untuk melihat teman Steam Anda, masuk ke Steam di komputer ini, atur variabel lingkungan {0} ke kunci Steam Web API Anda, lalu mulai ulang OpenXMB."

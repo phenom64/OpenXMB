@@ -5516,3 +5516,76 @@ msgstr "コアが見つかりました"
 
 msgid "games were added."
 msgstr "ゲームが追加されました。"
+
+# Friends
+msgid "Join Game"
+msgstr "ゲームに参加"
+
+msgid "Loading your Steam friends..."
+msgstr "Steamのフレンドを読み込んでいます..."
+
+msgid "Send Message"
+msgstr "メッセージを送る"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "Steamのフレンドを表示するには、Steam Web APIキーを設定してください。"
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Steamのフレンド"
+
+msgid "Steam must be installed to do this."
+msgstr "この操作にはSteamのインストールが必要です。"
+
+msgid "View Profile"
+msgstr "プロフィールを見る"
+
+msgid "You have no Steam friends yet."
+msgstr "Steamのフレンドはまだいません。"
+
+msgid "Could not connect to Steam."
+msgstr "Steamに接続できませんでした。"
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "Steamのフレンドを表示するには、このコンピューターでSteamにサインインしてください。"
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "Steamのフレンドリストが非公開になっています。Steamプロフィールのプライバシー設定で公開してください。"
+
+msgid "Steam rejected the Web API key."
+msgstr "SteamがWeb APIキーを拒否しました。"
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steamが混み合っています。OpenXMBはまもなく再試行します。"
+
+msgid "In Game: {0}"
+msgstr "ゲーム中：{0}"
+
+msgid "In Game"
+msgstr "ゲーム中"
+
+msgid "Busy"
+msgstr "取り込み中"
+
+msgid "Away"
+msgstr "離席中"
+
+msgid "Last online {0} min. ago"
+msgstr "最終オンライン：{0}分前"
+
+msgid "Last online {0} hr. ago"
+msgstr "最終オンライン：{0}時間前"
+
+msgid "Last online {0} days ago"
+msgstr "最終オンライン：{0}日前"
+
+msgid "{0} is now online."
+msgstr "{0}さんがオンラインになりました。"
+
+msgid "{0} started {1}."
+msgstr "{0}さんが{1}を始めました。"
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "Steamのフレンドを表示するには、このコンピューターでSteamにサインインし、環境変数{0}にSteam Web APIキーを設定してから、OpenXMBを再起動してください。"

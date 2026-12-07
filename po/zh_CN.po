@@ -5516,3 +5516,76 @@ msgstr "个核心已找到"
 
 msgid "games were added."
 msgstr "个游戏已添加。"
+
+# Friends
+msgid "Join Game"
+msgstr "加入游戏"
+
+msgid "Loading your Steam friends..."
+msgstr "正在加载你的 Steam 好友..."
+
+msgid "Send Message"
+msgstr "发送消息"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "设置 Steam Web API 密钥以查看你的 Steam 好友。"
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Steam 好友"
+
+msgid "Steam must be installed to do this."
+msgstr "需要安装 Steam 才能执行此操作。"
+
+msgid "View Profile"
+msgstr "查看个人资料"
+
+msgid "You have no Steam friends yet."
+msgstr "你还没有 Steam 好友。"
+
+msgid "Could not connect to Steam."
+msgstr "无法连接到 Steam。"
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "在这台电脑上登录 Steam 以查看你的 Steam 好友。"
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "你的 Steam 好友列表为私密。请在 Steam 个人资料的隐私设置中将其设为可见。"
+
+msgid "Steam rejected the Web API key."
+msgstr "Steam 拒绝了该 Web API 密钥。"
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steam 繁忙。OpenXMB 稍后将重试。"
+
+msgid "In Game: {0}"
+msgstr "游戏中：{0}"
+
+msgid "In Game"
+msgstr "游戏中"
+
+msgid "Busy"
+msgstr "忙碌"
+
+msgid "Away"
+msgstr "离开"
+
+msgid "Last online {0} min. ago"
+msgstr "上次在线：{0} 分钟前"
+
+msgid "Last online {0} hr. ago"
+msgstr "上次在线：{0} 小时前"
+
+msgid "Last online {0} days ago"
+msgstr "上次在线：{0} 天前"
+
+msgid "{0} is now online."
+msgstr "{0} 现在在线。"
+
+msgid "{0} started {1}."
+msgstr "{0} 开始玩 {1}。"
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "要查看你的 Steam 好友，请在这台电脑上登录 Steam，将环境变量 {0} 设为你的 Steam Web API 密钥，然后重新启动 OpenXMB。"

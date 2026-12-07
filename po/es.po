@@ -5516,3 +5516,76 @@ msgstr "núcleos encontrados"
 
 msgid "games were added."
 msgstr "juegos añadidos."
+
+# Friends
+msgid "Join Game"
+msgstr "Unirse a la partida"
+
+msgid "Loading your Steam friends..."
+msgstr "Cargando tus amigos de Steam..."
+
+msgid "Send Message"
+msgstr "Enviar mensaje"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "Configura una clave de la API web de Steam para ver a tus amigos de Steam."
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Amigos de Steam"
+
+msgid "Steam must be installed to do this."
+msgstr "Steam debe estar instalado para hacer esto."
+
+msgid "View Profile"
+msgstr "Ver perfil"
+
+msgid "You have no Steam friends yet."
+msgstr "Aún no tienes amigos en Steam."
+
+msgid "Could not connect to Steam."
+msgstr "No se ha podido conectar con Steam."
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "Inicia sesión en Steam en este ordenador para ver a tus amigos de Steam."
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "Tu lista de amigos de Steam es privada. Hazla visible en la configuración de privacidad de tu perfil de Steam."
+
+msgid "Steam rejected the Web API key."
+msgstr "Steam ha rechazado la clave de la API web."
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steam está ocupado. OpenXMB lo volverá a intentar en breve."
+
+msgid "In Game: {0}"
+msgstr "Jugando: {0}"
+
+msgid "In Game"
+msgstr "Jugando"
+
+msgid "Busy"
+msgstr "Ocupado"
+
+msgid "Away"
+msgstr "Ausente"
+
+msgid "Last online {0} min. ago"
+msgstr "Conectado por última vez hace {0} min"
+
+msgid "Last online {0} hr. ago"
+msgstr "Conectado por última vez hace {0} h"
+
+msgid "Last online {0} days ago"
+msgstr "Conectado por última vez hace {0} días"
+
+msgid "{0} is now online."
+msgstr "{0} se ha conectado."
+
+msgid "{0} started {1}."
+msgstr "{0} ha empezado a jugar a {1}."
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "Para ver a tus amigos de Steam, inicia sesión en Steam en este ordenador, asigna tu clave de la API web de Steam a la variable de entorno {0} y reinicia OpenXMB."

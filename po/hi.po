@@ -5770,3 +5770,76 @@ msgstr "कोर मिले"
 
 msgid "games were added."
 msgstr "खेल जोड़े गए।"
+
+# Friends
+msgid "Join Game"
+msgstr "गेम में शामिल हों"
+
+msgid "Loading your Steam friends..."
+msgstr "आपके Steam मित्र लोड हो रहे हैं..."
+
+msgid "Send Message"
+msgstr "संदेश भेजें"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "अपने Steam मित्र देखने के लिए Steam Web API कुंजी सेट करें।"
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Steam मित्र"
+
+msgid "Steam must be installed to do this."
+msgstr "ऐसा करने के लिए Steam इंस्टॉल होना चाहिए।"
+
+msgid "View Profile"
+msgstr "प्रोफ़ाइल देखें"
+
+msgid "You have no Steam friends yet."
+msgstr "आपके अभी कोई Steam मित्र नहीं हैं।"
+
+msgid "Could not connect to Steam."
+msgstr "Steam से कनेक्ट नहीं हो सका।"
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "अपने Steam मित्र देखने के लिए इस कंप्यूटर पर Steam में साइन इन करें।"
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "आपकी Steam मित्र सूची निजी है। इसे अपनी Steam प्रोफ़ाइल की गोपनीयता सेटिंग में दृश्यमान करें।"
+
+msgid "Steam rejected the Web API key."
+msgstr "Steam ने Web API कुंजी अस्वीकार कर दी।"
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steam व्यस्त है। OpenXMB थोड़ी देर में फिर प्रयास करेगा।"
+
+msgid "In Game: {0}"
+msgstr "गेम में: {0}"
+
+msgid "In Game"
+msgstr "गेम में"
+
+msgid "Busy"
+msgstr "व्यस्त"
+
+msgid "Away"
+msgstr "दूर"
+
+msgid "Last online {0} min. ago"
+msgstr "{0} मिनट पहले ऑनलाइन थे"
+
+msgid "Last online {0} hr. ago"
+msgstr "{0} घंटे पहले ऑनलाइन थे"
+
+msgid "Last online {0} days ago"
+msgstr "{0} दिन पहले ऑनलाइन थे"
+
+msgid "{0} is now online."
+msgstr "{0} अब ऑनलाइन हैं।"
+
+msgid "{0} started {1}."
+msgstr "{0} ने {1} शुरू किया।"
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "अपने Steam मित्र देखने के लिए इस कंप्यूटर पर Steam में साइन इन करें, {0} एनवायरनमेंट वेरिएबल को अपनी Steam Web API कुंजी पर सेट करें, फिर OpenXMB को पुनः आरंभ करें।"
