@@ -376,13 +376,13 @@ void test_ps2_gameboot_logo_and_timeline() {
   const auto ntsc_raw = encode_ps2_logo(384, 64, 0x5Au);
   const auto ntsc = decode_ps2_gameboot_logo_sectors(ntsc_raw);
   require(ntsc.has_value(), "NTSC PS2 logo sectors should decode");
-  require(ntsc->width == 768 && ntsc->height == 128, "NTSC PS2 logo should 2x upscale to 768x128");
-  require(ntsc->rgba.size() == 768u * 128u * 4u, "NTSC PS2 RGBA byte count mismatch");
+  require(ntsc->width == 1536 && ntsc->height == 256, "NTSC PS2 logo should 4x upscale to 1536x256");
+  require(ntsc->rgba.size() == 1536u * 256u * 4u, "NTSC PS2 RGBA byte count mismatch");
 
   const auto pal_raw = encode_ps2_logo(344, 71, 0xA3u);
   const auto pal = decode_ps2_gameboot_logo_sectors(pal_raw);
   require(pal.has_value(), "PAL PS2 logo sectors should decode");
-  require(pal->width == 688 && pal->height == 142, "PAL PS2 logo should 2x upscale to 688x142");
+  require(pal->width == 1376 && pal->height == 284, "PAL PS2 logo should 4x upscale to 1376x284");
 
   // PS2 disc-logo timeline keeps black screen behind logo and holds before handoff
   const auto t_mid = sample_gameboot(1.5, true, false, true);

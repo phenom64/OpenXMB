@@ -76,14 +76,15 @@ struct GamebootSample {
   s.menu_visibility = (1.0 - menu) * (1.0 - menu);
   if(ps2_disc_logo) {
     // Authentic PS2 disc boot intro (no Sony Computer Entertainment towers):
-    // XMB fades swiftly into jet black (0.25s..0.55s), then the real disc-decrypted
-    // PlayStation 2 logo fades in cleanly on pure black (0.65s..1.05s), holds while
-    // PCSX2 fast-boots in parallel behind it, and fades smoothly out (2.30s..2.70s).
-    s.black_alpha = ease_in_out(unit(t, 0.25, 0.55));
-    const double in = ease_out(unit(t, 0.65, 1.05));
-    const double out = ease_in(unit(t, 2.30, 2.70));
-    s.logo_alpha = in * (1.0 - out);
-    s.logo_scale = 0.96 + 0.04 * in;
+    // XMB fades swiftly into jet black (0.20s..0.50s), then the real disc-decrypted
+    // PlayStation 2 logo emerges smoothly on pure black with gentle forward zoom-settle
+    // (0.60s..1.15s), holds crisp while PCSX2 fast-boots behind OpenXMB, then softly
+    // fades back to pure black (2.25s..2.70s) before handing off to PCSX2 at 2.75s.
+    s.black_alpha = ease_in_out(unit(t, 0.20, 0.50));
+    const double in = ease_out(unit(t, 0.60, 1.15));
+    const double out = ease_in_out(unit(t, 2.25, 2.70));
+    s.logo_alpha = ease_in_out(unit(t, 0.60, 1.10)) * (1.0 - out);
+    s.logo_scale = 0.88 + 0.12 * in + 0.04 * out;
     s.finished = t >= 2.75;
     return s;
   }

@@ -21,11 +21,14 @@ module;
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <memory>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 #include "openxmb/harness_clock.hpp"
 #include "openxmb/xmb/boot_pack.hpp"
@@ -89,7 +92,9 @@ public:
     ++ticks_;
     if(!started_audio_) {
       started_audio_ = true;
-      if(!openxmb::xmb::gameboot_is_emulator_native(brand_)) {
+      if(has_ps2_disc_logo()) {
+        play_ps2_cue();
+      } else if(!openxmb::xmb::gameboot_is_emulator_native(brand_)) {
         play_cue();
       }
     }
@@ -116,15 +121,107 @@ public:
     // PlayStation 2 disc logo renders cleanly on pure black (just like PS2/PS3).
     if(ps2_logo_on_black && s.black_alpha > 0.0)
       renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, static_cast<float>(s.black_alpha)});
-    if(s.logo_alpha > 0.001) {
+    if(ps2_logo_on_black) {
+      if(logo_texture_ && logo_texture_->loaded.load(std::memory_order_acquire) &&
+         logo_texture_->width > 0 && logo_texture_->height > 0) {
+        // Authentic PlayStation 2 (rom0:PS2LOGO) boot animation on pure black:
+        //   0.48s..1.08s: Anamorphic horizontal light-squeeze + converging electric-blue
+        //                 ghost echoes + luminous PS2 cobalt-white flare lock into focus.
+        //   1.08s..1.45s: Cobalt-white optical bloom dissipates into razor-sharp white logo.
+        //   1.45s..2.22s: Crisp steady hold while PCSX2 fast-boots in parallel.
+        //   2.22s..2.72s: Smooth dissolve with subtle horizontal afterimage back to black.
+        const double t = elapsed();
+        auto unit_d = [](double x, double a, double b) {
+          return std::clamp((x - a) / (b - a), 0.0, 1.0);
+        };
+        auto smoothstep = [](double u) { return u * u * (3.0 - 2.0 * u); };
+        auto ease_out_cubic = [](double u) {
+          const double inv = 1.0 - u;
+          return 1.0 - inv * inv * inv;
+        };
+
+        const float unit = h / 1080.0F;
+        const float pal_aspect = (logo_texture_->height > 264U) ? 1.15F : 1.0F;
+        const float base_w = static_cast<float>(logo_texture_->width) * unit * 0.575F * pal_aspect;
+        const float base_h = static_cast<float>(logo_texture_->height) * unit * 0.575F;
+
+        const double u_in = unit_d(t, 0.48, 1.08);
+        const double u_lock = ease_out_cubic(u_in);
+        const double u_settle = smoothstep(unit_d(t, 1.00, 1.48));
+        const double u_out = smoothstep(unit_d(t, 2.22, 2.72));
+
+        // 1. Organic horizontal cobalt-blue & cyan light-streak bloom using the
+        //    logo silhouette itself (zero hard rectangular boxes!).
+        const float enter_spread = static_cast<float>(1.0 - u_lock);
+        const float enter_ghost_a = static_cast<float>(
+            smoothstep(unit_d(t, 0.48, 0.78)) * (1.0 - u_settle));
+        if(enter_ghost_a > 0.002F) {
+          // Wide soft horizontal light-streak bloom pass (stretched horizontally along the wordmark)
+          for(int bi = 0; bi < 3; ++bi) {
+            const float bf = static_cast<float>(bi + 1);
+            const float sw = base_w * (1.20F + 0.55F * bf * (0.45F + 0.55F * enter_spread));
+            const float sh = base_h * (0.95F + 0.14F * bf);
+            const float ba = enter_ghost_a * (0.16F / bf);
+            renderer.draw_image(logo_texture_->imageView.get(),
+                                ((w - sw) * 0.5F) / w, ((h - sh) * 0.5F) / h, sw / h, sh / h,
+                                {0.20F, 0.58F, 1.00F, ba});
+          }
+          // 2. Converging electric-blue & cyan ghost echoes (anamorphic squeeze-in)
+          const float stretch_x = 1.0F + 0.72F * enter_spread;
+          const float squash_y = 1.0F - 0.28F * enter_spread;
+          const float shift_px = 145.0F * unit * enter_spread;
+          const float gw = base_w * stretch_x;
+          const float gh = base_h * squash_y;
+          for(int side : {-1, 1}) {
+            const float ox = static_cast<float>(side) * shift_px;
+            renderer.draw_image(logo_texture_->imageView.get(),
+                                ((w - gw) * 0.5F + ox) / w, ((h - gh) * 0.5F) / h, gw / h, gh / h,
+                                {0.25F, 0.62F, 1.00F, enter_ghost_a * 0.42F});
+            renderer.draw_image(logo_texture_->imageView.get(),
+                                ((w - gw) * 0.5F + ox * 0.45F) / w, ((h - gh) * 0.5F) / h, gw / h, gh / h,
+                                {0.60F, 0.85F, 1.00F, enter_ghost_a * 0.34F});
+          }
+          // Expanding optical bloom halo right at lock-in
+          const float bloom_s = 1.0F + 0.14F * static_cast<float>(u_settle);
+          const float bw = base_w * bloom_s;
+          const float bh = base_h * bloom_s;
+          renderer.draw_image(logo_texture_->imageView.get(),
+                              ((w - bw) * 0.5F) / w, ((h - bh) * 0.5F) / h, bw / h, bh / h,
+                              {0.52F, 0.80F, 1.00F, enter_ghost_a * 0.26F});
+        }
+
+        // 3. Main razor-sharp PlayStation 2 wordmark (anamorphic settle -> crisp hold -> dissolve)
+        const float main_alpha = static_cast<float>(
+            smoothstep(unit_d(t, 0.56, 1.04)) * (1.0 - u_out));
+        if(main_alpha > 0.002F) {
+          const float sx = (1.0F + 0.28F * enter_spread) * (1.0F + 0.07F * static_cast<float>(u_out));
+          const float sy = (1.0F - 0.14F * enter_spread) * (1.0F + 0.03F * static_cast<float>(u_out));
+          const float lw = base_w * sx;
+          const float lh = base_h * sy;
+          // Cool cobalt tint smoothly transitions to pure crisp white on lock-in
+          const float tint = static_cast<float>(1.0 - u_settle) * 0.35F;
+          renderer.draw_image(logo_texture_->imageView.get(),
+                              ((w - lw) * 0.5F) / w, ((h - lh) * 0.5F) / h, lw / h, lh / h,
+                              {1.0F - tint * 0.55F, 1.0F - tint * 0.20F, 1.0F, main_alpha});
+          // Soft horizontal exit shimmer during fade-out
+          if(u_out > 0.01 && u_out < 0.99) {
+            const float exit_s = 1.0F + 0.14F * static_cast<float>(u_out);
+            const float ew = lw * exit_s;
+            const float eh = lh * (1.0F - 0.06F * static_cast<float>(u_out));
+            renderer.draw_image(logo_texture_->imageView.get(),
+                                ((w - ew) * 0.5F) / w, ((h - eh) * 0.5F) / h, ew / h, eh / h,
+                                {0.42F, 0.72F, 1.00F, main_alpha * static_cast<float>(u_out) * 0.32F});
+          }
+        }
+      }
+    } else if(s.logo_alpha > 0.001) {
       const float unit = h / 1080.0F;
       const float scale = static_cast<float>(s.logo_scale);
       const float alpha = static_cast<float>(s.logo_alpha);
       if(logo_texture_ && logo_texture_->loaded.load(std::memory_order_acquire) &&
          logo_texture_->width > 0 && logo_texture_->height > 0) {
-        const float pal_aspect = (ps2_logo_on_black && logo_texture_->height > 132U) ? 1.15F : 1.0F;
-        const float lw = static_cast<float>(logo_texture_->width) * unit * scale * (ps2_logo_on_black ? 1.15F * pal_aspect : 1.0F);
-        const float lh = static_cast<float>(logo_texture_->height) * unit * scale * (ps2_logo_on_black ? 1.15F : 1.0F);
+        const float lw = static_cast<float>(logo_texture_->width) * unit * scale;
+        const float lh = static_cast<float>(logo_texture_->height) * unit * scale;
         renderer.draw_image(logo_texture_->imageView.get(),
                             ((w - lw) * 0.5F) / w, ((h - lh) * 0.5F) / h, lw / h, lh / h,
                             {1.0F, 1.0F, 1.0F, alpha});
@@ -184,6 +281,87 @@ private:
         openxmb::xmb::gameboot_is_emulator_native(brand_),
         pack_.style == openxmb::xmb::BootStyle::prototype_090,
         has_ps2_disc_logo());
+  }
+
+  void play_ps2_cue() {
+    // Allow user-supplied authentic PS2 boot sound (WAV/OGG) in user data or assets;
+    // otherwise synthesize a clean crystalline PS2-style resonant chime synced to the
+    // 0.48s..1.08s logo lock-in so PS2 launches never feel silent.
+    const std::vector<std::filesystem::path> candidates{
+        config::CONFIG.asset_directory / "sounds/ps2_gameboot.wav",
+        config::CONFIG.asset_directory / "sounds/ps2_gameboot.ogg",
+    };
+    sdl::mix::Chunk* chunk = nullptr;
+    for(const auto& candidate : candidates) {
+      if(std::filesystem::is_regular_file(candidate)) {
+        chunk = sdl::mix::LoadWAV(candidate.string().c_str());
+        if(chunk) break;
+      }
+    }
+    if(!chunk) {
+      // Synthesize a 2.6s 44.1 kHz 16-bit stereo WAV in memory:
+      // gentle rising air-whoosh into a shimmering crystalline glass chord at t=0.52s
+      // with airy stereo chorus and long smooth decay.
+      constexpr std::uint32_t kRate = 44100;
+      constexpr std::uint32_t kFrames = kRate * 26u / 10u;
+      constexpr std::uint32_t kDataBytes = kFrames * 4u;
+      std::vector<std::uint8_t> wav(44u + kDataBytes, 0);
+      auto put32 = [&](std::size_t off, std::uint32_t v) {
+        wav[off + 0] = static_cast<std::uint8_t>(v & 0xFFu);
+        wav[off + 1] = static_cast<std::uint8_t>((v >> 8) & 0xFFu);
+        wav[off + 2] = static_cast<std::uint8_t>((v >> 16) & 0xFFu);
+        wav[off + 3] = static_cast<std::uint8_t>((v >> 24) & 0xFFu);
+      };
+      auto put16 = [&](std::size_t off, std::uint16_t v) {
+        wav[off + 0] = static_cast<std::uint8_t>(v & 0xFFu);
+        wav[off + 1] = static_cast<std::uint8_t>((v >> 8) & 0xFFu);
+      };
+      std::memcpy(wav.data() + 0, "RIFF", 4); put32(4, 36u + kDataBytes);
+      std::memcpy(wav.data() + 8, "WAVE", 4);
+      std::memcpy(wav.data() + 12, "fmt ", 4); put32(16, 16u);
+      put16(20, 1u); put16(22, 2u); put32(24, kRate); put32(28, kRate * 4u);
+      put16(32, 4u); put16(34, 16u);
+      std::memcpy(wav.data() + 36, "data", 4); put32(40, kDataBytes);
+
+      constexpr double kTwoPi = 6.28318530717958647692;
+      // Luminous fifth/ninth shimmer chord (D3, A3, E4, A4, C#5, F#5)
+      constexpr std::array<double, 6> kFreqs{146.83, 220.00, 329.63, 440.00, 554.37, 739.99};
+      constexpr std::array<double, 6> kGains{0.24, 0.22, 0.18, 0.15, 0.11, 0.08};
+      for(std::uint32_t i = 0; i < kFrames; ++i) {
+        const double t = static_cast<double>(i) / static_cast<double>(kRate);
+        // Swell arrives at t=0.45s, peaks at t=0.82s, long airy tail through t=2.55s
+        const double onset = std::clamp((t - 0.42) / 0.22, 0.0, 1.0);
+        const double attack = onset * onset * (3.0 - 2.0 * onset);
+        const double decay = (t > 0.55) ? std::exp(-(t - 0.55) * 1.65) : 1.0;
+        const double tail_cut = 1.0 - std::clamp((t - 2.30) / 0.28, 0.0, 1.0);
+        const double env = attack * decay * tail_cut;
+        // Soft low resonant bloom at t=0.48s
+        const double sub_env = std::clamp((t - 0.35) / 0.18, 0.0, 1.0) * std::exp(-std::max(0.0, t - 0.50) * 2.8);
+        double L = std::sin(kTwoPi * 73.42 * t) * sub_env * 0.26;
+        double R = L;
+        for(std::size_t h_i = 0; h_i < kFreqs.size(); ++h_i) {
+          const double f = kFreqs[h_i];
+          const double detune = 0.0028 * static_cast<double>(h_i + 1);
+          const double shimmer = 1.0 + 0.18 * std::sin(kTwoPi * (1.8 + 0.4 * static_cast<double>(h_i)) * t);
+          L += std::sin(kTwoPi * (f * (1.0 - detune)) * t) * kGains[h_i] * shimmer * env;
+          R += std::sin(kTwoPi * (f * (1.0 + detune)) * t) * kGains[h_i] * shimmer * env;
+        }
+        const auto sL = static_cast<std::int16_t>(std::clamp(L, -0.95, 0.95) * 32000.0);
+        const auto sR = static_cast<std::int16_t>(std::clamp(R, -0.95, 0.95) * 32000.0);
+        const std::size_t off = 44u + static_cast<std::size_t>(i) * 4u;
+        put16(off, static_cast<std::uint16_t>(sL));
+        put16(off + 2u, static_cast<std::uint16_t>(sR));
+      }
+      if(auto* rw = sdl::RWFromConstMem(wav.data(), static_cast<int>(wav.size()))) {
+        chunk = sdl::mix::LoadWAV_RW(rw, 1);
+      }
+    }
+    if(!chunk) return;
+    sound_ = chunk;
+    const double volume = std::clamp(config::CONFIG.number("audio.master", 100) / 100.0, 0.0, 1.0) *
+                          std::clamp(config::CONFIG.number("audio.effects", 100) / 100.0, 0.0, 1.0);
+    sdl::mix::VolumeChunk(chunk, static_cast<int>(112 * volume));
+    channel_ = sdl::mix::PlayChannel(-1, chunk, 0);
   }
 
   void play_cue() {

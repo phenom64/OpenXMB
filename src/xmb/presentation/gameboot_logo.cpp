@@ -406,37 +406,86 @@ std::optional<DecodedGamebootLogo> decode_ps2_gameboot_logo_sectors(
   const std::uint32_t src_h = (d_pal < d_ntsc) ? 71u : 64u;
   if(std::min(d_ntsc, d_pal) > 35.0) return std::nullopt;
 
-  // Clean 2x bilinear upscale to crisp white-on-transparent RGBA for HD/4K display.
-  const std::uint32_t dst_w = src_w * 2u;
-  const std::uint32_t dst_h = src_h * 2u;
+  // 4x contour-reconstructed upscale:
+  // Sony's raw SD disc logo (384x64 / 344x71) has field-interlaced/dithered 1px
+  // edge teeth. A separable Gaussian pre-filter (vertical de-interlace + gentle
+  // horizontal smooth) converts those jagged edges into a smooth continuous
+  // isocontour, then 4x Catmull-Rom + tight anti-aliased smoothstep extracts
+  // razor-sharp vector-like curves at 1080p/4K with zero stair-stepping.
+  std::vector<float> tmp(static_cast<std::size_t>(src_w) * src_h, 0.0f);
+  std::vector<float> smooth(static_cast<std::size_t>(src_w) * src_h, 0.0f);
+  auto dec_at = [&](int x, int y) -> float {
+    const int cx = std::clamp(x, 0, static_cast<int>(src_w) - 1);
+    const int cy = std::clamp(y, 0, static_cast<int>(src_h) - 1);
+    return static_cast<float>(dec[static_cast<std::size_t>(cy) * src_w + static_cast<std::size_t>(cx)]) / 255.0f;
+  };
+  // Pass 1: 5-tap horizontal Gaussian (sigma ~ 0.95)
+  constexpr std::array<float, 5> kH{0.055f, 0.245f, 0.400f, 0.245f, 0.055f};
+  for(std::uint32_t y = 0; y < src_h; ++y) {
+    for(std::uint32_t x = 0; x < src_w; ++x) {
+      float s = 0.0f;
+      for(int k = -2; k <= 2; ++k) s += dec_at(static_cast<int>(x) + k, static_cast<int>(y)) * kH[static_cast<std::size_t>(k + 2)];
+      tmp[static_cast<std::size_t>(y) * src_w + x] = s;
+    }
+  }
+  // Pass 2: 5-tap vertical Gaussian (sigma ~ 1.05, eliminates 1px interlaced comb teeth)
+  constexpr std::array<float, 5> kV{0.075f, 0.240f, 0.370f, 0.240f, 0.075f};
+  auto tmp_at = [&](int x, int y) -> float {
+    const int cx = std::clamp(x, 0, static_cast<int>(src_w) - 1);
+    const int cy = std::clamp(y, 0, static_cast<int>(src_h) - 1);
+    return tmp[static_cast<std::size_t>(cy) * src_w + static_cast<std::size_t>(cx)];
+  };
+  for(std::uint32_t y = 0; y < src_h; ++y) {
+    for(std::uint32_t x = 0; x < src_w; ++x) {
+      float s = 0.0f;
+      for(int k = -2; k <= 2; ++k) s += tmp_at(static_cast<int>(x), static_cast<int>(y) + k) * kV[static_cast<std::size_t>(k + 2)];
+      smooth[static_cast<std::size_t>(y) * src_w + x] = s;
+    }
+  }
+
+  auto cubic_w = [](float t) -> float {
+    const float a = std::abs(t);
+    if(a < 1.0f) return (1.5f * a - 2.5f) * a * a + 1.0f;
+    if(a < 2.0f) return ((-0.5f * a + 2.5f) * a - 4.0f) * a + 2.0f;
+    return 0.0f;
+  };
+  auto sm_at = [&](int x, int y) -> float {
+    const int cx = std::clamp(x, 0, static_cast<int>(src_w) - 1);
+    const int cy = std::clamp(y, 0, static_cast<int>(src_h) - 1);
+    return smooth[static_cast<std::size_t>(cy) * src_w + static_cast<std::size_t>(cx)];
+  };
+
+  constexpr std::uint32_t kScale = 4u;
+  const std::uint32_t dst_w = src_w * kScale;
+  const std::uint32_t dst_h = src_h * kScale;
   DecodedGamebootLogo out;
   out.width = dst_w;
   out.height = dst_h;
   out.rgba.resize(static_cast<std::size_t>(dst_w) * dst_h * 4u, 0);
 
-  auto sample = [&](float sx, float sy) -> std::uint8_t {
-    const float cx = std::clamp(sx, 0.0f, static_cast<float>(src_w - 1));
-    const float cy = std::clamp(sy, 0.0f, static_cast<float>(src_h - 1));
-    const auto x0 = static_cast<std::uint32_t>(cx);
-    const auto y0 = static_cast<std::uint32_t>(cy);
-    const std::uint32_t x1 = std::min(x0 + 1u, src_w - 1u);
-    const std::uint32_t y1 = std::min(y0 + 1u, src_h - 1u);
-    const float fx = cx - static_cast<float>(x0);
-    const float fy = cy - static_cast<float>(y0);
-    const float p00 = dec[static_cast<std::size_t>(y0) * src_w + x0];
-    const float p10 = dec[static_cast<std::size_t>(y0) * src_w + x1];
-    const float p01 = dec[static_cast<std::size_t>(y1) * src_w + x0];
-    const float p11 = dec[static_cast<std::size_t>(y1) * src_w + x1];
-    const float top = p00 * (1.0f - fx) + p10 * fx;
-    const float bot = p01 * (1.0f - fx) + p11 * fx;
-    return static_cast<std::uint8_t>(std::clamp(top * (1.0f - fy) + bot * fy, 0.0f, 255.0f));
-  };
-
   for(std::uint32_t y = 0; y < dst_h; ++y) {
-    const float sy = (static_cast<float>(y) + 0.5f) * 0.5f - 0.5f;
+    const float sy = (static_cast<float>(y) + 0.5f) / static_cast<float>(kScale) - 0.5f;
+    const int iy = static_cast<int>(std::floor(sy));
+    const float fy = sy - static_cast<float>(iy);
+    std::array<float, 4> wy{cubic_w(fy + 1.0f), cubic_w(fy), cubic_w(1.0f - fy), cubic_w(2.0f - fy)};
     for(std::uint32_t x = 0; x < dst_w; ++x) {
-      const float sx = (static_cast<float>(x) + 0.5f) * 0.5f - 0.5f;
-      const std::uint8_t a = sample(sx, sy);
+      const float sx = (static_cast<float>(x) + 0.5f) / static_cast<float>(kScale) - 0.5f;
+      const int ix = static_cast<int>(std::floor(sx));
+      const float fx = sx - static_cast<float>(ix);
+      std::array<float, 4> wx{cubic_w(fx + 1.0f), cubic_w(fx), cubic_w(1.0f - fx), cubic_w(2.0f - fx)};
+
+      float val = 0.0f;
+      for(int dy = -1; dy <= 2; ++dy) {
+        float row = 0.0f;
+        for(int dx = -1; dx <= 2; ++dx) {
+          row += sm_at(ix + dx, iy + dy) * wx[static_cast<std::size_t>(dx + 1)];
+        }
+        val += row * wy[static_cast<std::size_t>(dy + 1)];
+      }
+      // Razor-sharp anti-aliased contour extraction (0.38..0.56 transition band)
+      const float t = std::clamp((val - 0.38f) / 0.18f, 0.0f, 1.0f);
+      const float aa = t * t * (3.0f - 2.0f * t);
+      const auto a = static_cast<std::uint8_t>(std::clamp(aa * 255.0f + 0.5f, 0.0f, 255.0f));
       const std::size_t idx = (static_cast<std::size_t>(y) * dst_w + x) * 4u;
       out.rgba[idx + 0] = 255u;
       out.rgba[idx + 1] = 255u;
