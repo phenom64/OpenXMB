@@ -2994,10 +2994,8 @@ namespace app
         emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(intro));
     }
 
-    std::vector<openxmb::desktop::Game> shell::inserted_discs() const {
-        std::vector<openxmb::desktop::Game> result;
-        for(const auto& disc:games->discs) result.push_back(disc.game);
-        return result;
+    std::vector<openxmb::desktop::InsertedDisc> shell::inserted_discs() const {
+        return games->discs;
     }
 
     void shell::eject_game_disc(const openxmb::desktop::Game& game) {
@@ -4493,7 +4491,8 @@ namespace app
                 } else games->discovery_started=false;
             } catch(const std::exception& error) { spdlog::warn("Automatic game discovery: {}",error.what()); }
         }
-        if(!games->discovery_started && !win->config.headless) {
+        if(!games->discovery_started && !win->config.headless &&
+           config::CONFIG.preference("games.discovery.automatic","On")!="Off") {
             try {
                 openxmb::desktop::Library current;
                 games->discovery_root=current.root(); games->discovery_profile=current.active_profile().id;
@@ -4617,6 +4616,150 @@ namespace app
         return true;
     }
 
+    namespace {
+    // The controller Initial Setup reports: the first SDL game controller,
+    // else any joystick, else the keyboard.
+    std::string setup_input_device() {
+        const int count=SDL_NumJoysticks();
+        for(int i=0;i<count;++i) if(SDL_IsGameController(i)) if(const char* name=SDL_GameControllerNameForIndex(i);name&&*name) return name;
+        for(int i=0;i<count;++i) if(const char* name=SDL_JoystickNameForIndex(i);name&&*name) return name;
+        return "Keyboard";
+    }
+
+    void populate_setup_choices(app::shell& shell,app::initial_setup_overlay& setup) {
+        using openxmb::setup::Page;using openxmb::setup::make_choice;using openxmb::setup::ChoicePage;
+        auto& model=setup.model();
+        auto* win=shell.get_window();
+        const auto current=[&shell](const std::string& key){return app::desktop_settings::value(key,&shell);};
+        {
+            ChoicePage page;
+            std::vector<std::string> prompts{"auto","playstation","xbox","keyboard"},labels{"Automatic","PlayStation","Xbox","Keyboard"};
+            if(current("controller.type")=="steam") {prompts.push_back("steam");labels.push_back("Steam");}
+            page.choices.push_back(make_choice("controller.type","Button Prompts",prompts,current("controller.type"),labels));
+            if(const auto guide=openxmb::integrations::inspect_guide_takeover();guide.supported)
+                page.choices.push_back(make_choice("games.guide.takeover","Use Guide / PS Button for In-Game XMB",{"Off","On"},
+                    guide.needs_setup()?"Off":"On",{},
+                    "Lets the Guide button open OpenXMB instead of Game Bar or the Steam overlay. A backup is kept so it can be undone."));
+            model.set_choices(Page::controller,std::move(page));
+        }
+        {
+            ChoicePage page;
+            if(const int displays=SDL_GetNumVideoDisplays();displays>1) {
+                std::vector<std::string> indices,names;
+                for(int i=0;i<displays;++i) {
+                    indices.push_back(std::to_string(i));
+                    const char* name=SDL_GetDisplayName(i);
+                    names.push_back(std::to_string(i+1)+": "+(name&&*name?name:"Display"));
+                }
+                page.choices.push_back(make_choice("display.monitor","Display",indices,current("display.monitor"),names));
+            }
+            page.choices.push_back(make_choice("display.mode","Window Mode",{"Borderless","Fullscreen","Windowed"},current("display.mode")));
+            page.choices.push_back(make_choice("vsync","VSync",{"On","Off"},current("vsync")));
+            std::vector<std::string> samples{"1"},sample_labels{"Off"};
+            if(!win->config.headless) {
+                const auto supported=win->physicalDevice.getProperties().limits.framebufferColorSampleCounts;
+                for(const int count:{2,4,8})
+                    if(supported&static_cast<vk::SampleCountFlagBits>(count)) {samples.push_back(std::to_string(count));sample_labels.push_back(std::to_string(count)+"x");}
+            }
+            page.choices.push_back(make_choice("samples","Anti-aliasing",samples,current("samples"),sample_labels));
+            std::vector<std::string> devices{"System Default"};
+            for(int i=0;i<SDL_GetNumAudioDevices(0);++i) if(const char* name=SDL_GetAudioDeviceName(i,0)) devices.emplace_back(name);
+            page.choices.push_back(make_choice("audio.device","Audio Output Device",devices,current("audio.device")));
+            // Interface fonts that ship with OpenXMB; a custom font stays listed.
+            const auto& assets=config::CONFIG.asset_directory;
+            std::vector<std::string> fonts,font_labels;
+            const auto font_now=std::filesystem::u8path(current("theme.font")).lexically_normal();
+            for(const auto& [file,label]:std::initializer_list<std::pair<const char*,const char*>>{
+                    {"PreludeWGL-Medium.ttf","Prelude"},{"ConsoleSquare-Regular.otf","Console Square"},{"Play-Regular.ttf","Play"}}) {
+                const auto path=(assets/file).lexically_normal();
+                if(!std::filesystem::is_regular_file(path)) continue;
+                fonts.push_back(path==font_now?current("theme.font"):path.string());font_labels.emplace_back(label);
+            }
+            if(!font_now.empty()&&std::ranges::find(fonts,current("theme.font"))==fonts.end()) {
+                fonts.insert(fonts.begin(),current("theme.font"));font_labels.insert(font_labels.begin(),font_now.stem().string());
+            }
+            if(!fonts.empty()) page.choices.push_back(make_choice("theme.font","Interface Font",fonts,current("theme.font"),font_labels,
+                "Initial Setup keeps Prelude. The chosen font applies when setup finishes."));
+            model.set_choices(Page::display,std::move(page));
+        }
+        {
+            ChoicePage page;
+            page.choices.push_back(make_choice("games.discovery.automatic","Add Games to the Game Column",{"On","Off"},current("games.discovery.automatic"),{},
+                "Games found in Steam and your emulators are added after setup. Nothing is installed or changed."));
+            model.set_choices(Page::games,std::move(page));
+        }
+        {
+            ChoicePage page;
+            page.choices.push_back(make_choice("social.discord.presence","Discord Status",{"On","Off"},current("social.discord.presence"),{},
+                "Shows the game you are playing on Discord. Discord Chat & Voice is ready in the Friends column."));
+            page.choices.push_back(make_choice("update.channel","Update Channel",{"Default","Prerelease"},current("update.channel")));
+            page.choices.push_back(make_choice("update.automatic","Automatic Updates",{"Notify Only","On","Off"},current("update.automatic")));
+            model.set_choices(Page::online,std::move(page));
+        }
+        setup.set_input_probe(&setup_input_device);
+        app::setup_probe::Inputs inputs;
+        try {
+            openxmb::desktop::Library library;
+            inputs.roots=library.game_roots();
+        } catch(const std::exception& error) {spdlog::warn("Initial Setup game scan: {}",error.what());}
+        inputs.games.rpcs3_executable=std::filesystem::u8path(config::CONFIG.preference("runner.rpcs3.path"));
+        inputs.games.pcsx2_executable=std::filesystem::u8path(config::CONFIG.preference("runner.pcsx2.path"));
+        inputs.games.duckstation_executable=std::filesystem::u8path(config::CONFIG.preference("runner.duckstation.path"));
+        inputs.runners=openxmb::desktop::runner_options_from_preferences(config::CONFIG.preferences);
+        const auto exe=config::CONFIG.exe_directory/
+#ifdef _WIN32
+            "OpenXMB.exe";
+#else
+            "OpenXMB";
+#endif
+        inputs.exe=std::filesystem::exists(exe)?exe:config::CONFIG.exe_directory/"XMS.bin.exe";
+        inputs.steam_key_variable=config::CONFIG.preference("social.steam.key_env","STEAM_WEB_API_KEY");
+        if(inputs.steam_key_variable.empty()) inputs.steam_key_variable="STEAM_WEB_API_KEY";
+        const char* key=std::getenv(inputs.steam_key_variable.c_str());
+        inputs.steam_key_set=key&&*key;
+        setup.start_probes(std::move(inputs));
+        setup.open_requested_page();
+    }
+
+    void apply_setup_choices(app::shell& shell,const openxmb::setup::Draft& draft) {
+        // Optional choices are applied only once the core settings are saved,
+        // each through the same path as Settings. Unchanged values are left alone.
+        for(const auto& [page,content]:draft.choices) {
+            for(const auto& choice:content.choices) {
+                if(choice.key=="games.guide.takeover") {
+                    // Answering here means the first Steam launch need not ask.
+                    config::CONFIG.preferences["guide.takeover.prompted"]=choice.value()=="On"?"enabled":"dismissed";
+                    if(!choice.changed()) continue;
+                    const auto result=choice.value()=="On"?openxmb::integrations::apply_guide_takeover(false)
+                                                           :openxmb::integrations::restore_guide_takeover(false);
+                    if(!result.success) spdlog::warn("Guide takeover: {}",result.message);
+                    continue;
+                }
+                if(!choice.changed()) continue;
+                try {
+                    if(choice.key=="remoteplay.sunshine.add_app") {
+                        if(choice.value()!="On") continue;
+                        namespace rp=openxmb::desktop::remote_play;
+                        const auto exe=config::CONFIG.exe_directory/
+#ifdef _WIN32
+                            "OpenXMB.exe";
+#else
+                            "OpenXMB";
+#endif
+                        const auto target=std::filesystem::exists(exe)?exe:config::CONFIG.exe_directory/"XMS.bin.exe";
+                        std::string error;
+                        if(const auto sunshine=rp::detect_sunshine(target);!sunshine.installed||!rp::add_openxmb_to_sunshine_apps(sunshine.apps_json,target,error))
+                            spdlog::warn("Add OpenXMB to Sunshine: {}",error.empty()?"Sunshine is not installed.":error);
+                        continue;
+                    }
+                    app::desktop_settings::apply_setting(&shell,choice.key,choice.value());
+                } catch(const std::exception& error) {spdlog::warn("Initial Setup could not apply {}: {}",choice.key,error.what());}
+            }
+        }
+        config::CONFIG.save_config();
+    }
+    }
+
     void shell::begin_initial_setup() {
         if(!initial_setup_active) {initial_setup_active=true;reload_fonts();}
         auto* setup=emplace_overlay<app::initial_setup_overlay>([this](const openxmb::setup::Draft& draft,const openxmb::setup::Zone& zone) {
@@ -4640,9 +4783,11 @@ namespace app
                 config::CONFIG.initialSetupRequired=previous_required;
                 throw std::runtime_error("Could not save OpenXMB settings. Check that the profile folder is writable, then try again.");
             }
+            apply_setup_choices(*this,draft);
             setup_handoff_pending=true;
         });
         setup->preload(*loader,this);
+        populate_setup_choices(*this,*setup);
     }
 
     void shell::switch_profile(const std::filesystem::path& path) {

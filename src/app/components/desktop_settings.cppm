@@ -209,6 +209,7 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     if(key=="system.update.internet") return "OpenXMB " OPENXMB_VERSION_STRING;
     if(key=="update.channel") return c.preference(key,"Default");
     if(key=="update.automatic") return c.preference(key,"Notify Only");
+    if(key=="games.discovery.automatic") return c.preference(key,"On");
     if(key=="system.name") return c.preference(key,"OpenXMB system");
     if(key=="autostart") return c.autostart?"On":"Off";
     if(key=="audio.trophy.file")return trophy_sound_file_label(c.preference(key));
@@ -387,6 +388,9 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
     if(key=="audio.trophy.mode"||key=="audio.trophy.file")shell->reload_trophy_sound();
     if(key=="music.group"||key=="music.sort"||key.ends_with(".folder")) shell->reload_menu();
 }
+// Applies one setting chosen outside the Settings column (Initial Setup),
+// with the same validation, side effects and save as choosing it there.
+export void apply_setting(shell* shell,const std::string& key,const std::string& selected) {apply(shell,key,selected);}
 export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
     const auto key=node.action_id.substr(8);const auto title=key;
     if(key=="system.update" || key=="system.update.internet") {shell->start_system_update();return;}

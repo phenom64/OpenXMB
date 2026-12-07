@@ -72,6 +72,35 @@ int offset_minutes(const Zone& zone, Instant now, bool automatic_daylight) {
 }
 }
 
+const std::string& Choice::value() const {
+    static const std::string empty;
+    return selected<options.size()?options[selected]:empty;
+}
+const std::string& Choice::shown() const {
+    return selected<labels.size()&&!labels[selected].empty()?labels[selected]:value();
+}
+bool is_choice_page(Page page) {
+    return page==Page::controller||page==Page::display||page==Page::games||page==Page::online;
+}
+Choice make_choice(std::string key,std::string label,std::vector<std::string> options,std::string current,
+                   std::vector<std::string> labels,std::string note) {
+    Choice choice;
+    choice.key=std::move(key);choice.label=std::move(label);choice.note=std::move(note);
+    choice.options=std::move(options);choice.labels=std::move(labels);
+    const auto found=std::find(choice.options.begin(),choice.options.end(),current);
+    choice.selected=found==choice.options.end()?0:static_cast<std::size_t>(found-choice.options.begin());
+    // A current value that is not offered (an unplugged device) is left in
+    // effect: the first entry is shown and only applied if the user changes it.
+    choice.original=std::move(current);
+    if(found==choice.options.end()&&!choice.options.empty())choice.original=choice.options.front();
+    return choice;
+}
+const Choice* Draft::find(std::string_view key) const {
+    for(const auto& [page,content]:choices)
+        for(const auto& choice:content.choices)if(choice.key==key)return &choice;
+    return nullptr;
+}
+
 bool requires_setup(bool saved_profile,std::optional<bool> completed) {
     return completed?!*completed:!saved_profile;
 }
@@ -223,6 +252,19 @@ CivilTime Model::current_time(Instant now) const {
 }
 void Model::advance_intro() {if(page_==Page::brand)page_=Page::company;else if(page_==Page::company)page_=Page::language;}
 void Model::show_page(Page page) {page_=page;editing_=false;confirmation_=false;error_.clear();}
+void Model::set_choices(Page page,ChoicePage content) {
+    if(!is_choice_page(page))throw std::invalid_argument("Not a choice page");
+    if(content.focus>=content.choices.size())content.focus=0;
+    draft_.choices[page]=std::move(content);
+}
+void Model::set_details(Page page,std::vector<Detail> details) {
+    if(!is_choice_page(page))throw std::invalid_argument("Not a choice page");
+    draft_.choices[page].details=std::move(details);
+}
+const ChoicePage* Model::choices(Page page) const {
+    const auto found=draft_.choices.find(page);
+    return found==draft_.choices.end()?nullptr:&found->second;
+}
 void Model::set_name(std::string name) {name=cleaned_name(std::move(name));if(!name.empty())draft_.user_name=std::move(name);}
 void Model::command(Command command,Instant now) {
     error_.clear();
@@ -233,6 +275,8 @@ void Model::command(Command command,Instant now) {
         return;
     }
     if(page_==Page::brand||page_==Page::company){if(command==Command::confirm||command==Command::right)advance_intro();return;}
+    // Cross accepts a list selection and moves on, as on the console.
+    if(command==Command::confirm&&!editing_&&(page_==Page::language||(page_==Page::time_zone&&!daylight_focused_)))command=Command::right;
     if(editing_) {
         if(command==Command::left)segment_=wrap(segment_-1,0,4);
         else if(command==Command::right)segment_=wrap(segment_+1,0,4);
@@ -259,7 +303,22 @@ void Model::command(Command command,Instant now) {
     }else if(page_==Page::date_time) {
         if(command==Command::confirm){edited_=current_time(now);editing_=true;segment_=0;return;}
         if(command==Command::extra){draft_.automatic_time=true;draft_.clock_offset=std::chrono::seconds{};}
-    }else if(page_==Page::summary&&command==Command::confirm){confirmation_=true;confirmation_yes_=false;return;}
+    }else if(is_choice_page(page_)) {
+        auto found=draft_.choices.find(page_);
+        if(found!=draft_.choices.end()&&!found->second.choices.empty()) {
+            auto& content=found->second;
+            const int count=static_cast<int>(content.choices.size());
+            if(command==Command::up||command==Command::down)
+                content.focus=static_cast<std::size_t>(wrap(static_cast<int>(content.focus)+(command==Command::up?-1:1),0,count-1));
+            else if(command==Command::confirm||command==Command::extra) {
+                auto& choice=content.choices[content.focus];
+                if(!choice.options.empty()) {
+                    const int options=static_cast<int>(choice.options.size());
+                    choice.selected=static_cast<std::size_t>(wrap(static_cast<int>(choice.selected)+(command==Command::confirm?1:-1),0,options-1));
+                }
+            }
+        }
+    }else if(page_==Page::summary&&command==Command::confirm){confirmation_=true;confirmation_yes_=true;return;}
     if(command==Command::right&&page_>=Page::language&&page_<Page::summary) {
         page_=static_cast<Page>(static_cast<int>(page_)+1);daylight_focused_=false;
     }else if((command==Command::left||command==Command::back)&&page_>Page::language&&page_<=Page::summary) {

@@ -3588,8 +3588,8 @@ msgstr " unggah byte"
 msgid " will be moved to a recovery folder. It will not be permanently deleted."
 msgstr " akan dipindahkan ke folder pemulihan. Itu tidak akan dihapus secara permanen."
 
-msgid "& © 2025-2026. Syndromatic Limited Britannia. All rights reserved."
-msgstr "& © 2025-2026. Syndromatic Limited Britannia. Semua hak dilindungi undang-undang."
+msgid "& © 2025-2026. Syndromatic Limited Bharat Britannia. All rights reserved."
+msgstr "& © 2025-2026. Syndromatic Limited Bharat Britannia. Semua hak dilindungi undang-undang."
 
 msgid ". Select it to apply."
 msgstr ". Pilih untuk diterapkan."
@@ -5799,3 +5799,117 @@ msgstr "Aplikasi"
 
 msgid "Host IP Address or Hostname"
 msgstr "Alamat IP atau Nama Host"
+
+msgid "1 game"
+msgstr "1 game"
+
+msgid "{} games"
+msgstr "{} game"
+
+msgid "Installed"
+msgstr "Terpasang"
+
+msgid "Not found"
+msgstr "Tidak ditemukan"
+
+msgid "Not signed in"
+msgstr "Belum masuk"
+
+msgid "Ready"
+msgstr "Siap"
+
+msgid "Set {} to show friends"
+msgstr "Atur {} untuk menampilkan teman"
+
+msgid "Not installed"
+msgstr "Tidak terpasang"
+
+msgid "OpenXMB added"
+msgstr "OpenXMB ditambahkan"
+
+msgid "Running"
+msgstr "Berjalan"
+
+msgid "Searching…"
+msgstr "Mencari…"
+
+msgid "Steam Account"
+msgstr "Akun Steam"
+
+msgid "Sunshine"
+msgstr "Sunshine"
+
+msgid "Moonlight"
+msgstr "Moonlight"
+
+msgid "Lets Moonlight devices stream the XMB directly. Restart Sunshine afterwards if it is running."
+msgstr "Memungkinkan perangkat Moonlight men-stream XMB secara langsung. Mulai ulang Sunshine setelahnya jika sedang berjalan."
+
+msgid "Set up your controller."
+msgstr "Atur pengontrol Anda."
+
+msgid "Set up the display and sound."
+msgstr "Atur tampilan dan suara."
+
+msgid "Add your games."
+msgstr "Tambahkan game Anda."
+
+msgid "Set up online features."
+msgstr "Atur fitur online."
+
+msgid "Use {up} and {down} to select an item. Press {ok} to change it. Press {right} to continue."
+msgstr "Gunakan {up} dan {down} untuk memilih item. Tekan {ok} untuk mengubahnya. Tekan {right} untuk melanjutkan."
+
+msgid "Press {right} to continue."
+msgstr "Tekan {right} untuk melanjutkan."
+
+msgid "Change"
+msgstr "Ubah"
+
+msgid "Button Prompts"
+msgstr "Ikon Tombol"
+
+msgid "PlayStation"
+msgstr "PlayStation"
+
+msgid "Xbox"
+msgstr "Xbox"
+
+msgid "Keyboard"
+msgstr "Keyboard"
+
+msgid "Use Guide / PS Button for In-Game XMB"
+msgstr "Gunakan Tombol Guide / PS untuk XMB Dalam Game"
+
+msgid "Lets the Guide button open OpenXMB instead of Game Bar or the Steam overlay. A backup is kept so it can be undone."
+msgstr "Tombol Guide membuka OpenXMB, bukan Game Bar atau overlay Steam. Cadangan disimpan agar dapat dibatalkan."
+
+msgid "Interface Font"
+msgstr "Font Antarmuka"
+
+msgid "Prelude"
+msgstr "Prelude"
+
+msgid "Console Square"
+msgstr "Console Square"
+
+msgid "Initial Setup keeps Prelude. The chosen font applies when setup finishes."
+msgstr "Pengaturan Awal tetap memakai Prelude. Font yang dipilih diterapkan setelah pengaturan selesai."
+
+msgid "Add Games to the Game Column"
+msgstr "Tambahkan Game ke Kolom Game"
+
+msgid "Games found in Steam and your emulators are added after setup. Nothing is installed or changed."
+msgstr "Game yang ditemukan di Steam dan emulator Anda ditambahkan setelah pengaturan. Tidak ada yang dipasang atau diubah."
+
+msgid "Shows the game you are playing on Discord. Discord Chat & Voice is ready in the Friends column."
+msgstr "Menampilkan game yang Anda mainkan di Discord. Obrolan & Suara Discord tersedia di kolom Teman."
+
+msgid "Automatic Game Discovery"
+msgstr "Penemuan Game Otomatis"
+
+msgid "Add games found in Steam and installed emulators to the Game column."
+msgstr "Tambahkan game yang ditemukan di Steam dan emulator terpasang ke kolom Game."
+
+msgid "Syndromatic Limited Bharat Britannia"
+msgstr "Syndromatic Limited Bharat Britannia"

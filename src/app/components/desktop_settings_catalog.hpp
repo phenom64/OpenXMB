@@ -146,6 +146,7 @@ inline const std::vector<Entry>& entries() {
         {"Game","games.cores.download","Download Libretro Cores","Download and update RetroArch cores directly from OpenXMB."},
         {"Game","games.folder","Game Library Folder","Choose the folder scanned for games."},
         {"Game","games.rescan","Rescan Game Library","Refresh the configured game library."},
+        {"Game","games.discovery.automatic","Automatic Game Discovery","Add games found in Steam and installed emulators to the Game column.",{"On","Off"}},
         {"Game","games.launch","After Launching a Game","Choose how the shell behaves while a game runs.",{"Keep Running","Minimise"}},
         {"Game","games.emulation","Emulation Configuration","Select an installed core and game content."},
         {"Game","games.runners","Game Runners","Detect installed emulators and configure executable paths."},

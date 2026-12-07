@@ -3588,8 +3588,8 @@ msgstr " バイトをアップロードする"
 msgid " will be moved to a recovery folder. It will not be permanently deleted."
 msgstr " 回復フォルダーに移動されます。完全に削除されることはありません。"
 
-msgid "& © 2025-2026. Syndromatic Limited Britannia. All rights reserved."
-msgstr "& © 2025-2026. Syndromatic Limited Britannia. すべての権利を保有します。"
+msgid "& © 2025-2026. Syndromatic Limited Bharat Britannia. All rights reserved."
+msgstr "& © 2025-2026. Syndromatic Limited Bharat Britannia. すべての権利を保有します。"
 
 msgid ". Select it to apply."
 msgstr "。選択して適用します。"
@@ -5799,3 +5799,117 @@ msgstr "アプリケーション"
 
 msgid "Host IP Address or Hostname"
 msgstr "ホストの IP アドレスまたはホスト名"
+
+msgid "1 game"
+msgstr "1 本のゲーム"
+
+msgid "{} games"
+msgstr "{} 本のゲーム"
+
+msgid "Installed"
+msgstr "インストール済み"
+
+msgid "Not found"
+msgstr "見つかりません"
+
+msgid "Not signed in"
+msgstr "サインインしていません"
+
+msgid "Ready"
+msgstr "準備完了"
+
+msgid "Set {} to show friends"
+msgstr "フレンドを表示するには {} を設定してください"
+
+msgid "Not installed"
+msgstr "未インストール"
+
+msgid "OpenXMB added"
+msgstr "OpenXMB 追加済み"
+
+msgid "Running"
+msgstr "実行中"
+
+msgid "Searching…"
+msgstr "検索中…"
+
+msgid "Steam Account"
+msgstr "Steam アカウント"
+
+msgid "Sunshine"
+msgstr "Sunshine"
+
+msgid "Moonlight"
+msgstr "Moonlight"
+
+msgid "Lets Moonlight devices stream the XMB directly. Restart Sunshine afterwards if it is running."
+msgstr "Moonlight デバイスから XMB を直接ストリーミングできます。Sunshine が実行中の場合は、後で再起動してください。"
+
+msgid "Set up your controller."
+msgstr "コントローラーを設定してください。"
+
+msgid "Set up the display and sound."
+msgstr "映像と音声を設定してください。"
+
+msgid "Add your games."
+msgstr "ゲームを追加してください。"
+
+msgid "Set up online features."
+msgstr "オンライン機能を設定してください。"
+
+msgid "Use {up} and {down} to select an item. Press {ok} to change it. Press {right} to continue."
+msgstr "{up}と{down}で項目を選択します。{ok}を押すと変更します。{right}を押すと次へ進みます。"
+
+msgid "Press {right} to continue."
+msgstr "{right}を押すと次へ進みます。"
+
+msgid "Change"
+msgstr "変更"
+
+msgid "Button Prompts"
+msgstr "ボタン表示"
+
+msgid "PlayStation"
+msgstr "PlayStation"
+
+msgid "Xbox"
+msgstr "Xbox"
+
+msgid "Keyboard"
+msgstr "キーボード"
+
+msgid "Use Guide / PS Button for In-Game XMB"
+msgstr "ゲーム中の XMB にガイド / PS ボタンを使う"
+
+msgid "Lets the Guide button open OpenXMB instead of Game Bar or the Steam overlay. A backup is kept so it can be undone."
+msgstr "ガイドボタンで Game Bar や Steam オーバーレイの代わりに OpenXMB を開きます。元に戻せるようにバックアップが保存されます。"
+
+msgid "Interface Font"
+msgstr "インターフェイスのフォント"
+
+msgid "Prelude"
+msgstr "Prelude"
+
+msgid "Console Square"
+msgstr "Console Square"
+
+msgid "Initial Setup keeps Prelude. The chosen font applies when setup finishes."
+msgstr "初期設定中は Prelude のままです。選んだフォントは設定の完了後に適用されます。"
+
+msgid "Add Games to the Game Column"
+msgstr "ゲームをゲーム列に追加"
+
+msgid "Games found in Steam and your emulators are added after setup. Nothing is installed or changed."
+msgstr "Steam やエミュレーターで見つかったゲームは、設定の完了後に追加されます。インストールや変更は行いません。"
+
+msgid "Shows the game you are playing on Discord. Discord Chat & Voice is ready in the Friends column."
+msgstr "プレイ中のゲームを Discord に表示します。Discord のチャットとボイスは友達列で使えます。"
+
+msgid "Automatic Game Discovery"
+msgstr "ゲームの自動検出"
+
+msgid "Add games found in Steam and installed emulators to the Game column."
+msgstr "Steam とインストール済みエミュレーターで見つかったゲームをゲーム列に追加します。"
+
+msgid "Syndromatic Limited Bharat Britannia"
+msgstr "Syndromatic Limited Bharat Britannia"

@@ -25,6 +25,7 @@ module;
 #include "input_timing.hpp"
 #include "../localization/shell_locale.hpp"
 #include "openxmb/desktop/media_discs.hpp"
+#include "openxmb/desktop/discs.hpp"
 #include "openxmb/desktop/friends.hpp"
 
 #include <array>
@@ -121,7 +122,7 @@ namespace app
             const texture* game_preview_icon(std::string_view identity) const;
             result launch_game(const openxmb::desktop::Game& game);
             // Game discs currently inserted (transient; not part of the library).
-            std::vector<openxmb::desktop::Game> inserted_discs() const;
+            std::vector<openxmb::desktop::InsertedDisc> inserted_discs() const;
             void eject_game_disc(const openxmb::desktop::Game& game);
             // Audio CDs and DVD-Video/Blu-ray discs currently inserted; they head the Music and Video columns.
             std::vector<openxmb::desktop::MediaDisc> inserted_media_discs() const;

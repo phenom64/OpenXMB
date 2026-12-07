@@ -2,6 +2,7 @@
 
 #include "openxmb/desktop/library.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -47,10 +48,29 @@ struct OpticalVolume {
 // empty drive and never raises a system dialog.
 [[nodiscard]] std::vector<OpticalVolume> optical_volumes();
 
+// Physical medium of an inserted disc, judged from its capacity: PS2 titles
+// shipped on both CD-ROM (blue-bottom) and DVD-ROM.
+enum class DiscMedium { unknown, cd, dvd, blu_ray };
+[[nodiscard]] DiscMedium disc_medium_for_capacity(std::uint64_t bytes) noexcept;
+
 struct InsertedDisc {
   Game game;                    // transient; id begins with "disc-" and is never stored in the library
   OpticalVolume volume;
+  DiscMedium medium{DiscMedium::unknown};
 };
+
+// XMB icon (a file name under icons/discs, without extension) for a game
+// disc in a drive, chosen by the runner that boots it and its medium:
+// disc_ps1, disc_ps2_cd, disc_dvd, disc_bd or disc_unknown.
+[[nodiscard]] std::string_view inserted_disc_icon(std::string_view runner, DiscMedium medium) noexcept;
+// Placeholder shown for an installed game with no ICON0 or artwork:
+// default_ps3 for RPCS3, default_ps2 for PCSX2, otherwise empty (the
+// generic game icon).
+[[nodiscard]] std::string_view missing_artwork_icon(const Game& game) noexcept;
+// An inserted PS3 disc rests on the Blu-ray disc icon and shows its ICON0
+// only after it has held focus for this long, as on the console.
+inline constexpr double ps3_disc_icon_reveal_seconds = 0.4;
+[[nodiscard]] bool reveals_disc_icon(const Game& game) noexcept;
 // Game discs among the given volumes. With no argument the optical drives are
 // scanned and each medium is read only once while it stays in its drive, so
 // polling does not keep the disc spinning.

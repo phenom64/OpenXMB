@@ -197,8 +197,32 @@ void product_types(const fs::path& root) {
   invalid(object(0,common)+object(3,{}),{"appinfo","common","type","APPINFO"});
 }
 }
+void signed_in(const fs::path& root) {
+  file(root / "config/loginusers.vdf", R"("users"
+{
+  "76561190000000001"
+  {
+    "AccountName"  "older"
+    "PersonaName"  "Older Account"
+    "MostRecent"   "0"
+    "Timestamp"    "1700000000"
+  }
+  "76561190000000002"
+  {
+    "AccountName"  "player"
+    "PersonaName"  "Player One"
+    "MostRecent"   "1"
+    "Timestamp"    "1600000000"
+  }
+})");
+  const auto account = steam_signed_in_account({root});
+  require(account && account->id == "76561190000000002" && account->persona == "Player One", "the MostRecent Steam account and its persona name are reported");
+  require(steam_signed_in_user({root}) == std::optional<std::string>{"76561190000000002"}, "steam_signed_in_user agrees with the account lookup");
+  require(!steam_signed_in_account({root / "missing"}), "no Steam installation has no signed-in account");
+}
+
 int main() {
   const auto root = fs::weakly_canonical(fs::temp_directory_path()) / ("openxmb-steam-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-  try { normal(root / "normal"); malformed(root / "malformed"); asset_roles(root / "assets"); product_types(root / "types"); fs::remove_all(root); std::cout << "Steam registered-library, installed-manifest and product-type checks passed\n"; }
+  try { normal(root / "normal"); malformed(root / "malformed"); asset_roles(root / "assets"); product_types(root / "types"); signed_in(root / "signed-in"); fs::remove_all(root); std::cout << "Steam registered-library, installed-manifest and product-type checks passed\n"; }
   catch (const std::exception& error) { fs::remove_all(root); std::cerr << error.what() << '\n'; return 1; }
 }

@@ -126,7 +126,7 @@ std::vector<std::string> font_catalog_texts(const std::filesystem::path& locales
 }
 std::vector<std::string> setup_font_texts(const std::filesystem::path& locales) {
     constexpr std::string_view sources[]{
-        "Initial Setup","Syndromatic Limited Britannia","Select a language.","Select a time zone.",
+        "Initial Setup","Syndromatic Limited Bharat Britannia","Select a language.","Select a time zone.",
         "Use {up} and {down} to select. Press {right} to continue.",
         "Use {up} and {down} to select. Press {extra} to adjust daylight saving time. Press {right} to continue.",
         "Press {ok} to adjust daylight saving time. Press {extra} to return to the time zone list.",
@@ -140,7 +140,21 @@ std::vector<std::string> setup_font_texts(const std::filesystem::path& locales) 
         "Daylight saving","Cancel","OK","Delete","Space","Shift","Caps Lock","Done",
         "This local time is skipped or repeated by daylight saving. Choose a different time or turn off automatic daylight saving.",
         "Could not save OpenXMB settings. Check that the profile folder is writable, then try again.",
-        "Could not save settings. Please try again.","No time zone is available."
+        "Could not save settings. Please try again.","No time zone is available.",
+        // Controller, Display, Games and Online pages.
+        "Set up your controller.","Set up the display and sound.","Add your games.","Set up online features.",
+        "Use {up} and {down} to select an item. Press {ok} to change it. Press {right} to continue.","Press {right} to continue.","Change",
+        "Input Device","Keyboard","Button Prompts","Use Guide / PS Button for In-Game XMB",
+        "Lets the Guide button open OpenXMB instead of Game Bar or the Steam overlay. A backup is kept so it can be undone.",
+        "Display","Window Mode","Borderless","Fullscreen","Windowed","VSync","Anti-aliasing","Audio Output Device","System Default",
+        "Interface Font","Initial Setup keeps Prelude. The chosen font applies when setup finishes.",
+        "Add Games to the Game Column","Games found in Steam and your emulators are added after setup. Nothing is installed or changed.",
+        "1 game","{} games","Installed","Not found","Searching…","On","Off",
+        "Discord Status","Shows the game you are playing on Discord. Discord Chat & Voice is ready in the Friends column.",
+        "Steam Account","Steam Friends","Not signed in","Ready","Set {} to show friends","Not installed",
+        "OpenXMB added","Running","Add OpenXMB to Sunshine",
+        "Lets Moonlight devices stream the XMB directly. Restart Sunshine afterwards if it is running.",
+        "Update Channel","Default","Prerelease","Automatic Updates","Notify Only"
     };
     std::vector<std::string> result(std::begin(sources),std::end(sources));
     for(const auto& [code,label]:shell_locale::languages) {

@@ -537,6 +537,15 @@ namespace menu {
     bool files_menu::playlist_directory() const {
         return profile == files_menu_profile::music && std::filesystem::absolute(path).lexically_normal() == std::filesystem::absolute(openxmb::music::PlaylistStore(config::CONFIG.music_path()).directory()).lexically_normal();
     }
+    namespace {
+    // The inserted Audio CD keeps the colours of its disc artwork.
+    class disc_folder final : public simple_menu {
+    public:
+        using simple_menu::simple_menu;
+        bool preserve_icon_colour() const override {return true;}
+    };
+    }
+
     void files_menu::add_disc_entries() {
         const bool music=music_root();
         const bool video=profile==files_menu_profile::video &&
@@ -562,9 +571,9 @@ namespace menu {
                     [this,disc] {xmb->eject_media_disc(disc);return result::success;});
                 loader.loadTexture(&eject->get_icon(),config::CONFIG.asset_directory/"icons/actions/quit_session.png");
                 children.push_back(std::move(eject));
-                auto folder=std::make_unique<simple_menu>(disc.title,auroreengine::texture(loader.getDevice(),loader.getAllocator()),std::move(children),
+                auto folder=std::make_unique<disc_folder>(disc.title,auroreengine::texture(loader.getDevice(),loader.getAllocator()),std::move(children),
                     std::to_string(disc.tracks.size())+" tracks  "+openxmb::desktop::format_track_duration(total));
-                loader.loadTexture(&folder->get_icon(),config::CONFIG.asset_directory/"icons/theme/icon_music_album_default.png");
+                loader.loadTexture(&folder->get_icon(),config::CONFIG.resolve_icon(config::CONFIG.asset_directory/"icons/discs/disc_cd.png"));
                 entry=std::move(folder);
             } else {
                 auto row=std::make_unique<action_menu_entry>(disc.title,auroreengine::texture(loader.getDevice(),loader.getAllocator()),
@@ -575,8 +584,9 @@ namespace menu {
                             if(index==0) xmb->play_media_disc(disc);else xmb->eject_media_disc(disc);
                         });
                         return result::success;
-                    },disc.kind==openxmb::desktop::MediaDiscKind::blu_ray?"Blu-ray Disc":"DVD Video");
-                loader.loadTexture(&row->get_icon(),config::CONFIG.asset_directory/"icons/theme/icon_video.png");
+                    },disc.kind==openxmb::desktop::MediaDiscKind::blu_ray?"Blu-ray Disc":"DVD Video",true);
+                loader.loadTexture(&row->get_icon(),config::CONFIG.resolve_icon(config::CONFIG.asset_directory/
+                    (disc.kind==openxmb::desktop::MediaDiscKind::blu_ray?"icons/discs/disc_bd_video.png":"icons/discs/disc_dvd.png")));
                 entry=std::move(row);
             }
             entries.push_back(std::move(entry));

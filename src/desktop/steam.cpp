@@ -437,7 +437,7 @@ GameDiscovery discover_steam_games(const std::vector<fs::path>& installation_roo
   }
   return games;
 }
-std::optional<std::string> steam_signed_in_user(const std::vector<fs::path>& installation_roots) {
+std::optional<SteamAccount> steam_signed_in_account(const std::vector<fs::path>& installation_roots) {
   const auto roots = installation_roots.empty() ? default_roots() : installation_roots;
   for (const auto& root : roots) {
     try {
@@ -446,7 +446,7 @@ std::optional<std::string> steam_signed_in_user(const std::vector<fs::path>& ins
       const Node* list = users.get("users");
       if (!list || !list->object) continue;
       // The account marked MostRecent, else the one that signed in last.
-      std::optional<std::string> best;
+      std::optional<SteamAccount> best;
       std::uint64_t best_stamp = 0;
       bool best_recent = false;
       for (const auto& [id, user] : list->fields) {
@@ -454,13 +454,19 @@ std::optional<std::string> steam_signed_in_user(const std::vector<fs::path>& ins
         const bool recent = user.value("mostrecent") && *user.value("mostrecent") == "1";
         const std::uint64_t stamp = user.value("timestamp") ? number(*user.value("timestamp")).value_or(0) : 0;
         if (!best || (recent && !best_recent) || (recent == best_recent && stamp > best_stamp)) {
-          best = id; best_stamp = stamp; best_recent = recent;
+          best = SteamAccount{id, user.value("personaname") ? *user.value("personaname") : std::string{}};
+          best_stamp = stamp; best_recent = recent;
         }
       }
       if (best) return best;
     } catch (...) {
     }
   }
+  return std::nullopt;
+}
+
+std::optional<std::string> steam_signed_in_user(const std::vector<fs::path>& installation_roots) {
+  if (auto account = steam_signed_in_account(installation_roots)) return std::move(account->id);
   return std::nullopt;
 }
 } // namespace openxmb::desktop

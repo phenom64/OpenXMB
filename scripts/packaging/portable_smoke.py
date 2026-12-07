@@ -42,7 +42,8 @@ def run_extracted(app, output, version, render):
     assets = app / 'share/shell'
     for name in ('Play-Regular.ttf', 'catalog/en.json', 'icons/theme/icon_setting.png',
                  'normalmaps/theme/icon_setting.png', 'sounds/ok.wav',
-                 'fonts/NotoSansDevanagari-Regular.ttf', 'fonts/NotoSansCJK-Regular.ttc'):
+                 'fonts/NotoSansDevanagari-Regular.ttf', 'fonts/NotoSansCJK-Regular.ttc',
+                 'setup/bar_init.png', 'icons/discs/disc_bd.png'):
         if not (assets / name).is_file():
             raise RuntimeError('Missing packaged asset: ' + name)
     for language in (smoke.ROOT / 'po/LINGUAS').read_text().split():

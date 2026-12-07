@@ -173,6 +173,27 @@ void volumes(const fs::path& root) {
   require(!is_inserted_disc_game(Game{}), "a library game is not an inserted disc");
 }
 
+void icons() {
+  constexpr std::uint64_t mib = 1024ull * 1024;
+  require(disc_medium_for_capacity(0) == DiscMedium::unknown, "unknown capacity has no medium");
+  require(disc_medium_for_capacity(650 * mib) == DiscMedium::cd && disc_medium_for_capacity(870 * mib) == DiscMedium::cd, "CD capacities are CDs");
+  require(disc_medium_for_capacity(4482 * mib) == DiscMedium::dvd && disc_medium_for_capacity(8100 * mib) == DiscMedium::dvd, "single- and dual-layer DVDs are DVDs");
+  require(disc_medium_for_capacity(23866ull * mib) == DiscMedium::blu_ray, "a BD-25 is a Blu-ray");
+  require(inserted_disc_icon("duckstation", DiscMedium::cd) == "disc_ps1", "PS1 discs use the black-bottom CD");
+  require(inserted_disc_icon("pcsx2", DiscMedium::cd) == "disc_ps2_cd", "PS2 CD-ROM titles use the blue-bottom CD");
+  require(inserted_disc_icon("pcsx2", DiscMedium::dvd) == "disc_dvd" && inserted_disc_icon("pcsx2", DiscMedium::unknown) == "disc_dvd", "PS2 DVD titles (and unmeasured PS2 discs) use the DVD");
+  require(inserted_disc_icon("rpcs3", DiscMedium::blu_ray) == "disc_bd", "PS3 discs rest on the Blu-ray icon");
+  require(inserted_disc_icon("ppsspp", DiscMedium::unknown) == "disc_unknown" && inserted_disc_icon("", DiscMedium::cd) == "disc_unknown", "other discs are unknown");
+  Game ps3; ps3.runner = "rpcs3";
+  Game ps2; ps2.runner = "pcsx2";
+  Game steam; steam.runner = "steam";
+  require(missing_artwork_icon(ps3) == "default_ps3" && missing_artwork_icon(ps2) == "default_ps2" && missing_artwork_icon(steam).empty(), "installed games fall back by platform");
+  Game disc = ps3; disc.id = "disc-blus30001";
+  require(reveals_disc_icon(disc) && !reveals_disc_icon(ps3), "only an inserted PS3 disc morphs to its ICON0; installed PS3 games show it at once");
+  Game ps2_disc = ps2; ps2_disc.id = "disc-slus20062";
+  require(!reveals_disc_icon(ps2_disc), "PS2 discs keep their disc icon");
+}
+
 void scan(const fs::path& root) {
   const auto data = root / "data";
 #ifdef _WIN32
@@ -209,7 +230,7 @@ int main() {
   const auto root = fs::weakly_canonical(fs::temp_directory_path()) / ("openxmb-discs-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
   try {
     fs::create_directories(root);
-    images(root / "images"); volumes(root / "volumes"); scan(root / "scan");
+    images(root / "images"); volumes(root / "volumes"); scan(root / "scan"); icons();
     fs::remove_all(root);
     std::cout << "Disc identification checks passed\n";
   } catch (const std::exception& error) { fs::remove_all(root); std::cerr << error.what() << '\n'; return 1; }

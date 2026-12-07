@@ -432,6 +432,32 @@ std::vector<OpticalVolume> optical_volumes() {
   return volumes;
 }
 
+DiscMedium disc_medium_for_capacity(std::uint64_t bytes) noexcept {
+  constexpr std::uint64_t mib = 1024ull * 1024;
+  // CD-R tops out near 870 MiB (99 min); dual-layer DVD at ~8.5 GB.
+  if (bytes == 0) return DiscMedium::unknown;
+  if (bytes <= 900 * mib) return DiscMedium::cd;
+  if (bytes <= 8700 * mib) return DiscMedium::dvd;
+  return DiscMedium::blu_ray;
+}
+
+std::string_view inserted_disc_icon(std::string_view runner, DiscMedium medium) noexcept {
+  if (runner == "duckstation") return "disc_ps1";
+  if (runner == "pcsx2") return medium == DiscMedium::cd ? "disc_ps2_cd" : "disc_dvd";
+  if (runner == "rpcs3") return "disc_bd";
+  return "disc_unknown";
+}
+
+std::string_view missing_artwork_icon(const Game& game) noexcept {
+  if (game.runner == "rpcs3") return "default_ps3";
+  if (game.runner == "pcsx2") return "default_ps2";
+  return {};
+}
+
+bool reveals_disc_icon(const Game& game) noexcept {
+  return is_inserted_disc_game(game) && game.runner == "rpcs3";
+}
+
 std::vector<InsertedDisc> discover_inserted_game_discs(std::vector<OpticalVolume> volumes) {
   // Reading metadata wakes the drive; remember each medium (including "not a
   // game") until it leaves, keyed by everything that identifies it.
@@ -461,6 +487,9 @@ std::vector<InsertedDisc> discover_inserted_game_discs(std::vector<OpticalVolume
       continue;
     }
     Game game = base_game(*identity);
+    std::error_code space_error;
+    const auto space = fs::space(volume.root, space_error);
+    const auto medium = space_error ? DiscMedium::unknown : disc_medium_for_capacity(space.capacity);
     const auto key = identifier(identity->title_id.empty() ? volume.label : identity->title_id);
     game.id = "disc-" + lower(key);
     game.working_directory = volume.root;
@@ -484,7 +513,7 @@ std::vector<InsertedDisc> discover_inserted_game_discs(std::vector<OpticalVolume
       game.content = volume.device;
     }
     game.description += game.description.empty() ? "Disc" : "  Disc";
-    InsertedDisc disc{std::move(game), volume};
+    InsertedDisc disc{std::move(game), volume, medium};
     if (polling) { std::lock_guard lock(cache_mutex); cache[cache_key] = Cached{disc}; }
     if (seen.insert(disc.game.id).second) result.push_back(std::move(disc));
   }
