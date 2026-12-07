@@ -2388,9 +2388,15 @@ namespace app
             if(!entry||notice_alpha<=0.0F)return;
             const auto& earned=entry->event.achievement;
             const auto& art=games->trophy_art;
-            const bool art_slot=art.serial==entry->serial&&!earned.icon.empty()&&!art.failed;
+            const auto& icon=entry->social?entry->social->icon:earned.icon;
+            const bool art_slot=art.serial==entry->serial&&!icon.empty()&&!art.failed;
             // loaded is read only after the upload future has ended.
             const texture* const image=art_slot&&art.image&&!art.ready.valid()&&art.image->loaded?art.image.get():nullptr;
+            if(entry->social) {
+                trophy_notice_view::draw(renderer,trophy_notice_view::Notice<texture,glm::vec4>{entry->social->label,{},{1,1,1,notice_alpha},entry->social->title,art_slot,image},
+                    notice_alpha,x,y,w,h,scale);
+                return;
+            }
             const auto label=::openxmb::localization::shell_locale::translate("RPCS3 trophy earned");
             const auto grade=::openxmb::localization::shell_locale::translate(trophy_detail::grade(earned.grade));
             trophy_notice_view::draw(renderer,trophy_notice_view::Notice<texture,glm::vec4>{label,grade,trophy_detail::grade_colour(earned.grade,notice_alpha),earned.title,art_slot,image},
@@ -3952,10 +3958,11 @@ namespace app
                 // Submitted frames may still sample the retiring artwork.
                 if(art.image&&art.image->loaded)win->waitIdle();
                 art.image.reset();art.ready={};art.failed=false;art.serial=serial;
-                if(current&&!current->event.achievement.icon.empty()) {
+                const auto icon=current?(current->social?current->social->icon:current->event.achievement.icon):std::filesystem::path{};
+                if(current&&!icon.empty()) {
                     std::error_code error;
-                    if(std::filesystem::is_regular_file(current->event.achievement.icon,error)&&!error) {
-                        try {art.image=std::make_unique<texture>(device,allocator);art.ready=loader->loadTexture(art.image.get(),current->event.achievement.icon);}
+                    if(std::filesystem::is_regular_file(icon,error)&&!error) {
+                        try {art.image=std::make_unique<texture>(device,allocator);art.ready=loader->loadTexture(art.image.get(),icon);}
                         catch(const std::exception& failure) {art.image.reset();art.failed=true;spdlog::warn("Trophy artwork unavailable: {}",failure.what());}
                     } else art.failed=true;
                 }
@@ -4147,10 +4154,15 @@ namespace app
         if(!games->friends) {
             if(fixture&&*fixture) {
                 const std::filesystem::path dir(fixture);
-                games->friends=std::make_unique<openxmb::desktop::social::FriendsService>([dir](const openxmb::desktop::HttpRequest& request) {
+                // friends_after.json, when present, is served from the second
+                // refresh on, so captures can show a came-online notice.
+                auto refreshes=std::make_shared<std::atomic<int>>(0);
+                games->friends=std::make_unique<openxmb::desktop::social::FriendsService>([dir,refreshes](const openxmb::desktop::HttpRequest& request) {
                     openxmb::desktop::HttpResponse response;
                     const auto read=[](const std::filesystem::path& path) {std::ifstream in(path,std::ios::binary);return std::string((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());};
-                    const auto summaries=nlohmann::json::parse(read(dir/"friends.json"),nullptr,false);
+                    if(request.url.find("GetFriendList")!=std::string::npos)++*refreshes;
+                    const auto file=*refreshes>1&&std::filesystem::exists(dir/"friends_after.json")?dir/"friends_after.json":dir/"friends.json";
+                    const auto summaries=nlohmann::json::parse(read(file),nullptr,false);
                     response.success=true;response.status=200;
                     if(request.url.find("GetFriendList")!=std::string::npos) {
                         nlohmann::json list=nlohmann::json::array();
@@ -4162,7 +4174,7 @@ namespace app
                         response.body=read(dir/std::filesystem::path(request.url).filename());
                     }
                     return response;
-                },std::chrono::seconds(60));
+                },std::chrono::seconds(2));
             } else {
                 games->friends=std::make_unique<openxmb::desktop::social::FriendsService>();
             }
@@ -4175,8 +4187,22 @@ namespace app
             wanted.cache=library.root()/"cache"/"friends"/library.active_profile().id;
         } catch(...) {}
         games->friends->configure(std::move(wanted));
-        for(const auto& event:games->friends->take_events())
-            spdlog::info("Friends: {} {}",event.name,event.kind==openxmb::desktop::social::EventKind::came_online?"came online":"started "+event.game);
+        // Notifications: social.notifications is All, Messages Only or Off;
+        // social.notifications.in_game Off holds them back while playing.
+        const auto events=games->friends->take_events();
+        const auto mode=config::CONFIG.preference("social.notifications","All");
+        const bool playing=games->sessions.active_session().has_value();
+        if(events.empty()||mode!="All"||(playing&&config::CONFIG.preference("social.notifications.in_game","On")=="Off"))return;
+        const auto snapshot=games->friends->snapshot();
+        const auto tr=[](std::string_view id){return ::openxmb::localization::shell_locale::translate(id);};
+        for(const auto& event:events) {
+            auto title=tr(event.kind==openxmb::desktop::social::EventKind::came_online?"{0} is now online.":"{0} started {1}.");
+            if(const auto at=title.find("{0}");at!=std::string::npos)title.replace(at,3,event.name);
+            if(const auto at=title.find("{1}");at!=std::string::npos)title.replace(at,3,event.game);
+            std::filesystem::path icon;
+            if(const auto found=snapshot.avatars.find(event.friend_id);found!=snapshot.avatars.end())icon=found->second;
+            static_cast<void>(games->trophy_notices.push_social({tr("Steam"),std::move(title),std::move(icon)}));
+        }
     }
 
     void shell::tick_games() {

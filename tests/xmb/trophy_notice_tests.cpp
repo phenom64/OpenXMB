@@ -57,6 +57,15 @@ int main(){try{
   require(queue.current()&&queue.current()->event.achievement.title=="Second"&&queue.current()->serial>first,"next notice missing");
   require(!queue.started()&&queue.opacity(15.5,false)==0,"next notice inherited the previous hold");
 
+  // Friend notices share the banner and timing but never the trophy sound.
+  {
+    xmb::TrophyNoticeQueue social;
+    require(!social.push_social({"Steam","",{}}),"an empty friend notice was accepted");
+    require(social.push_social({"Steam","Alex is now online.",{}}),"a friend notice was rejected");
+    social.start(1);
+    require(social.current()->social&&social.current()->social->title=="Alex is now online."&&near(social.opacity(3,false),1),"friend notice not shown");
+    require(!xmb::trophy_notice_sound_ready(social,current_origin,true,false,0),"a friend notice played the trophy sound");
+  }
   for(int i=0;i<20;++i)static_cast<void>(queue.push(unlock(session,"Burst "+std::to_string(i)),session));
   require(queue.size()==xmb::TrophyNoticeQueue::capacity,"queue exceeded its bound");
   require(queue.current()->event.achievement.title=="Second","overflow displaced a queued notice");

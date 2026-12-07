@@ -5,7 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <optional>
+#include <string>
 #include <utility>
 
 namespace openxmb::xmb {
@@ -37,13 +39,20 @@ class TrophyNoticeQueue {
 public:
   static constexpr std::size_t capacity=16;
   static constexpr double hold_seconds=5.0,fade_in_seconds=0.18,fade_out_seconds=0.25;
-  struct Entry { std::uint64_t serial{}; desktop::TrophyUnlockEvent event; };
+  // A friend notice ("Alex is now online") shares the banner and its timing
+  // but never the trophy sound. Strings are already translated.
+  struct Social { std::string label, title; std::filesystem::path icon; };
+  struct Entry { std::uint64_t serial{}; desktop::TrophyUnlockEvent event; std::optional<Social> social; };
   // Accepts only known-unlocked RPCS3 edges from origin. A full queue rejects
   // newer edges instead of discarding one already queued.
   bool push(desktop::TrophyUnlockEvent event,const desktop::TrophyWatchSession& origin) {
     if(!(event.session==origin)||event.provider!="rpcs3"||!event.achievement.unlock_state_known||!event.achievement.unlocked||entries_.size()>=capacity)
       return false;
-    entries_.push_back({++serial_,std::move(event)});return true;
+    entries_.push_back({++serial_,std::move(event),std::nullopt});return true;
+  }
+  bool push_social(Social notice) {
+    if(notice.title.empty()||entries_.size()>=capacity)return false;
+    entries_.push_back({++serial_,{},std::move(notice)});return true;
   }
   void clear() noexcept {entries_.clear();started_.reset();}
   [[nodiscard]] const Entry* current() const noexcept {return entries_.empty()?nullptr:&entries_.front();}
@@ -72,7 +81,7 @@ private:
 [[nodiscard]] inline bool trophy_notice_sound_ready(const TrophyNoticeQueue& queue,
   const std::optional<desktop::TrophyWatchSession>& origin,bool visible,bool capture_busy,std::uint64_t unavailable_serial) {
   const auto* entry=queue.current();
-  return entry&&entry->serial&&queue.started()&&visible&&!capture_busy&&entry->serial!=unavailable_serial&&origin&&
+  return entry&&entry->serial&&!entry->social&&queue.started()&&visible&&!capture_busy&&entry->serial!=unavailable_serial&&origin&&
     entry->event.session==*origin&&entry->event.provider=="rpcs3"&&entry->event.user_id==origin->rpcs3_user_id&&
     entry->event.achievement.unlock_state_known&&entry->event.achievement.unlocked;
 }
