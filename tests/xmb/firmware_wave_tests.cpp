@@ -305,17 +305,17 @@ int main() {
     const auto p90_red = resolve_firmware_coldboot_scene_prototype_090(3.2, 12.0F);
     const auto p90_settled = resolve_firmware_coldboot_scene_prototype_090(19.0, 12.0F);
     const auto tod_noon = resolve_firmware_scene(12.0F);
-    require(p90_red.ribbon_colour4[0] > 1.4F && p90_red.ribbon_colour4[1] < 0.2F,
-            "Prototype 0.90 coldboot surges bright crimson-red on black");
+    require(p90_red.ribbon_colour4[0] > 1.0F && p90_red.glare_level > 2.0F && p90_red.white_level < 0.5F,
+            "Prototype 0.90 coldboot uses XMB0.89 HDR glare and crimson-magenta colour4 on black");
     require(near(p90_settled.bg_colour1[0], tod_noon.bg_colour1[0], 1e-3F) &&
                 near(p90_settled.ribbon_colour3[0], tod_noon.ribbon_colour3[0], 1e-3F),
             "Prototype 0.90 coldboot cools seamlessly into active XMB month/day/hour colour");
     const auto p90_gb_hold = resolve_firmware_gameboot_scene_prototype_090(1.0, tod_noon);
-    const auto p90_gb_flare = resolve_firmware_gameboot_scene_prototype_090(2.2, tod_noon);
+    const auto p90_gb_flare = resolve_firmware_gameboot_scene_prototype_090(2.35, tod_noon);
     require(p90_gb_hold.ribbon_colour3[0] > 0.5F && p90_gb_hold.bg_colour1[0] < 0.01F,
             "Prototype 0.90 gameboot keeps silk ribbon visible behind logo on black");
-    require(p90_gb_flare.ribbon_colour4[0] > 2.0F && p90_gb_flare.ribbon_colour4[1] < 0.2F,
-            "Prototype 0.90 gameboot flares crimson-red on right edge before black");
+    require(p90_gb_flare.ribbon_colour4[0] > 1.0F && p90_gb_flare.glare_level > 2.0F,
+            "Prototype 0.90 gameboot ignites glowing crimson-magenta highlight on right edge before black");
     const auto std_pack = resolve_boot_pack(BootPackKind::coldboot, "Standard", {});
     const auto p90_pack = resolve_boot_pack(BootPackKind::coldboot, "Prototype 0.90", {});
     require(std_pack.style == BootStyle::standard && p90_pack.style == BootStyle::prototype_090,

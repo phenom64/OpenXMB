@@ -772,56 +772,137 @@ FirmwareSceneParams resolve_firmware_coldboot_scene_prototype_090(
     return u * u * (3.0F - 2.0F * u);
   };
 
-  // Prototype 0.90 crimson wave base (calibrated to nx2mSJm-ZOs & XMB0.89 QRC):
-  // preserves translucent silk folds and luminous ruby-magenta cores without
-  // clipping the ribbon interior to flat solid red.
-  auto make_crimson_scene = [&](float left_gain, float right_gain, float bloom_gain) noexcept {
+  // Prototype 0.90 coldboot (calibrated frame-by-frame against proto090.mp4 3.3s..8.7s):
+  // full edge-to-edge silk ribbon (ffd_scale2.x=3.25, pos.x=-8.20) at a gentle horizontal
+  // sweep (ang_rot_deg=11.5 -> smoothly rotating to cb2's 18.12 on cool-down), with smoky
+  // ruby silk folds, blazing rose-crimson fold hotspots (white_level=0.31..0.33), and lush
+  // volumetric ruby-crimson HDR halos (glare_level=5.3..5.8, glare_sum_pow=1.38..1.42)
+  // that fade cleanly to pure jet-black at the top/bottom borders.
+  auto make_stage_right = [&](float gain) noexcept {
     FirmwareSceneParams s = make_day_scene();
-    s.spacing = 404.5F;
-    s.brightness = 1.06F;
-    s.mipmap_bias = 2.05F;
-    s.fresnel = 0.44F;
-    s.falloff = 1.15F;
-    s.timestep = 3.8F;
-    s.perturbation = 0.115F;
-    s.pos = {-7.67933F, -1.08844F, -6.15F};
-    s.ffd_scale2 = {2.95F, 1.36F, 2.95F};
+    s.spacing = 406.0F;
+    s.brightness = 0.74F;
+    s.mipmap_bias = 1.56F;
+    s.fresnel = 1.22F;
+    s.falloff = 1.42F;
+    s.timestep = 4.0F;
+    s.perturbation = 0.128F;
+    s.pos = {-8.20F, -1.24F, -6.30F};
+    s.ang_rot_deg = 11.5F;
+    s.ffd_scale2 = {3.25F, 1.80F, 2.38F};
+    s.fovy_deg = 70.5F;
     s.bg_colour1 = {0.0F, 0.0F, 0.0F};
     s.bg_colour2 = {0.0F, 0.0F, 0.0F};
-    s.ribbon_colour3 = {1.32F * left_gain, 0.055F * left_gain, 0.16F * left_gain};
-    s.ribbon_colour4 = {1.78F * right_gain, 0.085F * right_gain, 0.28F * right_gain};
-    s.exposure = 1.36F;
-    s.white_level = 0.72F;
-    s.glare_level = 2.15F * bloom_gain;
-    s.glare_thresh = 0.16F;
-    s.gaussian_rad = {2.45F, 1.90F, 1.95F};
-    s.glare_sum_pow = 0.85F;
+    // Negative left colour3 keeps the left side pure black with faint dark-ruby
+    // wisps while the far-right edge ignites into a concentrated ruby-rose cloud
+    // (video 3.3s..4.2s).
+    s.ribbon_colour3 = {-0.52F * gain, -0.68F * gain, -0.58F * gain};
+    s.ribbon_colour4 = {2.88F * gain, 0.27F * gain, 0.94F * gain};
+    s.exposure = 1.42F;
+    s.white_level = 0.33F;
+    s.glare_level = 4.95F * gain;
+    s.glare_thresh = 0.06F;
+    s.gaussian_rad = {3.20F, 2.48F, 2.68F};
+    s.glare_sum_pow = 1.33F;
     s.particle_global_alpha = 0.0F;
     s.particles = make_coldboot_particles();
     s.icons = cb2.icons;
     return s;
   };
 
-  // 0.0s..0.40s: brief black lead-in
-  if (t < 0.40) {
-    return make_crimson_scene(0.0F, 0.0F, 0.0F);
+  // Dual blazing crimson-rose hotspots across full edge-to-edge width (video 5.1s..6.45s):
+  // smoky ruby silk body with electric rose-crimson fold cores and wide volumetric
+  // crimson halos fading smoothly to pure black toward the top/bottom edges.
+  auto make_stage_full = [&]() noexcept {
+    FirmwareSceneParams s = make_stage_right(1.0F);
+    s.brightness = 0.74F;
+    s.mipmap_bias = 1.58F;
+    s.fresnel = 1.24F;
+    s.falloff = 1.42F;
+    s.perturbation = 0.122F;
+    s.ang_rot_deg = 12.2F;
+    s.ffd_scale2 = {3.25F, 1.66F, 2.55F};
+    s.ribbon_colour3 = {1.50F, 0.18F, 0.54F};
+    s.ribbon_colour4 = {2.28F, 0.25F, 0.84F};
+    s.exposure = 1.39F;
+    s.white_level = 0.35F;
+    s.glare_level = 4.55F;
+    s.glare_thresh = 0.07F;
+    s.gaussian_rad = {3.12F, 2.42F, 2.62F};
+    s.glare_sum_pow = 1.30F;
+    return s;
+  };
+
+  // Vibrant rose-magenta fold glow (video 7.8s): luminous fuchsia-ruby sheen right
+  // before bloom tightens into gossamer wine-magenta silk folds.
+  auto make_stage_rose = [&]() noexcept {
+    FirmwareSceneParams s = make_stage_full();
+    s.brightness = 0.76F;
+    s.mipmap_bias = 1.60F;
+    s.fresnel = 1.12F;
+    s.falloff = 1.30F;
+    s.perturbation = 0.118F;
+    s.ang_rot_deg = 13.5F;
+    s.ffd_scale2 = {3.22F, 1.56F, 2.68F};
+    s.ribbon_colour3 = {1.44F, 0.19F, 0.64F};
+    s.ribbon_colour4 = {2.18F, 0.27F, 0.94F};
+    s.exposure = 1.38F;
+    s.white_level = 0.36F;
+    s.glare_level = 4.25F;
+    s.glare_thresh = 0.07F;
+    s.gaussian_rad = {3.00F, 2.35F, 2.55F};
+    s.glare_sum_pow = 1.30F;
+    return s;
+  };
+
+  // Gossamer translucent wine-magenta silk filaments with crisp pink creases (video 8.7s)
+  // right before cooling seamlessly into the active XMB month/day/hour colour & sky!
+  auto make_stage_cool = [&]() noexcept {
+    FirmwareSceneParams s = make_stage_rose();
+    s.brightness = 0.72F;
+    s.mipmap_bias = 1.64F;
+    s.fresnel = 1.10F;
+    s.falloff = 1.28F;
+    s.perturbation = 0.112F;
+    s.ang_rot_deg = 15.2F;
+    s.ffd_scale2 = {3.20F, 1.44F, 2.82F};
+    s.ribbon_colour3 = {1.12F, 0.20F, 0.62F};
+    s.ribbon_colour4 = {1.72F, 0.30F, 0.90F};
+    s.exposure = 1.30F;
+    s.white_level = 0.48F;
+    s.glare_level = 2.40F;
+    s.glare_thresh = 0.16F;
+    s.gaussian_rad = {2.45F, 1.95F, 2.15F};
+    s.glare_sum_pow = 1.12F;
+    return s;
+  };
+
+  // 0.0s..0.30s: brief black lead-in
+  if (t < 0.30) {
+    return make_stage_right(0.0F);
   }
-  // 0.40s..2.10s: glowing crimson-red wave sweeps in strongly from the right edge first
-  if (t < 2.10) {
-    const float r = smoothstep((t - 0.40) / 1.15);
-    const float l = smoothstep((t - 0.95) / 1.15);
-    return make_crimson_scene(l, r, std::max(l, r));
+  // 0.30s..1.75s: tall S-curve crimson-ruby glow & hotspot ignites from right edge
+  if (t < 1.75) {
+    return make_stage_right(smoothstep((t - 0.30) / 1.45));
   }
-  // 2.10s..5.10s: full-width billowing crimson-red wave across pure black sky
-  if (t < 5.10) {
-    const float pulse = 0.94F + 0.12F * std::sin(static_cast<float>(t - 2.10) * 2.1F);
-    return make_crimson_scene(pulse, pulse, 1.0F);
+  // 1.75s..4.30s: sweeps across full width with dual blazing crimson hotspots & halos
+  if (t < 4.30) {
+    return lerp_scene(make_stage_right(1.0F), make_stage_full(),
+                      smoothstep((t - 1.75) / 2.55));
   }
-  // 5.10s..8.20s: cool & morph seamlessly from crimson wave directly into the
-  // active XMB month/day/hour colour (coldboot2 sky & silver-tinted ribbon).
-  if (t < 8.20) {
-    const auto crimson = make_crimson_scene(1.0F, 1.0F, 1.0F);
-    return lerp_scene(crimson, cb2, smoothstep((t - 5.10) / 3.10));
+  // 4.30s..5.45s: shifts into luminous rose-magenta fold glow (video 7.8s)
+  if (t < 5.45) {
+    return lerp_scene(make_stage_full(), make_stage_rose(),
+                      smoothstep((t - 4.30) / 1.15));
+  }
+  // 5.45s..6.45s: bloom tightens into gossamer wine-magenta silk folds on black (video 8.7s)
+  if (t < 6.45) {
+    return lerp_scene(make_stage_rose(), make_stage_cool(),
+                      smoothstep((t - 5.45) / 1.00));
+  }
+  // 6.45s..8.65s: cools & morphs seamlessly into active XMB month/day/hour colour & sky
+  if (t < 8.65) {
+    return lerp_scene(make_stage_cool(), cb2, smoothstep((t - 6.45) / 2.20));
   }
   if (t < 15.9) {
     return cb2;
@@ -880,37 +961,67 @@ FirmwareSceneParams resolve_firmware_gameboot_scene_prototype_090(
     return u * u * (3.0F - 2.0F * u);
   };
 
-  // Hold phase (0.30s..1.65s): black sky with silk ribbon remaining gently lit
-  // behind the centered logo (matching nx2mSJm-ZOs 0:16.7..0:18.7).
-  FirmwareSceneParams hold = base_scene;
+  // Phase 1 (0.25s..1.85s, video 16.7s..18.6s): rich crisp silver silk wave
+  // sitting just beneath the centered logo on pure black.
+  FirmwareSceneParams hold = make_day_scene();
   hold.bg_colour1 = {0.0F, 0.0F, 0.0F};
   hold.bg_colour2 = {0.0F, 0.0F, 0.0F};
-  hold.ribbon_colour3 = {0.72F, 0.72F, 0.74F};
-  hold.ribbon_colour4 = {0.82F, 0.82F, 0.85F};
+  hold.pos = {-7.67933F, -1.24F, -6.30F};
+  hold.brightness = 1.12F;
+  hold.mipmap_bias = 1.62F;
+  hold.fresnel = 0.78F;
+  hold.falloff = 0.95F;
+  hold.perturbation = 0.11F;
+  hold.ffd_scale2 = {2.82755F, 1.32F, 2.85F};
+  hold.ribbon_colour3 = {1.12F, 1.12F, 1.14F};
+  hold.ribbon_colour4 = {1.22F, 1.22F, 1.24F};
+  hold.exposure = 1.25F;
+  hold.white_level = 0.90F;
+  hold.glare_level = 1.30F;
+  hold.glare_thresh = 0.65F;
   hold.particle_global_alpha = 0.0F;
-  hold.timestep = 2.6F;
+  hold.timestep = 2.4F;
 
-  // Crimson flare phase (1.65s..2.30s): right side flares crimson-red behind
-  // the logo's tail before dissolving into pure black (nx2mSJm-ZOs 0:19.3).
-  FirmwareSceneParams flare = hold;
-  flare.ribbon_colour3 = {0.04F, 0.0F, 0.01F};
-  flare.ribbon_colour4 = {2.45F, 0.05F, 0.14F};
-  flare.exposure = 1.42F;
-  flare.white_level = 0.50F;
-  flare.glare_level = 2.45F;
-  flare.glare_thresh = 0.12F;
-  flare.gaussian_rad = {2.55F, 1.95F, 1.95F};
+  // Phase 2 (1.85s..2.22s, video 19.15s): ribbon narrows slightly into delicate
+  // translucent rose-magenta threads with a brightening focal pinch on the right.
+  FirmwareSceneParams rose = hold;
+  rose.ffd_scale2 = {2.82755F, 0.78F, 2.45F};
+  rose.brightness = 1.10F;
+  rose.mipmap_bias = 1.56F;
+  rose.fresnel = 0.88F;
+  rose.falloff = 1.35F;
+  rose.ribbon_colour3 = {0.72F, 0.24F, 0.48F};
+  rose.ribbon_colour4 = {2.35F, 0.42F, 0.88F};
+  rose.exposure = 1.35F;
+  rose.white_level = 0.48F;
+  rose.glare_level = 2.45F;
+  rose.glare_thresh = 0.12F;
+  rose.gaussian_rad = {2.55F, 2.05F, 2.10F};
+  rose.glare_sum_pow = 1.12F;
 
-  if (t < 0.35) {
-    return lerp_scene(base_scene, hold, smoothstep(t / 0.35));
+  // Phase 3 (2.22s..2.60s, video 19.35s..19.6s): thin glowing crimson filaments
+  // focus intensely onto the right edge while left fades dark.
+  FirmwareSceneParams ignite = rose;
+  ignite.ffd_scale2 = {2.82755F, 0.42F, 2.15F};
+  ignite.ribbon_colour3 = {-0.45F, -0.55F, -0.45F};
+  ignite.ribbon_colour4 = {3.40F, 0.42F, 0.82F};
+  ignite.white_level = 0.35F;
+  ignite.glare_level = 3.15F;
+  ignite.glare_thresh = 0.05F;
+
+  if (t < 0.28) {
+    return lerp_scene(base_scene, hold, smoothstep(t / 0.28));
   }
-  if (t < 1.55) {
+  if (t < 1.80) {
     return hold;
   }
-  if (t < 2.20) {
-    return lerp_scene(hold, flare, smoothstep((t - 1.55) / 0.65));
+  if (t < 2.15) {
+    return lerp_scene(hold, rose, smoothstep((t - 1.80) / 0.35));
   }
-  return lerp_scene(flare, gb4, smoothstep((t - 2.20) / 0.65));
+  if (t < 2.50) {
+    return lerp_scene(rose, ignite, smoothstep((t - 2.15) / 0.35));
+  }
+  return lerp_scene(ignite, gb4, smoothstep((t - 2.50) / 0.55));
 }
 
 FirmwareBackgroundUniforms resolve_firmware_background_uniforms(

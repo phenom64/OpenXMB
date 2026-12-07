@@ -935,6 +935,12 @@ namespace app
         if((!win->config.headless && config::CONFIG.initialSetupRequired) ||
            std::getenv("OPENXMB_SETUP_PAGE") || truthy_environment_flag("OPENXMB_FORCE_SETUP")) {
             begin_initial_setup();
+        } else if(win->config.headless && truthy_environment_flag("OPENXMB_HEADLESS_GAMEBOOT")) {
+            const char* brand_env = std::getenv("OPENXMB_PREVIEW_GAMEBOOT_BRAND");
+            const auto brand = (brand_env && std::string_view(brand_env) == "ps3")
+                ? openxmb::xmb::GamebootBrand::ps3
+                : openxmb::xmb::GamebootBrand::openxmb;
+            start_gameboot(brand);
         } else if(!win->config.headless || force_headless_startup_overlay()) {
             shader_time_zero = std::chrono::steady_clock::now();
             startup_timeline.reset();
@@ -1476,16 +1482,27 @@ namespace app
                     if(gameboot_style == openxmb::xmb::BootStyle::prototype_090) {
                         fw_input.scene_override = openxmb::xmb::resolve_firmware_gameboot_scene_prototype_090(
                             gt, base_tod);
-                        // Prototype 0.90 gameboot (nx2mSJm-ZOs @ 0:19.333): iconic crimson-red
-                        // flare blooms in the bottom-right behind the right half of the logo
-                        // right as the logo zooms & fades out before cutting to pure black.
-                        if(gt >= 1.50 && gt <= 2.85) {
-                            const double in_u = std::clamp((gt - 1.50) / 0.55, 0.0, 1.0);
-                            const double out_u = std::clamp((gt - 2.15) / 0.70, 0.0, 1.0);
+                        // Prototype 0.90 gameboot (nx2mSJm-ZOs 19.15s..19.95s):
+                        // Phase A (2.08s..2.45s): razor-sharp horizontal anamorphic pink-white
+                        // star streak ignites right on the crimson silk knot (19.35s).
+                        // Phase B (2.45s..3.20s): morphs into the crisp crimson-red glowing orb
+                        // + soft ambient ruby aura behind the right end of the logo (19.6s..19.95s).
+                        if(gt >= 2.08 && gt <= 3.22) {
+                            const double in_u = std::clamp((gt - 2.08) / 0.28, 0.0, 1.0);
+                            const double orb_u = std::clamp((gt - 2.38) / 0.48, 0.0, 1.0);
+                            const double out_u = std::clamp((gt - 2.92) / 0.30, 0.0, 1.0);
                             const float env = static_cast<float>((in_u * in_u * (3.0 - 2.0 * in_u)) *
                                                                  (1.0 - out_u * out_u * (3.0 - 2.0 * out_u)));
-                            fw_input.corner_glow = {1.0F, 0.045F, 0.085F, env * 0.88F};
-                            fw_input.corner_geom = {0.86F, 0.56F, 2.25F, 2.85F};
+                            const float ex = static_cast<float>(orb_u * orb_u * (3.0 - 2.0 * orb_u));
+                            // Horizontal star streak (9.5 x 22.0) -> crisp circular crimson orb (8.8 x 5.2 in 16:9!)
+                            const float inv_rx = 9.5F + (7.8F - 9.5F) * ex;
+                            const float inv_ry = 22.0F + (4.5F - 22.0F) * ex;
+                            const float col_r = 1.0F;
+                            const float col_g = 0.16F * (1.0F - ex) + 0.025F * ex;
+                            const float col_b = 0.42F * (1.0F - ex) + 0.035F * ex;
+                            // >0.65 activates the two-layer star+orb branch in firmware_present.frag
+                            fw_input.corner_glow = {col_r, col_g, col_b, 0.65F + env * 0.85F};
+                            fw_input.corner_geom = {0.865F + 0.015F * ex, 0.515F + 0.035F * ex, inv_rx, inv_ry};
                         }
                     } else {
                         fw_input.scene_override = openxmb::xmb::resolve_firmware_gameboot_scene(

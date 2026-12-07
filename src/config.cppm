@@ -112,9 +112,11 @@ export namespace config
                 return exe_directory / std::string(constants::locale_directory);
             }();
             // Play stays packaged: it is the Theme Settings alternative and the
-            // first fallback for characters Console Square does not draw.
+            // PreludeWGL is the current default typeface; Console Square and Play
+            // remain bundled alternatives, with Play also serving as first Latin fallback.
             std::filesystem::path fallback_font = asset_directory / "Play-Regular.ttf";
-            std::filesystem::path default_font = asset_directory / "ConsoleSquare-Regular.otf";
+            std::filesystem::path console_square_font = asset_directory / "ConsoleSquare-Regular.otf";
+            std::filesystem::path default_font = asset_directory / "PreludeWGL-Medium.ttf";
 
             vk::PresentModeKHR      preferredPresentMode = vk::PresentModeKHR::eFifoRelaxed; //aka VSync
             vk::SampleCountFlagBits sampleCount = vk::SampleCountFlagBits::e4; // aka Anti-aliasing

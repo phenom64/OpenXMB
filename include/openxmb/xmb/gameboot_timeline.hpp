@@ -64,7 +64,7 @@ struct GamebootSample {
   bool finished{false};        // anim_gameboot_Finished has fired
 };
 
-[[nodiscard]] inline GamebootSample sample_gameboot(double seconds, bool fast_native = false) noexcept {
+[[nodiscard]] inline GamebootSample sample_gameboot(double seconds, bool fast_native = false, bool prototype_090 = false) noexcept {
   using T = GamebootTimeline;
   const double t = std::isfinite(seconds) ? std::max(0.0, seconds) : 0.0;
   const auto unit = [](double x, double a, double b) { return std::clamp((x - a) / (b - a), 0.0, 1.0); };
@@ -79,6 +79,20 @@ struct GamebootSample {
     s.logo_scale = 1.0;
     s.black_alpha = ease_in_out(unit(t, T::fast_native_black_begin, T::fast_native_black_end));
     s.finished = t >= T::fast_native_finished;
+    return s;
+  }
+  if(prototype_090) {
+    // Prototype 0.90 gameboot (nx2mSJm-ZOs 16.7s..20.1s): logo arrives cleanly
+    // over the calm silk wave (0.30s..0.95s), holds across the ribbon, star
+    // ignition & crimson orb expansion, then smoothly zooms & fades out using
+    // our anim_gameboot curve (2.75s..3.10s) right as the orb dissolves to black!
+    const double in = unit(t, 0.30, 0.95);
+    const double out = ease_in(unit(t, 2.75, 3.10));
+    s.logo_alpha = ease_in_out(in) * (1.0 - out);
+    s.logo_scale = T::logo_initial_scale + (1.0 - T::logo_initial_scale) * ease_out(in) +
+                   (T::logo_exit_scale - 1.0) * out;
+    s.black_alpha = ease_in_out(unit(t, 3.05, 3.40));
+    s.finished = t >= 3.25;
     return s;
   }
   const double in = unit(t, T::logo_in_begin, T::logo_in_end);

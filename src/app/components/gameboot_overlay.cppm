@@ -158,8 +158,14 @@ public:
       renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, static_cast<float>(s.black_alpha)});
   }
 
-  // Seconds since launch; the visual harness advances it one frame per tick.
+  // Seconds since launch; the visual harness advances it one frame per tick
+  // or pins an exact timestamp when OPENXMB_FIXED_GAMEBOOT_SECONDS is set.
   [[nodiscard]] double elapsed() const {
+    if(const char* fixed_env = std::getenv("OPENXMB_FIXED_GAMEBOOT_SECONDS"); fixed_env && *fixed_env) {
+      char* end = nullptr;
+      const double val = std::strtod(fixed_env, &end);
+      if(end != fixed_env && std::isfinite(val) && val >= 0.0) return val;
+    }
     if(const auto fixed = openxmb::harness::frame_seconds())
       return static_cast<double>(ticks_) * *fixed;
     return std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count();
@@ -168,7 +174,10 @@ public:
 private:
   static constexpr double kMaxBlackHold = 15.0;
   [[nodiscard]] openxmb::xmb::GamebootSample sample() const {
-    return openxmb::xmb::sample_gameboot(elapsed(), openxmb::xmb::gameboot_is_emulator_native(brand_));
+    return openxmb::xmb::sample_gameboot(
+        elapsed(),
+        openxmb::xmb::gameboot_is_emulator_native(brand_),
+        pack_.style == openxmb::xmb::BootStyle::prototype_090);
   }
 
   void play_cue() {

@@ -333,11 +333,12 @@ struct ps3_colour_entry {
         : "original";
 }
 
-// Console Square is the packaged default typeface; Play is the alternative.
+// PreludeWGL is the packaged default typeface; Console Square and Play are alternatives.
 [[nodiscard]] std::string interface_font_label() {
     std::error_code error;
     const auto& c=config::CONFIG;
-    if(std::filesystem::equivalent(c.fontPath,c.default_font,error)) return "Console Square";
+    if(std::filesystem::equivalent(c.fontPath,c.default_font,error)) return "PreludeWGL";
+    if(std::filesystem::equivalent(c.fontPath,c.console_square_font,error)) return "Console Square";
     if(std::filesystem::equivalent(c.fontPath,c.fallback_font,error)) return "Play";
     return c.fontPath.stem().string();
 }
@@ -1258,10 +1259,10 @@ bool main_menu::open_settings_dialog_choice_overlay(
     if(plan.target_id=="dialog.font") {
         settings_choice_panel_open=true;auto* host=xmb;
         const auto current=interface_font_label();
-        const unsigned selected=current=="Console Square"?0U:current=="Play"?1U:2U;
+        const unsigned selected=current=="PreludeWGL"?0U:current=="Console Square"?1U:current=="Play"?2U:3U;
         const auto node_id=plan.node_id;
         auto choices=::app::detail::localize_ui_choices(std::vector<std::string>{"Choose Font File..."});
-        choices.insert(choices.begin(),{"Console Square","Play"});
+        choices.insert(choices.begin(),{"PreludeWGL","Console Square","Play"});
         host->emplace_overlay<choice_overlay>(std::move(choices),selected,
             [this,host,node_id](unsigned i){settings_choice_panel_open=false;
             const auto apply=[this,host,node_id](const std::string& path){
@@ -1269,7 +1270,8 @@ bool main_menu::open_settings_dialog_choice_overlay(
                     if(!config_override_read_only())config::CONFIG.save_config();settings_value_labels[node_id]=interface_font_label();}
                 catch(const std::exception& error){host->emplace_overlay<message_overlay>("Font",error.what());}};
             if(i==0)apply(config::CONFIG.default_font.string());
-            else if(i==1)apply(config::CONFIG.fallback_font.string());
+            else if(i==1)apply(config::CONFIG.console_square_font.string());
+            else if(i==2)apply(config::CONFIG.fallback_font.string());
             else host->emplace_overlay<text_entry_overlay>("Font file",config::CONFIG.fontPath.string(),[host,apply](std::string path){if(std::filesystem::is_regular_file(std::filesystem::u8path(path)))apply(path);else host->emplace_overlay<message_overlay>("Font","Font file not found.");});},[this]{settings_choice_panel_open=false;});return true;
     }
     if(plan.target_id=="dialog.background") {

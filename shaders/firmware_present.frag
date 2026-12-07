@@ -24,9 +24,26 @@ void main() {
         rgb = clamp(rgb * exp_scale, 0.0, 1.0);
     }
     if (pc.corner_glow.a > 0.0001) {
-        vec2 d = (in_uv - pc.corner_geom.xy) * pc.corner_geom.zw;
-        float falloff = exp(-dot(d, d) * 1.85);
-        rgb = clamp(rgb + pc.corner_glow.rgb * (pc.corner_glow.a * falloff), 0.0, 1.0);
+        vec2 delta = in_uv - pc.corner_geom.xy;
+        vec2 d = delta * pc.corner_geom.zw;
+        float r2 = dot(d, d);
+        if (pc.corner_glow.a > 0.65) {
+            // Prototype 0.90 star-streak & crimson energy orb:
+            // tight glowing core + soft wide ambient crimson aura (not a washed-out oval).
+            float orb_core = smoothstep(1.25, 0.15, sqrt(r2));
+            float hot_star = exp(-r2 * 8.5);
+            vec2 wide_d = delta * vec2(2.1, 2.6);
+            float wide_aura = exp(-dot(wide_d, wide_d) * 1.45);
+            float str = pc.corner_glow.a - 0.65;
+            vec3 core_col = mix(pc.corner_glow.rgb, vec3(1.0, 0.85, 0.92), clamp(pc.corner_glow.b * 1.6, 0.0, 0.85));
+            rgb = clamp(rgb + pc.corner_glow.rgb * (str * 0.42 * wide_aura)
+                            + pc.corner_glow.rgb * (str * 1.25 * orb_core)
+                            + core_col * (str * 1.35 * hot_star), 0.0, 1.0);
+        } else {
+            // Subtle retail gameboot bottom-right XMB colour underglow
+            float falloff = exp(-r2 * 1.85);
+            rgb = clamp(rgb + pc.corner_glow.rgb * (pc.corner_glow.a * falloff), 0.0, 1.0);
+        }
     }
     out_color = vec4(rgb, 1.0);
 }

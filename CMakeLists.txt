@@ -1229,6 +1229,11 @@ if(UNIX)
         "${OPENXMB_SHELL_INSTALL_DIR}"
         RENAME ConsoleSquare-Regular.otf
     )
+    openxmb_install_file_if_exists(
+        "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/PreludeWGL-Medium.ttf"
+        "${OPENXMB_SHELL_INSTALL_DIR}"
+        RENAME PreludeWGL-Medium.ttf
+    )
     # Sounds
     # Use clicker sound for tick/OK feedback
     set(_snd_dir "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/AudioServer")
@@ -1306,6 +1311,10 @@ if(UNIX)
       "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/ConsoleSquare-Regular.otf"
       "${_dev_shell_dir}/ConsoleSquare-Regular.otf"
     )
+    openxmb_configure_copy_if_exists(
+      "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/PreludeWGL-Medium.ttf"
+      "${_dev_shell_dir}/PreludeWGL-Medium.ttf"
+    )
     # Sounds
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/AudioServer/NSE.clicker.Opt.wav")
       openxmb_configure_copy_if_exists("${_snd_dir}/NSE.clicker.Opt.wav" "${_dev_shell_dir}/sounds/ok.wav")
@@ -1364,6 +1373,10 @@ if(WIN32)
     openxmb_configure_copy_if_exists(
       "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/ConsoleSquare-Regular.otf"
       "${_win_dev_shell_dir}/ConsoleSquare-Regular.otf"
+    )
+    openxmb_configure_copy_if_exists(
+      "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/PreludeWGL-Medium.ttf"
+      "${_win_dev_shell_dir}/PreludeWGL-Medium.ttf"
     )
     openxmb_configure_copy_if_exists(
       "${CMAKE_CURRENT_SOURCE_DIR}/config.json"

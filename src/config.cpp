@@ -679,13 +679,18 @@ void config::load_from_json() {
         if(config.contains("preferences") && config["preferences"].is_object())
             for(const auto& [key, value] : config["preferences"].items())
                 if(value.is_string()) preferences[key] = value.get<std::string>();
-        // Console Square became the default typeface in Beta 4. Profiles that
-        // only ever had the packaged Play (saved as its full path) move to it
-        // once; a font the user picked themselves is kept.
-        if(!preferences.contains("theme.typeface")) {
+        // PreludeWGL became the default typeface. Profiles still on an earlier
+        // automatic default (Play or Console Square) migrate once; any font the
+        // user picked explicitly is preserved.
+        const auto tf_it = preferences.find("theme.typeface");
+        if(tf_it == preferences.end() || tf_it->second == "migrated") {
             std::error_code same_error;
-            if(fontPath.empty() || std::filesystem::equivalent(fontPath, fallback_font, same_error)) setFontPath("default");
-            preferences["theme.typeface"] = "migrated";
+            if(fontPath.empty() ||
+               std::filesystem::equivalent(fontPath, fallback_font, same_error) ||
+               std::filesystem::equivalent(fontPath, console_square_font, same_error)) {
+                setFontPath("default");
+            }
+            preferences["theme.typeface"] = "migrated_prelude";
         }
 
         if(const auto completed=preferences.find("setup.completed");completed!=preferences.end()) {
@@ -944,7 +949,7 @@ void config::setFontPath(std::string path) {
     } else {
         // For "default" or any invalid value, prefer the packaged asset font
         if(path == "default" || !std::filesystem::exists(path)) {
-            for(const auto& asset_default : {default_font, fallback_font}) {
+            for(const auto& asset_default : {default_font, console_square_font, fallback_font}) {
                 if(std::filesystem::exists(asset_default)) {
                     resolved = asset_default;
                     break;
