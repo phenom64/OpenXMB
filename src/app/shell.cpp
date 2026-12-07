@@ -941,8 +941,14 @@ namespace app
             const char* brand_env = std::getenv("OPENXMB_PREVIEW_GAMEBOOT_BRAND");
             const auto brand = (brand_env && std::string_view(brand_env) == "ps3")
                 ? openxmb::xmb::GamebootBrand::ps3
-                : openxmb::xmb::GamebootBrand::openxmb;
-            start_gameboot(brand);
+                : ((brand_env && std::string_view(brand_env) == "ps2")
+                    ? openxmb::xmb::GamebootBrand::ps2_native
+                    : openxmb::xmb::GamebootBrand::openxmb);
+            std::filesystem::path preview_content;
+            if(const char* content_env = std::getenv("OPENXMB_PREVIEW_GAMEBOOT_CONTENT"); content_env && *content_env) {
+                preview_content = std::filesystem::u8path(content_env);
+            }
+            start_gameboot(brand, {}, preview_content);
         } else if(!win->config.headless || force_headless_startup_overlay()) {
             shader_time_zero = std::chrono::steady_clock::now();
             startup_timeline.reset();
@@ -2737,7 +2743,7 @@ namespace app
             std::filesystem::path rpcs3_hint;
             if(games->rpcs3_config) rpcs3_hint=games->rpcs3_config->dev_hdd0.parent_path();
             else if(plan.runner=="rpcs3"&&!arguments.empty()) rpcs3_hint=std::filesystem::u8path(arguments.front()).parent_path();
-            start_gameboot(brand,rpcs3_hint);
+            start_gameboot(brand,rpcs3_hint,game.content);
             return result::success;
         } catch(const std::exception& error) {
             emplace_overlay<app::message_overlay>("Cannot start game",error.what(),std::vector<std::string>{"OK"});
@@ -2803,7 +2809,7 @@ namespace app
         }
     }
 
-    void shell::start_gameboot(openxmb::xmb::GamebootBrand brand, const std::filesystem::path& rpcs3_hint) {
+    void shell::start_gameboot(openxmb::xmb::GamebootBrand brand, const std::filesystem::path& rpcs3_hint, const std::filesystem::path& content_path) {
         const std::string pack_pref = [] {
             if(const char* env_gb = std::getenv("OPENXMB_GAMEBOOT_STYLE"); env_gb && *env_gb) return std::string(env_gb);
             return config::CONFIG.preference("startup.gameboot.style", "Standard");
@@ -2814,6 +2820,23 @@ namespace app
         std::shared_ptr<texture> logo;
         if(brand == openxmb::xmb::GamebootBrand::ps3) {
             logo = ensure_ps3_gameboot_logo(rpcs3_hint);
+        } else if(brand == openxmb::xmb::GamebootBrand::ps2_native && !content_path.empty() && loader) {
+            // Decrypt the genuine PlayStation 2 disc logo directly from sector 0..13
+            // of the user's PS2 ISO so the real PlayStation 2 logo plays cleanly on
+            // pure black (no Sony Computer Entertainment towers) while PCSX2 fast-boots!
+            try {
+                if(auto decoded = openxmb::xmb::load_ps2_gameboot_logo_from_iso(content_path)) {
+                    auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
+                    auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
+                    ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
+                        std::memcpy(dst, rgba->data(), std::min(cap, rgba->size()));
+                    });
+                    spdlog::info("PS2 disc logo decrypted ({}x{}) from {}", decoded->width, decoded->height, content_path.filename().string());
+                    logo = std::move(tex);
+                }
+            } catch(const std::exception& error) {
+                spdlog::warn("PS2 disc logo load failed ({}): {}", content_path.string(), error.what());
+            }
         } else if(!openxmb::xmb::gameboot_is_emulator_native(brand) && !pack.logo_path.empty() && loader) {
             try {
                 if(pack.logo_path.extension() == ".rco") {

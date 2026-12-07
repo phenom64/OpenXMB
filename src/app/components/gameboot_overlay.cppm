@@ -111,18 +111,20 @@ public:
     const auto s = sample();
     const float w = static_cast<float>(renderer.frame_size.width);
     const float h = static_cast<float>(renderer.frame_size.height);
+    const bool ps2_logo_on_black = has_ps2_disc_logo();
+    // For PS2 disc logo mode, the black screen drops first so the authentic
+    // PlayStation 2 disc logo renders cleanly on pure black (just like PS2/PS3).
+    if(ps2_logo_on_black && s.black_alpha > 0.0)
+      renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, static_cast<float>(s.black_alpha)});
     if(s.logo_alpha > 0.001) {
       const float unit = h / 1080.0F;
       const float scale = static_cast<float>(s.logo_scale);
       const float alpha = static_cast<float>(s.logo_alpha);
       if(logo_texture_ && logo_texture_->loaded.load(std::memory_order_acquire) &&
          logo_texture_->width > 0 && logo_texture_->height > 0) {
-        // Firmware ps3logo plane from the user's local custom_render_plugin.rco:
-        // 1200 x 128 centred, scaled and faded on the exact anim_gameboot curves.
-        // image_renderer::renderImage divides scaleX by viewport aspectRatio (w/h),
-        // so passing scaleX = lw / h yields an exact screen width of lw / w.
-        const float lw = static_cast<float>(logo_texture_->width) * unit * scale;
-        const float lh = static_cast<float>(logo_texture_->height) * unit * scale;
+        const float pal_aspect = (ps2_logo_on_black && logo_texture_->height > 132U) ? 1.15F : 1.0F;
+        const float lw = static_cast<float>(logo_texture_->width) * unit * scale * (ps2_logo_on_black ? 1.15F * pal_aspect : 1.0F);
+        const float lh = static_cast<float>(logo_texture_->height) * unit * scale * (ps2_logo_on_black ? 1.15F : 1.0F);
         renderer.draw_image(logo_texture_->imageView.get(),
                             ((w - lw) * 0.5F) / w, ((h - lh) * 0.5F) / h, lw / h, lh / h,
                             {1.0F, 1.0F, 1.0F, alpha});
@@ -154,7 +156,7 @@ public:
         }
       }
     }
-    if(s.black_alpha > 0.0)
+    if(!ps2_logo_on_black && s.black_alpha > 0.0)
       renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, static_cast<float>(s.black_alpha)});
   }
 
@@ -173,11 +175,15 @@ public:
 
 private:
   static constexpr double kMaxBlackHold = 15.0;
+  [[nodiscard]] bool has_ps2_disc_logo() const noexcept {
+    return brand_ == openxmb::xmb::GamebootBrand::ps2_native && logo_texture_ != nullptr;
+  }
   [[nodiscard]] openxmb::xmb::GamebootSample sample() const {
     return openxmb::xmb::sample_gameboot(
         elapsed(),
         openxmb::xmb::gameboot_is_emulator_native(brand_),
-        pack_.style == openxmb::xmb::BootStyle::prototype_090);
+        pack_.style == openxmb::xmb::BootStyle::prototype_090,
+        has_ps2_disc_logo());
   }
 
   void play_cue() {

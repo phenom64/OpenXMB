@@ -162,7 +162,8 @@ namespace app
             void start_session_return(bool held = false);
             // Plays the game launch sequence (wave swoop, particle burst, wordmark, cue).
             void start_gameboot(openxmb::xmb::GamebootBrand brand = openxmb::xmb::GamebootBrand::openxmb,
-                                const std::filesystem::path& rpcs3_hint = {});
+                                const std::filesystem::path& rpcs3_hint = {},
+                                const std::filesystem::path& content_path = {});
             void queue_media(std::filesystem::path path) { pending_media = std::move(path); }
 
             void dispatch(const event& event);

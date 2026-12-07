@@ -52,11 +52,15 @@ void inject_ps1_save(const fs::path& card, const std::string& id, const std::str
   f2[8] = 0xFF; f2[9] = 0xFF;
   f2[127] = xor_byte(f2);
 
-  // Block 1 header ("SC" + Shift-JIS/ASCII title)
+  // Block 1 header ("SC" + Shift-JIS/ASCII title + 16-color CLUT + 16x16 4bpp icon)
   std::uint8_t* b1 = img.data() + 1 * 8192;
   b1[0] = 'S'; b1[1] = 'C'; b1[2] = 0x11; b1[3] = 2;
   std::memcpy(b1 + 4, title.data(), std::min<std::size_t>(title.size(), 63));
-  b1[100] = 0x42; // payload sentinel
+  // Palette entry 1 = bright cyan (5-bit RGB: R=0, G=31, B=31 -> 0x7FE0)
+  b1[96 + 2] = 0xE0;
+  b1[96 + 3] = 0x7F;
+  // Fill 16x16 icon frame (offset 128..255) with color index 1
+  std::memset(b1 + 128, 0x11, 128);
   img[2 * 8192 + 50] = 0x99;
 
   std::ofstream out(card, std::ios::binary | std::ios::trunc);
@@ -81,6 +85,21 @@ void test_ps1_lifecycle(const fs::path& root) {
   require(info1.saves[0].id == "BASLUS-00594", "PS1 save ID mismatch");
   require(info1.saves[0].title == "METAL GEAR SOLID", "PS1 save title mismatch");
   require(info1.saves[0].blocks == 2 && info1.free_blocks == 13, "PS1 2-block accounting mismatch");
+  require(!info1.saves[0].icon_path.empty() && fs::is_regular_file(info1.saves[0].icon_path),
+          "PS1 save should rasterize a PNG icon");
+  {
+    std::ifstream png(info1.saves[0].icon_path, std::ios::binary);
+    char sig[4]{};
+    png.read(sig, 4);
+    require(sig[0] == '\x89' && sig[1] == 'P' && sig[2] == 'N' && sig[3] == 'G',
+            "PS1 save icon must be a valid PNG");
+  }
+
+  // Pretty display name normalization for emulator default card names
+  const auto shared_ps1 = create_memory_card(MemoryCardKind::ps1, "shared_card_1", root, opts);
+  require(inspect_memory_card(shared_ps1).display_name == "Internal Memory Card (PS)",
+          "shared_card_1 should pretty-print as Internal Memory Card (PS)");
+  require(info1.display_name == "PS1 Card A", "custom card name should be preserved");
 
   // Copy save to Card B
   copy_memory_card_save(c1, "BASLUS-00594", c2);
@@ -124,9 +143,15 @@ void test_ps2_lifecycle(const fs::path& root) {
   delete_memory_card(renamed);
   require(!fs::exists(renamed), "Delete failed");
 
-  // Discovery in extra directory
+  // Discovery in extra directory + pretty PCSX2 default names
+  const auto mcd1 = create_memory_card(MemoryCardKind::ps2, "Mcd001", root, opts);
+  const auto mcd2 = create_memory_card(MemoryCardKind::ps2, "Mcd002", root, opts);
+  require(inspect_memory_card(mcd1).display_name == "Internal Memory Card (PS2)",
+          "Mcd001 should pretty-print as Internal Memory Card (PS2)");
+  require(inspect_memory_card(mcd2).display_name == "Internal Memory Card (PS2) 2",
+          "Mcd002 should pretty-print as Internal Memory Card (PS2) 2");
   const auto cards = discover_memory_cards(opts);
-  require(cards.size() >= 2, "discover_memory_cards missed created cards");
+  require(cards.size() >= 4, "discover_memory_cards missed created cards");
 }
 
 } // namespace

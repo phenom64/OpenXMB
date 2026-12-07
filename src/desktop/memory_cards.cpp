@@ -25,11 +25,13 @@
 #include <array>
 #include <cctype>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <map>
 #include <set>
 #include <sstream>
@@ -254,6 +256,539 @@ std::string sanitize_card_filename(const std::string& raw_name) {
   return clean;
 }
 
+std::string pretty_memory_card_name(const std::string& stem, MemoryCardKind kind) {
+  const std::string low = lower_ascii(stem);
+  const std::string base = (kind == MemoryCardKind::ps2)
+      ? "Internal Memory Card (PS2)"
+      : "Internal Memory Card (PS)";
+  auto parse_trailing_number = [](std::string_view digits) -> int {
+    if (digits.empty()) return -1;
+    int val = 0;
+    for (char c : digits) {
+      if (!std::isdigit(static_cast<unsigned char>(c))) return -1;
+      val = val * 10 + (c - '0');
+    }
+    return val;
+  };
+  if (low.starts_with("mcd")) {
+    const int n = parse_trailing_number(std::string_view(low).substr(3));
+    if (n == 1) return base;
+    if (n > 1) return base + " " + std::to_string(n);
+  }
+  if (low.starts_with("shared_card_")) {
+    const int n = parse_trailing_number(std::string_view(low).substr(12));
+    if (n == 1) return base;
+    if (n > 1) return base + " " + std::to_string(n);
+  }
+  if (low.starts_with("epsxe")) {
+    const int n = parse_trailing_number(std::string_view(low).substr(5));
+    if (n >= 0) return n == 0 ? base : (base + " " + std::to_string(n + 1));
+  }
+  return stem;
+}
+
+// Minimal dependency-free RGBA PNG encoder (valid zlib stored-blocks PNG).
+std::vector<std::uint8_t> encode_rgba_png(const std::uint8_t* rgba, int w, int h) {
+  auto be32 = [](std::vector<std::uint8_t>& dst, std::uint32_t v) {
+    dst.push_back(static_cast<std::uint8_t>((v >> 24) & 0xFFu));
+    dst.push_back(static_cast<std::uint8_t>((v >> 16) & 0xFFu));
+    dst.push_back(static_cast<std::uint8_t>((v >> 8) & 0xFFu));
+    dst.push_back(static_cast<std::uint8_t>(v & 0xFFu));
+  };
+  auto crc32 = [](const std::uint8_t* p, std::size_t n) -> std::uint32_t {
+    std::uint32_t c = 0xFFFFFFFFu;
+    for (std::size_t i = 0; i < n; ++i) {
+      c ^= p[i];
+      for (int b = 0; b < 8; ++b) c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+    }
+    return c ^ 0xFFFFFFFFu;
+  };
+  auto chunk = [&](std::vector<std::uint8_t>& dst, const char type[4], const std::vector<std::uint8_t>& body) {
+    be32(dst, static_cast<std::uint32_t>(body.size()));
+    const std::size_t start = dst.size();
+    dst.insert(dst.end(), type, type + 4);
+    dst.insert(dst.end(), body.begin(), body.end());
+    be32(dst, crc32(dst.data() + start, dst.size() - start));
+  };
+
+  // Raw PNG scanlines (filter byte 0 + RGBA row)
+  const std::size_t row_bytes = static_cast<std::size_t>(w) * 4u;
+  std::vector<std::uint8_t> raw;
+  raw.reserve(static_cast<std::size_t>(h) * (row_bytes + 1u));
+  for (int y = 0; y < h; ++y) {
+    raw.push_back(0);
+    const std::uint8_t* row = rgba + static_cast<std::size_t>(y) * row_bytes;
+    raw.insert(raw.end(), row, row + row_bytes);
+  }
+
+  // RFC 1950 zlib stream with uncompressed stored deflate blocks (<= 65535B each)
+  std::vector<std::uint8_t> z;
+  z.push_back(0x78);
+  z.push_back(0x01);
+  std::uint32_t s1 = 1, s2 = 0;
+  std::size_t off = 0;
+  while (off < raw.size()) {
+    const std::size_t len = std::min<std::size_t>(65535u, raw.size() - off);
+    const bool last = (off + len >= raw.size());
+    z.push_back(last ? 0x01u : 0x00u);
+    const std::uint16_t l16 = static_cast<std::uint16_t>(len);
+    const std::uint16_t nl16 = static_cast<std::uint16_t>(~l16);
+    z.push_back(static_cast<std::uint8_t>(l16 & 0xFFu));
+    z.push_back(static_cast<std::uint8_t>((l16 >> 8) & 0xFFu));
+    z.push_back(static_cast<std::uint8_t>(nl16 & 0xFFu));
+    z.push_back(static_cast<std::uint8_t>((nl16 >> 8) & 0xFFu));
+    z.insert(z.end(), raw.begin() + static_cast<std::ptrdiff_t>(off),
+             raw.begin() + static_cast<std::ptrdiff_t>(off + len));
+    for (std::size_t i = 0; i < len; ++i) {
+      s1 = (s1 + raw[off + i]) % 65521u;
+      s2 = (s2 + s1) % 65521u;
+    }
+    off += len;
+  }
+  be32(z, (s2 << 16) | s1);
+
+  std::vector<std::uint8_t> png = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+  std::vector<std::uint8_t> ihdr;
+  be32(ihdr, static_cast<std::uint32_t>(w));
+  be32(ihdr, static_cast<std::uint32_t>(h));
+  ihdr.push_back(8); // 8-bit
+  ihdr.push_back(6); // RGBA
+  ihdr.push_back(0);
+  ihdr.push_back(0);
+  ihdr.push_back(0);
+  chunk(png, "IHDR", ihdr);
+  chunk(png, "IDAT", z);
+  chunk(png, "IEND", {});
+  return png;
+}
+
+fs::path icon_cache_file(const fs::path& card_path, const std::string& save_id) {
+  std::string key = utf8_path(card_path.stem()) + "_" + save_id;
+  for (char& c : key) {
+    if (!std::isalnum(static_cast<unsigned char>(c)) && c != '-' && c != '_') c = '_';
+  }
+  if (key.size() > 96) key.resize(96);
+  return integrations::user_data_directory() / "memcard-icons" / (key + ".png");
+}
+
+bool icon_cache_fresh(const fs::path& card_path, const fs::path& icon_path) {
+  std::error_code ec;
+  if (!fs::is_regular_file(icon_path, ec) || ec) return false;
+  const auto card_t = fs::last_write_time(card_path, ec);
+  if (ec) return false;
+  const auto icon_t = fs::last_write_time(icon_path, ec);
+  return !ec && icon_t >= card_t;
+}
+
+// Render a PS1 16x16 4-bit CLUT save icon (block+0x60 palette, block+0x80 pixels) -> 128x128 PNG
+fs::path render_ps1_save_icon(const fs::path& card_path, const std::string& save_id,
+                              const std::uint8_t* block) {
+  const fs::path out_path = icon_cache_file(card_path, save_id);
+  if (icon_cache_fresh(card_path, out_path)) return out_path;
+  std::array<std::array<std::uint8_t, 4>, 16> pal{};
+  for (int i = 0; i < 16; ++i) {
+    const std::uint16_t c = rd_u16(block + 0x60 + i * 2);
+    const std::uint8_t r = static_cast<std::uint8_t>(((c & 0x1Fu) * 255u) / 31u);
+    const std::uint8_t g = static_cast<std::uint8_t>((((c >> 5) & 0x1Fu) * 255u) / 31u);
+    const std::uint8_t b = static_cast<std::uint8_t>((((c >> 10) & 0x1Fu) * 255u) / 31u);
+    const std::uint8_t a = (c == 0) ? 0u : 255u;
+    pal[static_cast<std::size_t>(i)] = {r, g, b, a};
+  }
+  constexpr int kOut = 128;
+  std::vector<std::uint8_t> rgba(kOut * kOut * 4, 0);
+  for (int py = 0; py < 16; ++py) {
+    for (int px = 0; px < 16; ++px) {
+      const std::uint8_t byte = block[0x80 + py * 8 + (px / 2)];
+      const std::uint8_t idx = (px & 1) ? static_cast<std::uint8_t>(byte >> 4)
+                                        : static_cast<std::uint8_t>(byte & 0x0Fu);
+      const auto& col = pal[idx];
+      for (int sy = 0; sy < 8; ++sy) {
+        for (int sx = 0; sx < 8; ++sx) {
+          const int ox = px * 8 + sx;
+          const int oy = py * 8 + sy;
+          std::memcpy(&rgba[(oy * kOut + ox) * 4], col.data(), 4);
+        }
+      }
+    }
+  }
+  try {
+    write_file_atomic(out_path, encode_rgba_png(rgba.data(), kOut, kOut));
+    return out_path;
+  } catch (...) {
+    return {};
+  }
+}
+
+// Software-rasterize a real PS2 3D save icon (.ico magic 0x00010000 + icon.sys
+// lighting & 4-corner gradient backdrop) to a cached 128x128 RGBA PNG.
+fs::path render_ps2_3d_save_icon(const fs::path& card_path, const std::string& save_id,
+                                 const std::vector<std::uint8_t>& icon_sys,
+                                 const std::vector<std::uint8_t>& ico) {
+  if (ico.size() < 20 || rd_u32(ico.data()) != 0x00010000u) return {};
+  const fs::path out_path = icon_cache_file(card_path, save_id);
+  if (icon_cache_fresh(card_path, out_path)) return out_path;
+
+  const std::uint32_t anim_shapes = rd_u32(ico.data() + 4);
+  const std::uint32_t tex_type = rd_u32(ico.data() + 8);
+  const std::uint32_t vert_count = rd_u32(ico.data() + 16);
+  if (anim_shapes == 0 || anim_shapes > 64 || vert_count < 3 || vert_count > 65535) return {};
+
+  struct Vec3 { float x{}, y{}, z{}; };
+  struct Vertex {
+    Vec3 pos;
+    Vec3 norm;
+    float u{}, v{};
+    float r{1}, g{1}, b{1}, a{1};
+  };
+
+  auto rd_i16 = [](const std::uint8_t* p) -> std::int16_t {
+    return static_cast<std::int16_t>(rd_u16(p));
+  };
+  auto rd_f32 = [](const std::uint8_t* p) -> float {
+    float f = 0.0f;
+    std::memcpy(&f, p, 4);
+    return std::isfinite(f) ? f : 0.0f;
+  };
+
+  const std::size_t vert_stride = static_cast<std::size_t>(anim_shapes) * 8u + 8u + 4u + 4u;
+  std::size_t off = 20;
+  if (off + static_cast<std::size_t>(vert_count) * vert_stride > ico.size()) return {};
+
+  std::vector<Vertex> verts(vert_count);
+  Vec3 vmin{1e9f, 1e9f, 1e9f}, vmax{-1e9f, -1e9f, -1e9f};
+  for (std::uint32_t i = 0; i < vert_count; ++i) {
+    const std::uint8_t* p = ico.data() + off;
+    off += vert_stride;
+    Vertex v;
+    // Shape 0 resting pose: PS2 .ico uses +X right, +Y down, +Z into screen.
+    // Rotating 180 deg around X -> (+X, -Y, -Z) gives right-handed +Y up, +Z toward viewer.
+    v.pos.x = static_cast<float>(rd_i16(p + 0)) / 4096.0f;
+    v.pos.y = -static_cast<float>(rd_i16(p + 2)) / 4096.0f;
+    v.pos.z = -static_cast<float>(rd_i16(p + 4)) / 4096.0f;
+    const std::uint8_t* np = p + static_cast<std::size_t>(anim_shapes) * 8u;
+    v.norm.x = static_cast<float>(rd_i16(np + 0)) / 4096.0f;
+    v.norm.y = -static_cast<float>(rd_i16(np + 2)) / 4096.0f;
+    v.norm.z = -static_cast<float>(rd_i16(np + 4)) / 4096.0f;
+    v.u = static_cast<float>(rd_i16(np + 8)) / 4096.0f;
+    v.v = static_cast<float>(rd_i16(np + 10)) / 4096.0f;
+    // PS2 GS vertex colours: 0x80 (128) is unity (1.0), 0xFF (255) is 2.0x overbright
+    v.r = std::min(2.0f, static_cast<float>(np[12]) / 128.0f);
+    v.g = std::min(2.0f, static_cast<float>(np[13]) / 128.0f);
+    v.b = std::min(2.0f, static_cast<float>(np[14]) / 128.0f);
+    v.a = std::min(1.0f, static_cast<float>(np[15]) / 128.0f);
+    vmin.x = std::min(vmin.x, v.pos.x); vmax.x = std::max(vmax.x, v.pos.x);
+    vmin.y = std::min(vmin.y, v.pos.y); vmax.y = std::max(vmax.y, v.pos.y);
+    vmin.z = std::min(vmin.z, v.pos.z); vmax.z = std::max(vmax.z, v.pos.z);
+    verts[i] = v;
+  }
+
+  // Skip animation section cleanly to locate optional 128x128 A1B5G5R5 texture.
+  // Animation header = 20 bytes; each frame = 8-byte header (shape_id, key_count) + key_count * 8 bytes.
+  if (off + 20 <= ico.size() && rd_u32(ico.data() + off) == 0x00000001u) {
+    const std::uint32_t frame_count = rd_u32(ico.data() + off + 16);
+    off += 20;
+    for (std::uint32_t f = 0; f < frame_count && off + 8 <= ico.size(); ++f) {
+      const std::uint32_t key_count = rd_u32(ico.data() + off + 4);
+      off += 8;
+      const std::size_t keys_bytes = static_cast<std::size_t>(key_count) * 8u;
+      if (off + keys_bytes > ico.size()) { off = ico.size(); break; }
+      off += keys_bytes;
+    }
+  }
+
+  // Decode 128x128 A1B5G5R5 texture (raw or RLE compressed)
+  bool has_texture = false;
+  std::vector<std::uint8_t> tex_rgba;
+  if ((tex_type & 0x04u) != 0 && off < ico.size()) {
+    std::vector<std::uint16_t> pixels(128u * 128u, 0);
+    if ((tex_type & 0x08u) != 0) {
+      if (off + 4 <= ico.size()) {
+        const std::uint32_t rle_len = rd_u32(ico.data() + off);
+        off += 4;
+        const std::size_t end_off = std::min(ico.size(), off + static_cast<std::size_t>(rle_len));
+        std::size_t dst = 0;
+        while (off + 2 <= end_off && dst < pixels.size()) {
+          const std::uint16_t code = rd_u16(ico.data() + off);
+          off += 2;
+          if (code < 0xFF00u) {
+            if (off + 2 > end_off) break;
+            const std::uint16_t val = rd_u16(ico.data() + off);
+            off += 2;
+            const std::size_t n = std::min<std::size_t>(code, pixels.size() - dst);
+            for (std::size_t k = 0; k < n; ++k) pixels[dst++] = val;
+          } else {
+            const std::size_t n = std::min<std::size_t>(0x10000u - code, pixels.size() - dst);
+            for (std::size_t k = 0; k < n && off + 2 <= end_off; ++k) {
+              pixels[dst++] = rd_u16(ico.data() + off);
+              off += 2;
+            }
+          }
+        }
+        has_texture = dst > 0;
+      }
+    } else if (off + 128u * 128u * 2u <= ico.size()) {
+      for (std::size_t i = 0; i < pixels.size(); ++i) {
+        pixels[i] = rd_u16(ico.data() + off + i * 2u);
+      }
+      has_texture = true;
+    }
+    if (has_texture) {
+      tex_rgba.resize(128u * 128u * 4u);
+      for (std::size_t i = 0; i < pixels.size(); ++i) {
+        const std::uint16_t c = pixels[i];
+        tex_rgba[i * 4 + 0] = static_cast<std::uint8_t>(((c & 0x1Fu) * 255u) / 31u);
+        tex_rgba[i * 4 + 1] = static_cast<std::uint8_t>((((c >> 5) & 0x1Fu) * 255u) / 31u);
+        tex_rgba[i * 4 + 2] = static_cast<std::uint8_t>((((c >> 10) & 0x1Fu) * 255u) / 31u);
+        tex_rgba[i * 4 + 3] = 255u;
+      }
+    }
+  }
+
+  // Parse icon.sys lighting & 4-corner gradient backdrop
+  std::array<std::array<float, 3>, 4> bg_col{};
+  float bg_alpha = 0.0f;
+  std::array<Vec3, 3> light_dir{{{0.45f, 0.70f, 0.55f}, {-0.55f, 0.25f, 0.75f}, {0.0f, -0.4f, 0.9f}}};
+  std::array<Vec3, 3> light_col{{{0.85f, 0.85f, 0.85f}, {0.40f, 0.44f, 0.50f}, {0.20f, 0.20f, 0.22f}}};
+  Vec3 ambient{0.38f, 0.38f, 0.40f};
+  if (icon_sys.size() >= 192 && std::memcmp(icon_sys.data(), "PS2D", 4) == 0) {
+    bg_alpha = std::clamp(static_cast<float>(rd_u32(icon_sys.data() + 12)) / 128.0f, 0.0f, 1.0f);
+    for (int corner = 0; corner < 4; ++corner) {
+      const std::uint8_t* cp = icon_sys.data() + 16 + corner * 16;
+      bg_col[static_cast<std::size_t>(corner)] = {
+          std::clamp(static_cast<float>(rd_u32(cp + 0)) / 255.0f, 0.0f, 1.0f),
+          std::clamp(static_cast<float>(rd_u32(cp + 4)) / 255.0f, 0.0f, 1.0f),
+          std::clamp(static_cast<float>(rd_u32(cp + 8)) / 255.0f, 0.0f, 1.0f),
+      };
+    }
+    float active_dir_light = 0.0f;
+    std::array<Vec3, 3> ld{}, lc{};
+    for (int l = 0; l < 3; ++l) {
+      const std::uint8_t* dp = icon_sys.data() + 80 + l * 16;
+      const std::uint8_t* cp = icon_sys.data() + 128 + l * 16;
+      ld[l] = {rd_f32(dp + 0), -rd_f32(dp + 4), -rd_f32(dp + 8)};
+      const float len = std::sqrt(ld[l].x * ld[l].x + ld[l].y * ld[l].y + ld[l].z * ld[l].z);
+      if (len > 1e-4f) {
+        ld[l].x /= len; ld[l].y /= len; ld[l].z /= len;
+        lc[l] = {std::clamp(rd_f32(cp + 0), 0.0f, 1.2f),
+                 std::clamp(rd_f32(cp + 4), 0.0f, 1.2f),
+                 std::clamp(rd_f32(cp + 8), 0.0f, 1.2f)};
+        active_dir_light += lc[l].x + lc[l].y + lc[l].z;
+      } else {
+        ld[l] = {0.0f, 0.0f, 0.0f};
+        lc[l] = {0.0f, 0.0f, 0.0f};
+      }
+    }
+    const Vec3 amb{std::clamp(rd_f32(icon_sys.data() + 176), 0.0f, 1.0f),
+                   std::clamp(rd_f32(icon_sys.data() + 180), 0.0f, 1.0f),
+                   std::clamp(rd_f32(icon_sys.data() + 184), 0.0f, 1.0f)};
+    if (active_dir_light > 0.15f) {
+      light_dir = ld;
+      light_col = lc;
+      ambient = {std::max(amb.x, 0.32f), std::max(amb.y, 0.32f), std::max(amb.z, 0.32f)};
+    } else if (amb.x + amb.y + amb.z > 0.25f) {
+      // Some games (e.g. Burnout 3) leave directional vectors zero and rely on ambient + soft key
+      ambient = {std::max(amb.x, 0.45f), std::max(amb.y, 0.45f), std::max(amb.z, 0.45f)};
+      light_col = {{{0.55f, 0.55f, 0.55f}, {0.25f, 0.25f, 0.28f}, {0.0f, 0.0f, 0.0f}}};
+    }
+  }
+
+  // Render at 2x supersampled resolution (256x256) and box-downsample to 128x128 for crisp AA
+  constexpr int kOutSize = 128;
+  constexpr int kSize = 256;
+  std::vector<std::uint8_t> rgba(kSize * kSize * 4, 0);
+  std::vector<float> zbuf(kSize * kSize, -1e9f);
+
+  // Fill rounded icon.sys 4-corner gradient backdrop when bg_alpha > 0
+  if (bg_alpha > 0.02f) {
+    constexpr float kRad = 36.0f;
+    for (int y = 0; y < kSize; ++y) {
+      const float fy = static_cast<float>(y) / static_cast<float>(kSize - 1);
+      for (int x = 0; x < kSize; ++x) {
+        const float fx = static_cast<float>(x) / static_cast<float>(kSize - 1);
+        const float dx = std::max(0.0f, std::max(kRad - static_cast<float>(x), static_cast<float>(x) - (kSize - 1 - kRad)));
+        const float dy = std::max(0.0f, std::max(kRad - static_cast<float>(y), static_cast<float>(y) - (kSize - 1 - kRad)));
+        const float dist = std::sqrt(dx * dx + dy * dy);
+        if (dist > kRad + 1.0f) continue;
+        const float aa = std::clamp(kRad + 1.0f - dist, 0.0f, 1.0f);
+        auto bilerp = [&](int ch) {
+          const float top = bg_col[0][ch] * (1.0f - fx) + bg_col[1][ch] * fx;
+          const float bot = bg_col[2][ch] * (1.0f - fx) + bg_col[3][ch] * fx;
+          return top * (1.0f - fy) + bot * fy;
+        };
+        const float a = std::clamp(bg_alpha * 0.78f * aa, 0.0f, 0.90f);
+        std::uint8_t* dst = &rgba[(y * kSize + x) * 4];
+        dst[0] = static_cast<std::uint8_t>(std::clamp(bilerp(0), 0.0f, 1.0f) * 255.0f);
+        dst[1] = static_cast<std::uint8_t>(std::clamp(bilerp(1), 0.0f, 1.0f) * 255.0f);
+        dst[2] = static_cast<std::uint8_t>(std::clamp(bilerp(2), 0.0f, 1.0f) * 255.0f);
+        dst[3] = static_cast<std::uint8_t>(a * 255.0f);
+      }
+    }
+  }
+
+  // Fit mesh bounding sphere into camera with iconic gentle 3D presentation angle
+  const Vec3 center{(vmin.x + vmax.x) * 0.5f, (vmin.y + vmax.y) * 0.5f, (vmin.z + vmax.z) * 0.5f};
+  float radius = 0.001f;
+  for (const auto& v : verts) {
+    const float dx = v.pos.x - center.x, dy = v.pos.y - center.y, dz = v.pos.z - center.z;
+    radius = std::max(radius, std::sqrt(dx * dx + dy * dy + dz * dz));
+  }
+
+  constexpr float kYaw = -0.26f;  // ~15 deg hero 3/4 turn facing viewer
+  constexpr float kPitch = 0.18f; // ~10 deg gentle downward presentation angle
+  const float cy = std::cos(kYaw), sy = std::sin(kYaw);
+  const float cp = std::cos(kPitch), sp = std::sin(kPitch);
+
+  auto rot = [&](Vec3 p) -> Vec3 {
+    const float x1 = p.x * cy + p.z * sy;
+    const float z1 = -p.x * sy + p.z * cy;
+    const float y2 = p.y * cp - z1 * sp;
+    const float z2 = p.y * sp + z1 * cp;
+    return {x1, y2, z2};
+  };
+
+  struct ScreenV {
+    float sx{}, sy{}, sz{}, inv_z{};
+    float u{}, v{};
+    float r{}, g{}, b{};
+  };
+
+  const float cam_dist = 3.0f * radius;
+  const float proj_scale = static_cast<float>(kSize) * 1.18f;
+  std::vector<ScreenV> sv(vert_count);
+  for (std::uint32_t i = 0; i < vert_count; ++i) {
+    const auto& v = verts[i];
+    const Vec3 rel{v.pos.x - center.x, v.pos.y - center.y, v.pos.z - center.z};
+    const Vec3 p = rot(rel);
+    const Vec3 n = rot(v.norm);
+    const float z_cam = std::max(0.25f * radius, cam_dist - p.z);
+    const float inv_z = 1.0f / z_cam;
+    sv[i].sx = static_cast<float>(kSize) * 0.5f + p.x * inv_z * proj_scale;
+    sv[i].sy = static_cast<float>(kSize) * 0.5f - p.y * inv_z * proj_scale;
+    sv[i].sz = p.z;
+    sv[i].inv_z = inv_z;
+    sv[i].u = v.u * inv_z;
+    sv[i].v = v.v * inv_z;
+
+    // Evaluate directional + ambient lighting (use rotated lights in view space, or object-space normals)
+    float lr = ambient.x, lg = ambient.y, lb = ambient.z;
+    for (int l = 0; l < 3; ++l) {
+      const Vec3 ld_view = rot(light_dir[l]);
+      const float ndl = std::max(0.0f, n.x * ld_view.x + n.y * ld_view.y + n.z * ld_view.z);
+      lr += ndl * light_col[l].x;
+      lg += ndl * light_col[l].y;
+      lb += ndl * light_col[l].z;
+    }
+    // Gentle camera fill so front-facing textured icons stay crisp and never crush to black
+    const float cam_fill = std::max(0.0f, n.z) * 0.35f;
+    sv[i].r = std::min(1.15f, v.r * (lr + cam_fill)) * inv_z;
+    sv[i].g = std::min(1.15f, v.g * (lg + cam_fill)) * inv_z;
+    sv[i].b = std::min(1.15f, v.b * (lb + cam_fill)) * inv_z;
+  }
+
+  auto edge = [](float ax, float ay, float bx, float by, float cx, float cy_p) -> float {
+    return (cx - ax) * (by - ay) - (cy_p - ay) * (bx - ax);
+  };
+
+  for (std::uint32_t i = 0; i + 2 < vert_count; i += 3) {
+    const auto& a = sv[i];
+    const auto& b = sv[i + 1];
+    const auto& c = sv[i + 2];
+    const float area = edge(a.sx, a.sy, b.sx, b.sy, c.sx, c.sy);
+    if (std::abs(area) < 1e-4f) continue;
+    const float inv_area = 1.0f / area;
+
+    const int min_x = std::max(0, static_cast<int>(std::floor(std::min({a.sx, b.sx, c.sx}))));
+    const int max_x = std::min(kSize - 1, static_cast<int>(std::ceil(std::max({a.sx, b.sx, c.sx}))));
+    const int min_y = std::max(0, static_cast<int>(std::floor(std::min({a.sy, b.sy, c.sy}))));
+    const int max_y = std::min(kSize - 1, static_cast<int>(std::ceil(std::max({a.sy, b.sy, c.sy}))));
+
+    for (int y = min_y; y <= max_y; ++y) {
+      const float py = static_cast<float>(y) + 0.5f;
+      for (int x = min_x; x <= max_x; ++x) {
+        const float px = static_cast<float>(x) + 0.5f;
+        const float w0 = edge(b.sx, b.sy, c.sx, c.sy, px, py) * inv_area;
+        const float w1 = edge(c.sx, c.sy, a.sx, a.sy, px, py) * inv_area;
+        const float w2 = 1.0f - w0 - w1;
+        if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue;
+        const float z = w0 * a.sz + w1 * b.sz + w2 * c.sz;
+        const std::size_t idx = static_cast<std::size_t>(y * kSize + x);
+        if (z <= zbuf[idx]) continue;
+        zbuf[idx] = z;
+
+        const float iz = w0 * a.inv_z + w1 * b.inv_z + w2 * c.inv_z;
+        const float z_corr = (iz > 1e-7f) ? (1.0f / iz) : 1.0f;
+        float cr = (w0 * a.r + w1 * b.r + w2 * c.r) * z_corr;
+        float cg = (w0 * a.g + w1 * b.g + w2 * c.g) * z_corr;
+        float cb_c = (w0 * a.b + w1 * b.b + w2 * c.b) * z_corr;
+        if (has_texture) {
+          float tu = (w0 * a.u + w1 * b.u + w2 * c.u) * z_corr;
+          float tv = (w0 * a.v + w1 * b.v + w2 * c.v) * z_corr;
+          tu = tu - std::floor(tu);
+          tv = tv - std::floor(tv);
+          const float fx = tu * 127.0f;
+          const float fy = tv * 127.0f;
+          const int tx0 = std::clamp(static_cast<int>(fx), 0, 127);
+          const int ty0 = std::clamp(static_cast<int>(fy), 0, 127);
+          const int tx1 = std::min(tx0 + 1, 127);
+          const int ty1 = std::min(ty0 + 1, 127);
+          const float wx = fx - static_cast<float>(tx0);
+          const float wy = fy - static_cast<float>(ty0);
+          const std::uint8_t* p00 = &tex_rgba[(ty0 * 128 + tx0) * 4];
+          const std::uint8_t* p10 = &tex_rgba[(ty0 * 128 + tx1) * 4];
+          const std::uint8_t* p01 = &tex_rgba[(ty1 * 128 + tx0) * 4];
+          const std::uint8_t* p11 = &tex_rgba[(ty1 * 128 + tx1) * 4];
+          auto bilerp_tex = [&](int ch) {
+            const float top = static_cast<float>(p00[ch]) * (1.0f - wx) + static_cast<float>(p10[ch]) * wx;
+            const float bot = static_cast<float>(p01[ch]) * (1.0f - wx) + static_cast<float>(p11[ch]) * wx;
+            return (top * (1.0f - wy) + bot * wy) / 255.0f;
+          };
+          cr *= bilerp_tex(0);
+          cg *= bilerp_tex(1);
+          cb_c *= bilerp_tex(2);
+        }
+        std::uint8_t* dst = &rgba[idx * 4];
+        dst[0] = static_cast<std::uint8_t>(std::clamp(cr, 0.0f, 1.0f) * 255.0f);
+        dst[1] = static_cast<std::uint8_t>(std::clamp(cg, 0.0f, 1.0f) * 255.0f);
+        dst[2] = static_cast<std::uint8_t>(std::clamp(cb_c, 0.0f, 1.0f) * 255.0f);
+        dst[3] = 255u;
+      }
+    }
+  }
+
+  // 2x2 premultiplied box downsample (256x256 -> 128x128)
+  std::vector<std::uint8_t> out_rgba(kOutSize * kOutSize * 4, 0);
+  for (int y = 0; y < kOutSize; ++y) {
+    for (int x = 0; x < kOutSize; ++x) {
+      float pr = 0.0f, pg = 0.0f, pb = 0.0f, pa = 0.0f;
+      for (int sy_i = 0; sy_i < 2; ++sy_i) {
+        for (int sx_i = 0; sx_i < 2; ++sx_i) {
+          const std::uint8_t* sp = &rgba[((y * 2 + sy_i) * kSize + (x * 2 + sx_i)) * 4];
+          const float a = static_cast<float>(sp[3]) / 255.0f;
+          pr += (static_cast<float>(sp[0]) / 255.0f) * a;
+          pg += (static_cast<float>(sp[1]) / 255.0f) * a;
+          pb += (static_cast<float>(sp[2]) / 255.0f) * a;
+          pa += a;
+        }
+      }
+      std::uint8_t* dst = &out_rgba[(y * kOutSize + x) * 4];
+      const float avg_a = pa * 0.25f;
+      if (pa > 1e-4f) {
+        dst[0] = static_cast<std::uint8_t>(std::clamp(pr / pa, 0.0f, 1.0f) * 255.0f);
+        dst[1] = static_cast<std::uint8_t>(std::clamp(pg / pa, 0.0f, 1.0f) * 255.0f);
+        dst[2] = static_cast<std::uint8_t>(std::clamp(pb / pa, 0.0f, 1.0f) * 255.0f);
+      }
+      dst[3] = static_cast<std::uint8_t>(std::clamp(avg_a, 0.0f, 1.0f) * 255.0f);
+    }
+  }
+
+  try {
+    write_file_atomic(out_path, encode_rgba_png(out_rgba.data(), kOutSize, kOutSize));
+    return out_path;
+  } catch (...) {
+    return {};
+  }
+}
+
 // ============================================================================
 // PS2 Hamming ECC (exact Sony / PCSX2 3-byte ECC per 128-byte chunk)
 // ============================================================================
@@ -385,6 +920,7 @@ MemoryCardInfo parse_ps1_card(const fs::path& path, const std::vector<std::uint8
   MemoryCardInfo info;
   info.path = path;
   info.name = utf8_path(path.stem());
+  info.display_name = pretty_memory_card_name(info.name, MemoryCardKind::ps1);
   info.kind = MemoryCardKind::ps1;
   info.total_bytes = 15 * kPs1BlockBytes;
   if (img.size() < kPs1CardBytes || img[0] != 'M' || img[1] != 'C') {
@@ -426,6 +962,7 @@ MemoryCardInfo parse_ps1_card(const fs::path& path, const std::vector<std::uint8
     const std::uint8_t* blk = img.data() + slot * kPs1BlockBytes;
     if (blk[0] == 'S' && blk[1] == 'C') {
       save.title = decode_sjis_title(blk + 4, 64);
+      save.icon_path = render_ps1_save_icon(path, save.id, blk);
     }
     if (save.title.empty()) save.title = save.id;
     info.saves.push_back(std::move(save));
@@ -696,6 +1233,7 @@ MemoryCardInfo parse_ps2_card(const fs::path& path) {
   MemoryCardInfo info;
   info.path = path;
   info.name = utf8_path(path.stem());
+  info.display_name = pretty_memory_card_name(info.name, MemoryCardKind::ps2);
   info.kind = MemoryCardKind::ps2;
   info.total_bytes = static_cast<std::uint64_t>(kPs2AllocEnd) * kPs2PageLen * kPs2PagesPerCluster;
 
@@ -734,6 +1272,9 @@ MemoryCardInfo parse_ps2_card(const fs::path& path) {
 
     std::uint32_t total_sz = 0;
     std::uint32_t files = 0;
+    std::vector<std::uint8_t> icon_sys_bytes;
+    std::string ico_filename;
+    std::map<std::string, std::pair<std::uint32_t, std::uint32_t>> file_map; // lower_name -> (cluster, len)
     for (std::uint32_t j = 0; j < sub_count; ++j) {
       const std::uint8_t* se = sub.data() + j * 512;
       const std::uint16_t smode = rd_u16(se);
@@ -745,16 +1286,32 @@ MemoryCardInfo parse_ps2_card(const fs::path& path) {
       const std::string sname(sname_buf);
       ++files;
       total_sz += slen;
+      const auto low_name = lower_ascii(sname);
+      file_map[low_name] = {sclus, slen};
 
-      if (lower_ascii(sname) == "icon.sys" && slen >= 260) {
-        const auto ic = img.read_chain_bytes(sclus);
+      if (low_name == "icon.sys" && slen >= 260) {
+        auto ic = img.read_chain_bytes(sclus);
+        if (ic.size() > slen) ic.resize(slen);
         if (ic.size() >= 260 && std::memcmp(ic.data(), "PS2D", 4) == 0) {
           const std::size_t off2 = std::min<std::size_t>(rd_u16(ic.data() + 6), 68);
           save.title = decode_sjis_title(ic.data() + 192, off2);
           if (off2 < 68) {
             save.subtitle = decode_sjis_title(ic.data() + 192 + off2, 68 - off2);
           }
+          if (ic.size() >= 324) {
+            char ico_buf[65]{};
+            std::memcpy(ico_buf, ic.data() + 260, 64);
+            ico_filename = lower_ascii(trim_ws(ico_buf));
+          }
+          icon_sys_bytes = std::move(ic);
         }
+      }
+    }
+    if (!ico_filename.empty()) {
+      if (const auto fit = file_map.find(ico_filename); fit != file_map.end() && fit->second.second >= 20) {
+        auto ico_bytes = img.read_chain_bytes(fit->second.first);
+        if (ico_bytes.size() > fit->second.second) ico_bytes.resize(fit->second.second);
+        save.icon_path = render_ps2_3d_save_icon(path, save.id, icon_sys_bytes, ico_bytes);
       }
     }
     if (save.title.empty()) save.title = save.id;

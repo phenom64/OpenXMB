@@ -183,7 +183,7 @@ export std::unique_ptr<menu> memory_cards(std::string name, fs::path icon, app::
                 const fs::path card_path = card.path;
                 const auto kind = card.kind;
                 rows.push_back(live_row::folder(
-                    card.name,
+                    card.display_name.empty() ? card.name : card.display_name,
                     card_subtitle(card),
                     "theme/icon_savedata.png",
                     [shell, tree, card_path, kind, card_options, format_kb] {
@@ -245,11 +245,11 @@ export std::unique_ptr<menu> memory_cards(std::string name, fs::path icon, app::
                                     }
                                     if(!save.modified.empty()) save_sub += " • " + save.modified;
 
-                                    sub.push_back(live_row::folder(
+                                    auto save_row = live_row::folder(
                                         save.title,
                                         save_sub,
-                                        "theme/icon_savedata.png",
-                                        [shell, tree, card_path, kind, save, card_name = current.name, card_options, format_kb] {
+                                        image_or(save.icon_path, "theme/icon_savedata.png"),
+                                        [shell, tree, card_path, kind, save, card_name = current.display_name.empty() ? current.name : current.display_name, card_options, format_kb] {
                                             return guarded([&] {
                                                 std::vector<live_row> srows;
                                                 srows.push_back(live_row::action(
@@ -280,7 +280,7 @@ export std::unique_ptr<menu> memory_cards(std::string name, fs::path icon, app::
                                                         for(const auto& c : candidates) {
                                                             if(c.kind == kind && c.formatted && c.path != card_path) {
                                                                 targets.push_back(c);
-                                                                labels.push_back(c.name);
+                                                                labels.push_back(c.display_name.empty() ? c.name : c.display_name);
                                                             }
                                                         }
                                                         if(targets.empty()) {
@@ -308,7 +308,9 @@ export std::unique_ptr<menu> memory_cards(std::string name, fs::path icon, app::
                                                     }));
                                                 return srows;
                                             });
-                                        }));
+                                        });
+                                    save_row.keep_colour = !save.icon_path.empty();
+                                    sub.push_back(std::move(save_row));
                                 }
                             }
 
@@ -325,7 +327,7 @@ export std::unique_ptr<menu> memory_cards(std::string name, fs::path icon, app::
                                             kind == desktop::MemoryCardKind::ps2 ? "8 MB PS2" : "128 KB PS",
                                             "theme/icon_setting_item.png",
                                             [shell, current, format_kb] {
-                                                std::string info = current.name + (current.kind == desktop::MemoryCardKind::ps2 ? " (PlayStation 2)" : " (PlayStation)");
+                                                std::string info = (current.display_name.empty() ? current.name : current.display_name);
                                                 info += "\nStatus: " + std::string(current.formatted ? "Formatted" : "Unformatted");
                                                 info += "\nSaves: " + std::to_string(current.saves.size());
                                                 if(current.formatted) {

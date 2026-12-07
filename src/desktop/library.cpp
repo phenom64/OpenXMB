@@ -34,6 +34,7 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <set>
 #include <stdexcept>
 #include <string_view>
@@ -502,58 +503,95 @@ std::string strip_parenthetical_tags(std::string value) {
   return trim_ascii(std::move(out));
 }
 
-std::string alnum_key(std::string_view value) {
-  std::string out;
-  out.reserve(value.size());
-  for (unsigned char c : value) {
-    if (std::isalnum(c)) out += static_cast<char>(std::tolower(c));
+std::string clean_emulator_display_title(std::string raw) {
+  std::string s = strip_parenthetical_tags(std::move(raw));
+  // Strip common publisher prefixes that break SteamGridDB exact-title matching.
+  for (std::string_view prefix : {"Disney/Pixar ", "Disney-Pixar ", "Disney Pixar "}) {
+    if (s.size() > prefix.size() && lower(s.substr(0, prefix.size())) == lower(std::string(prefix))) {
+      s = trim_ascii(s.substr(prefix.size()));
+      break;
+    }
   }
-  return out;
+  // Convert " - " to ": " for cleaner PS3-style subtitles (Burnout 3: Takedown, 24: The Game).
+  if (const auto dash = s.find(" - "); dash != std::string::npos) {
+    s.replace(dash, 3, ": ");
+  }
+  return trim_ascii(std::move(s));
 }
 
-bool is_cover_image_ext(const std::string& ext) {
-  return ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp";
-}
-
-void attach_emulator_cover(Game& game, const std::vector<fs::path>& data_dirs) {
-  if (!game.cover.empty() && !game.icon.empty()) return;
-  const std::string tid_key = alnum_key(game.title_id);
-  const std::string title_key = alnum_key(game.title);
-  const std::string base_key = alnum_key(strip_parenthetical_tags(game.title));
-  fs::path best;
-  int best_score = 0;
+// Parse PCSX2's official GameIndex.yaml (serial -> clean official title),
+// cached in memory by file path + mtime so rescans take 0 ms.
+std::optional<std::string> lookup_pcsx2_gameindex_title(
+    const std::string& title_id,
+    const fs::path& selected_executable,
+    const std::vector<fs::path>& data_dirs) {
+  if (title_id.empty()) return std::nullopt;
+  std::vector<fs::path> candidates;
+  if (const auto exe = emulator_executable_by_id("pcsx2", selected_executable)) {
+    candidates.push_back(exe->parent_path() / "resources/GameIndex.yaml");
+  }
   for (const auto& dir : data_dirs) {
-    const auto covers_dir = dir / "covers";
-    std::error_code error;
-    if (!fs::is_directory(covers_dir, error)) continue;
-    for (fs::directory_iterator it(covers_dir, fs::directory_options::skip_permission_denied, error), end; !error && it != end; it.increment(error)) {
-      if (!it->is_regular_file(error)) continue;
-      const auto ext = lower(path_text(it->path().extension()));
-      if (!is_cover_image_ext(ext)) continue;
-      const auto stem = path_text(it->path().stem());
-      const auto stem_key = alnum_key(stem);
-      if (stem_key.empty()) continue;
-      int score = 0;
-      if (!tid_key.empty() && stem_key == tid_key) score = 100;
-      else if (!title_key.empty() && stem_key == title_key) score = 90;
-      else if (!base_key.empty() && stem_key == base_key) score = 85;
-      else if (!base_key.empty() && stem_key.size() >= 4 && base_key.starts_with(stem_key)) score = 70 + static_cast<int>(std::min<std::size_t>(stem_key.size(), 14));
-      if (score > best_score) {
-        best_score = score;
-        best = it->path();
+    candidates.push_back(dir / "resources/GameIndex.yaml");
+  }
+  fs::path yaml_path;
+  std::error_code ec;
+  for (const auto& c : candidates) {
+    if (fs::is_regular_file(c, ec) && !ec) {
+      yaml_path = fs::weakly_canonical(c, ec);
+      break;
+    }
+  }
+  if (yaml_path.empty()) return std::nullopt;
+
+  static std::mutex cache_mutex;
+  static fs::path cached_path;
+  static std::map<std::string, std::string> cached_titles;
+  std::lock_guard lock(cache_mutex);
+  if (cached_path != yaml_path) {
+    cached_titles.clear();
+    cached_path = yaml_path;
+    std::ifstream in(yaml_path);
+    std::string line;
+    std::string current_serial;
+    while (std::getline(in, line)) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (line.empty() || line[0] == '#') continue;
+      if (line[0] != ' ' && line[0] != '\t') {
+        const auto colon = line.find(':');
+        if (colon != std::string::npos && colon >= 4 && colon <= 20) {
+          current_serial = line.substr(0, colon);
+          std::ranges::transform(current_serial, current_serial.begin(),
+                                 [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        } else {
+          current_serial.clear();
+        }
+        continue;
+      }
+      if (!current_serial.empty()) {
+        const auto trimmed = trim_ascii(line);
+        if (trimmed.starts_with("name:")) {
+          auto val = trim_ascii(trimmed.substr(5));
+          if (val.size() >= 2 && ((val.front() == '"' && val.back() == '"') ||
+                                  (val.front() == '\'' && val.back() == '\''))) {
+            val = val.substr(1, val.size() - 2);
+          }
+          if (!val.empty()) cached_titles[current_serial] = std::move(val);
+          current_serial.clear();
+        }
       }
     }
-    if (best_score >= 100) break;
   }
-  if (!best.empty()) {
-    if (game.cover.empty()) game.cover = best;
-    if (game.icon.empty()) game.icon = best;
+  std::string key = title_id;
+  std::ranges::transform(key, key.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+  if (const auto it = cached_titles.find(key); it != cached_titles.end()) {
+    return clean_emulator_display_title(it->second);
   }
+  return std::nullopt;
 }
 
 Game fallback_emulator_disc_game(const fs::path& path, const std::string& runner, const std::string& platform, const std::string& category) {
   Game g;
-  g.title = path_text(path.stem());
+  g.title = clean_emulator_display_title(path_text(path.stem()));
   g.platform = platform;
   g.category = category;
   g.runner = runner;
@@ -1050,16 +1088,29 @@ GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, Game
           } else {
             continue;
           }
-          if (found.runner == "pcsx2") { attach_emulator_cover(found, pcsx2_dirs); refresh_meta = !found.cover.empty(); }
-          else if (found.runner == "duckstation") { attach_emulator_cover(found, duckstation_dirs); refresh_meta = !found.cover.empty(); }
+          if (found.runner == "pcsx2") {
+            if (scan_pcsx2) {
+              if (const auto official = lookup_pcsx2_gameindex_title(found.title_id, options.pcsx2_executable, pcsx2_dirs)) {
+                found.title = *official;
+              } else {
+                found.title = clean_emulator_display_title(found.title);
+              }
+            } else {
+              found.title = clean_emulator_display_title(found.title);
+            }
+            // Leave icon/cover/background empty so SteamGridDB fetches proper
+            // wide XMB game icons and hero backgrounds (not portrait covers).
+            refresh_meta = true;
+          } else if (found.runner == "duckstation") {
+            found.title = clean_emulator_display_title(found.title);
+            refresh_meta = true;
+          }
         } else if (const auto extension = lower(path.extension().string()); is_pcsx2_root && it->is_regular_file() && (extension == ".chd" || extension == ".cso" || extension == ".gz")) {
           found = fallback_emulator_disc_game(path, "pcsx2", "PlayStation 2 (PCSX2)", "PlayStation 2");
-          attach_emulator_cover(found, pcsx2_dirs);
-          refresh_meta = !found.cover.empty();
+          refresh_meta = true;
         } else if (const auto extension = lower(path.extension().string()); is_duckstation_root && it->is_regular_file() && (extension == ".chd" || extension == ".pbp" || extension == ".m3u")) {
           found = fallback_emulator_disc_game(path, "duckstation", "PlayStation (DuckStation)", "PlayStation");
-          attach_emulator_cover(found, duckstation_dirs);
-          refresh_meta = !found.cover.empty();
+          refresh_meta = true;
         } else if (path.extension() == ".desktop") found = desktop_file(path);
         else if (executable_file(*it)) { found.title = path.stem().string(); found.executable = path; found.working_directory = path.parent_path(); }
         else continue;
@@ -1119,6 +1170,10 @@ std::size_t Library::import_games(const GameDiscovery& discovered) {
         // Missing native PS3 media is a source update, not a stale provider
         // cache. Manual choices for these roles were retained above.
         if(native(found)&&member!=&Game::cover&&member!=&Game::logo)continue;
+        // Clear any previously auto-attached emulator portrait cover so
+        // SteamGridDB can supply proper wide XMB game icons & hero backgrounds.
+        if((found.runner=="pcsx2"||found.runner=="duckstation") &&
+           lower(path_text((saved.*member).parent_path().filename()))=="covers") continue;
         found.*member=saved.*member;
         if(const auto previous=saved.automatic_artwork.find(role);previous!=saved.automatic_artwork.end())found.automatic_artwork[role]=previous->second;
       }

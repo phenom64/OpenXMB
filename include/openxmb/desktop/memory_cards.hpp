@@ -39,6 +39,7 @@ struct MemoryCardSave {
   std::uint32_t blocks{};
   std::uint32_t file_count{};
   std::string modified;
+  std::filesystem::path icon_path; // Cached rendered 3D PS2 (.ico) or 2D PS1 save icon PNG
   int first_block{-1};        // PS1: 1..15
   std::uint32_t dir_index{};  // PS2: root directory entry index
 };
@@ -46,6 +47,7 @@ struct MemoryCardSave {
 struct MemoryCardInfo {
   std::filesystem::path path;
   std::string name;
+  std::string display_name;   // PS3-style pretty name (e.g. "Internal Memory Card (PS2)")
   MemoryCardKind kind{MemoryCardKind::ps2};
   bool formatted{false};
   std::uint64_t total_bytes{};

@@ -64,7 +64,7 @@ struct GamebootSample {
   bool finished{false};        // anim_gameboot_Finished has fired
 };
 
-[[nodiscard]] inline GamebootSample sample_gameboot(double seconds, bool fast_native = false, bool prototype_090 = false) noexcept {
+[[nodiscard]] inline GamebootSample sample_gameboot(double seconds, bool fast_native = false, bool prototype_090 = false, bool ps2_disc_logo = false) noexcept {
   using T = GamebootTimeline;
   const double t = std::isfinite(seconds) ? std::max(0.0, seconds) : 0.0;
   const auto unit = [](double x, double a, double b) { return std::clamp((x - a) / (b - a), 0.0, 1.0); };
@@ -74,6 +74,19 @@ struct GamebootSample {
   GamebootSample s;
   const double menu = std::clamp(t / (fast_native ? 0.25 : T::menu_fade), 0.0, 1.0);
   s.menu_visibility = (1.0 - menu) * (1.0 - menu);
+  if(ps2_disc_logo) {
+    // Authentic PS2 disc boot intro (no Sony Computer Entertainment towers):
+    // XMB fades swiftly into jet black (0.25s..0.55s), then the real disc-decrypted
+    // PlayStation 2 logo fades in cleanly on pure black (0.65s..1.05s), holds while
+    // PCSX2 fast-boots in parallel behind it, and fades smoothly out (2.30s..2.70s).
+    s.black_alpha = ease_in_out(unit(t, 0.25, 0.55));
+    const double in = ease_out(unit(t, 0.65, 1.05));
+    const double out = ease_in(unit(t, 2.30, 2.70));
+    s.logo_alpha = in * (1.0 - out);
+    s.logo_scale = 0.96 + 0.04 * in;
+    s.finished = t >= 2.75;
+    return s;
+  }
   if(fast_native) {
     s.logo_alpha = 0.0;
     s.logo_scale = 1.0;

@@ -1,16 +1,20 @@
 #include "openxmb/xmb/boot_timeline.hpp"
+#include "openxmb/xmb/gameboot_logo.hpp"
+#include "openxmb/xmb/gameboot_timeline.hpp"
 #include "openxmb/xmb/identity.hpp"
 #include "openxmb/xmb/layout.hpp"
 #include "openxmb/xmb/boot_layout.hpp"
 
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 import openxmb.xmb.root_scene;
 
@@ -348,6 +352,48 @@ void test_shader_interface() {
           "startup warning blur is wired into the native background blur pass");
 }
 
+void test_ps2_gameboot_logo_and_timeline() {
+  const auto encode_ps2_logo = [](int w, int h, std::uint8_t key) {
+    std::vector<std::uint8_t> plain(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
+    // Draw clean vertical bars + letter strokes so vertical autocorrelation clearly selects (w, h)
+    for (int y = h / 4; y < (h * 3) / 4; ++y) {
+      for (int x = w / 8; x < (w * 7) / 8; ++x) {
+        if ((x % 24) < 10) {
+          plain[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)] = 0xFF;
+        }
+      }
+    }
+    plain[0] = 0; // ensures raw[0] == key
+    std::vector<std::uint8_t> enc(14u * 2048u, 0);
+    for (std::size_t i = 0; i < plain.size(); ++i) {
+      const std::uint8_t b = plain[i];
+      const std::uint8_t rot = static_cast<std::uint8_t>(((b << 3) | (b >> 5)) & 0xFFu);
+      enc[i] = static_cast<std::uint8_t>(rot ^ key);
+    }
+    return enc;
+  };
+
+  const auto ntsc_raw = encode_ps2_logo(384, 64, 0x5Au);
+  const auto ntsc = decode_ps2_gameboot_logo_sectors(ntsc_raw);
+  require(ntsc.has_value(), "NTSC PS2 logo sectors should decode");
+  require(ntsc->width == 768 && ntsc->height == 128, "NTSC PS2 logo should 2x upscale to 768x128");
+  require(ntsc->rgba.size() == 768u * 128u * 4u, "NTSC PS2 RGBA byte count mismatch");
+
+  const auto pal_raw = encode_ps2_logo(344, 71, 0xA3u);
+  const auto pal = decode_ps2_gameboot_logo_sectors(pal_raw);
+  require(pal.has_value(), "PAL PS2 logo sectors should decode");
+  require(pal->width == 688 && pal->height == 142, "PAL PS2 logo should 2x upscale to 688x142");
+
+  // PS2 disc-logo timeline keeps black screen behind logo and holds before handoff
+  const auto t_mid = sample_gameboot(1.5, true, false, true);
+  require(t_mid.black_alpha >= 0.99, "PS2 disc logo must sit on pure black by 1.5s");
+  require(t_mid.logo_alpha >= 0.99, "PS2 disc logo must be fully visible at 1.5s");
+  require(!t_mid.finished, "PS2 disc logo must not finish before 2.75s");
+  const auto t_end = sample_gameboot(2.8, true, false, true);
+  require(t_end.finished && t_end.logo_alpha <= 0.01 && t_end.black_alpha >= 0.99,
+          "PS2 disc logo must fade cleanly back to black by 2.8s");
+}
+
 } // namespace
 
 int main() {
@@ -357,6 +403,7 @@ int main() {
     test_boot_text_layout();
     test_root_scene();
     test_shader_interface();
+    test_ps2_gameboot_logo_and_timeline();
     std::cout << "OpenXMB layout/timeline/root/shader tests passed\n";
     return 0;
   } catch (const std::exception &error) {

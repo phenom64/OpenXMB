@@ -66,4 +66,13 @@ struct DecodedGamebootLogo {
 [[nodiscard]] std::optional<std::filesystem::path> find_ps3_gameboot_rco(
     const std::vector<std::filesystem::path>& candidate_roots);
 
+// Decrypts and decodes the genuine Sony PlayStation 2 disc logo embedded in
+// sector 0..13 of a PS2 ISO image (auto-detecting NTSC 384x64 vs PAL 344x71)
+// and bilinear-upscales 2x to crisp RGBA white-on-transparent.
+[[nodiscard]] std::optional<DecodedGamebootLogo> decode_ps2_gameboot_logo_sectors(
+    std::span<const std::uint8_t> raw_sectors);
+
+[[nodiscard]] std::optional<DecodedGamebootLogo> load_ps2_gameboot_logo_from_iso(
+    const std::filesystem::path& iso_path);
+
 } // namespace openxmb::xmb

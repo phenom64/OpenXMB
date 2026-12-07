@@ -363,4 +363,103 @@ std::optional<std::filesystem::path> find_ps3_gameboot_rco(
   return std::nullopt;
 }
 
+std::optional<DecodedGamebootLogo> decode_ps2_gameboot_logo_sectors(
+    std::span<const std::uint8_t> raw_sectors) {
+  constexpr std::size_t kMinBytes = 384u * 64u;
+  if(raw_sectors.size() < kMinBytes) return std::nullopt;
+
+  const std::uint8_t key = raw_sectors[0];
+  std::vector<std::uint8_t> dec(raw_sectors.size());
+  std::size_t zero_count = 0;
+  std::size_t bright_count = 0;
+  for(std::size_t i = 0; i < raw_sectors.size(); ++i) {
+    const std::uint8_t x = static_cast<std::uint8_t>(raw_sectors[i] ^ key);
+    const std::uint8_t b = static_cast<std::uint8_t>((x >> 3) | (x << 5));
+    dec[i] = b;
+    if(i < kMinBytes) {
+      if(b < 8u) ++zero_count;
+      else if(b > 180u) ++bright_count;
+    }
+  }
+  // A genuine PS2 sector-0 logo is ~65-85% pure black background with crisp bright strokes.
+  if(zero_count < kMinBytes * 45u / 100u || bright_count < kMinBytes * 5u / 100u) {
+    return std::nullopt;
+  }
+
+  auto vertical_diff = [&](std::uint32_t w, std::uint32_t h) -> double {
+    if(static_cast<std::size_t>(w) * h > dec.size()) return 1e9;
+    double sum = 0.0;
+    for(std::uint32_t y = 0; y + 1 < h; ++y) {
+      const std::size_t r0 = static_cast<std::size_t>(y) * w;
+      const std::size_t r1 = static_cast<std::size_t>(y + 1) * w;
+      for(std::uint32_t x = 0; x < w; ++x) {
+        sum += std::abs(static_cast<int>(dec[r0 + x]) - static_cast<int>(dec[r1 + x]));
+      }
+    }
+    return sum / static_cast<double>(static_cast<std::size_t>(w) * (h - 1));
+  };
+
+  // Standard Sony PS2 disc logo sizes: NTSC = 384x64, PAL = 344x71.
+  const double d_ntsc = vertical_diff(384u, 64u);
+  const double d_pal = vertical_diff(344u, 71u);
+  const std::uint32_t src_w = (d_pal < d_ntsc) ? 344u : 384u;
+  const std::uint32_t src_h = (d_pal < d_ntsc) ? 71u : 64u;
+  if(std::min(d_ntsc, d_pal) > 35.0) return std::nullopt;
+
+  // Clean 2x bilinear upscale to crisp white-on-transparent RGBA for HD/4K display.
+  const std::uint32_t dst_w = src_w * 2u;
+  const std::uint32_t dst_h = src_h * 2u;
+  DecodedGamebootLogo out;
+  out.width = dst_w;
+  out.height = dst_h;
+  out.rgba.resize(static_cast<std::size_t>(dst_w) * dst_h * 4u, 0);
+
+  auto sample = [&](float sx, float sy) -> std::uint8_t {
+    const float cx = std::clamp(sx, 0.0f, static_cast<float>(src_w - 1));
+    const float cy = std::clamp(sy, 0.0f, static_cast<float>(src_h - 1));
+    const auto x0 = static_cast<std::uint32_t>(cx);
+    const auto y0 = static_cast<std::uint32_t>(cy);
+    const std::uint32_t x1 = std::min(x0 + 1u, src_w - 1u);
+    const std::uint32_t y1 = std::min(y0 + 1u, src_h - 1u);
+    const float fx = cx - static_cast<float>(x0);
+    const float fy = cy - static_cast<float>(y0);
+    const float p00 = dec[static_cast<std::size_t>(y0) * src_w + x0];
+    const float p10 = dec[static_cast<std::size_t>(y0) * src_w + x1];
+    const float p01 = dec[static_cast<std::size_t>(y1) * src_w + x0];
+    const float p11 = dec[static_cast<std::size_t>(y1) * src_w + x1];
+    const float top = p00 * (1.0f - fx) + p10 * fx;
+    const float bot = p01 * (1.0f - fx) + p11 * fx;
+    return static_cast<std::uint8_t>(std::clamp(top * (1.0f - fy) + bot * fy, 0.0f, 255.0f));
+  };
+
+  for(std::uint32_t y = 0; y < dst_h; ++y) {
+    const float sy = (static_cast<float>(y) + 0.5f) * 0.5f - 0.5f;
+    for(std::uint32_t x = 0; x < dst_w; ++x) {
+      const float sx = (static_cast<float>(x) + 0.5f) * 0.5f - 0.5f;
+      const std::uint8_t a = sample(sx, sy);
+      const std::size_t idx = (static_cast<std::size_t>(y) * dst_w + x) * 4u;
+      out.rgba[idx + 0] = 255u;
+      out.rgba[idx + 1] = 255u;
+      out.rgba[idx + 2] = 255u;
+      out.rgba[idx + 3] = a;
+    }
+  }
+  return out;
+}
+
+std::optional<DecodedGamebootLogo> load_ps2_gameboot_logo_from_iso(
+    const std::filesystem::path& iso_path) {
+  std::error_code ec;
+  if(iso_path.empty() || !std::filesystem::is_regular_file(iso_path, ec) || ec) return std::nullopt;
+  const auto fsize = std::filesystem::file_size(iso_path, ec);
+  if(ec || fsize < 14u * 2048u) return std::nullopt;
+  std::ifstream in(iso_path, std::ios::binary);
+  if(!in) return std::nullopt;
+  std::vector<std::uint8_t> buf(14u * 2048u);
+  in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
+  if(in.gcount() < static_cast<std::streamsize>(12u * 2048u)) return std::nullopt;
+  buf.resize(static_cast<std::size_t>(in.gcount()));
+  return decode_ps2_gameboot_logo_sectors(buf);
+}
+
 } // namespace openxmb::xmb
