@@ -80,6 +80,7 @@ module;
 #include "openxmb/integrations/disc.hpp"
 #include "openxmb/desktop/session.hpp"
 #include "openxmb/desktop/discord_presence.hpp"
+#include "openxmb/desktop/friends.hpp"
 #include "openxmb/desktop/rpcs3_session.hpp"
 #include "openxmb/desktop/trophy_watch.hpp"
 #include "openxmb/desktop/trophy_sound.hpp"
@@ -362,6 +363,10 @@ namespace app
         std::unique_ptr<openxmb::desktop::discord::RichPresence> discord;
         std::string discord_client_id;
         std::chrono::steady_clock::time_point discord_checked_at{};
+        std::unique_ptr<openxmb::desktop::social::FriendsService> friends;
+        std::chrono::steady_clock::time_point friends_checked_at{};
+        std::optional<std::string> steam_user;
+        std::chrono::steady_clock::time_point steam_user_checked_at{};
     };
     struct shell::theme_state {
         std::shared_ptr<openxmb::themes::ThemeLibrary> library;
@@ -3142,6 +3147,7 @@ namespace app
         return (SDL_GetWindowFlags(win->win.get())&SDL_WINDOW_INPUT_FOCUS)!=0;
     }
     bool shell::has_running_session() const { return games->sessions.active_session().has_value(); }
+    openxmb::desktop::social::FriendsService* shell::friends_service() const { return games->friends.get(); }
     bool shell::session_is_application() const {
         const auto active=games->sessions.active_session();
         return active && active->descriptor.kind==openxmb::desktop::SessionKind::application;
@@ -4120,8 +4126,62 @@ namespace app
         games->discord->publish(std::move(activity));
     }
 
+    // Keeps the friends service pointed at the signed-in Steam account and the
+    // key the user configured (read from the environment variable named in
+    // social.steam.key_env, never stored in config.json).
+    void shell::tick_friends() {
+        const auto now=std::chrono::steady_clock::now();
+        if(now<games->friends_checked_at)return;
+        games->friends_checked_at=now+std::chrono::seconds(2);
+        if(now>=games->steam_user_checked_at) {
+            games->steam_user=openxmb::desktop::steam_signed_in_user();
+            games->steam_user_checked_at=now+std::chrono::minutes(1);
+        }
+        const auto variable=config::CONFIG.preference("social.steam.key_env","STEAM_WEB_API_KEY");
+        std::string key;
+        if(const char* value=variable.empty()?nullptr:std::getenv(variable.c_str()); value) key=value;
+        // Capture harness: OPENXMB_FRIENDS_FIXTURE names a directory holding
+        // friends.json (a GetPlayerSummaries response) and avatar images, so
+        // screenshots can show a populated list without a Steam account.
+        const char* fixture=std::getenv("OPENXMB_FRIENDS_FIXTURE");
+        if(!games->friends) {
+            if(fixture&&*fixture) {
+                const std::filesystem::path dir(fixture);
+                games->friends=std::make_unique<openxmb::desktop::social::FriendsService>([dir](const openxmb::desktop::HttpRequest& request) {
+                    openxmb::desktop::HttpResponse response;
+                    const auto read=[](const std::filesystem::path& path) {std::ifstream in(path,std::ios::binary);return std::string((std::istreambuf_iterator<char>(in)),std::istreambuf_iterator<char>());};
+                    const auto summaries=nlohmann::json::parse(read(dir/"friends.json"),nullptr,false);
+                    response.success=true;response.status=200;
+                    if(request.url.find("GetFriendList")!=std::string::npos) {
+                        nlohmann::json list=nlohmann::json::array();
+                        if(!summaries.is_discarded()) for(const auto& p:summaries["response"]["players"]) list.push_back({{"steamid",p["steamid"]}});
+                        response.body=nlohmann::json{{"friendslist",{{"friends",list}}}}.dump();
+                    } else if(request.url.find("GetPlayerSummaries")!=std::string::npos) {
+                        response.body=summaries.is_discarded()?std::string{}:summaries.dump();
+                    } else {
+                        response.body=read(dir/std::filesystem::path(request.url).filename());
+                    }
+                    return response;
+                },std::chrono::seconds(60));
+            } else {
+                games->friends=std::make_unique<openxmb::desktop::social::FriendsService>();
+            }
+        }
+        openxmb::desktop::social::FriendsConfig wanted;
+        wanted.api_key=fixture&&*fixture?std::string("fixture"):std::move(key);
+        wanted.steam_id=fixture&&*fixture?std::string("76561190000000000"):games->steam_user.value_or(std::string{});
+        try {
+            openxmb::desktop::Library library;
+            wanted.cache=library.root()/"cache"/"friends"/library.active_profile().id;
+        } catch(...) {}
+        games->friends->configure(std::move(wanted));
+        for(const auto& event:games->friends->take_events())
+            spdlog::info("Friends: {} {}",event.name,event.kind==openxmb::desktop::social::EventKind::came_online?"came online":"started "+event.game);
+    }
+
     void shell::tick_games() {
         tick_discord_presence();
+        tick_friends();
         // Discovery/import and full-menu texture rebuilds must not interrupt
         // an in-game frame or consume its entrance animation on the UI thread.
         if(games->sessions.active_session())return;

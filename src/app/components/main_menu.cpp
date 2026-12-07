@@ -70,6 +70,7 @@ import :users_menu;
 import :user_information;
 import :files_menu;
 import :games_menu;
+import :friends_menu;
 import :tool_menus;
 import :desktop_settings;
 import :message_overlay;
@@ -829,9 +830,8 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
     }
     {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
-        rows.push_back(tool_entry("Local Friends", "friends", "icon_category_friends.png", &menu::tools::friends));
         rows.push_back(tool_entry("Local Account", "account", "xmb_icon_psn.png", &menu::tools::account));
-        menus.push_back(panel_menu("Friends",preferred_icon(asset_directory,"xmb_icon_007.png","icon_category_friends.png"),std::move(rows)));
+        menus.push_back(make_simple<menu::friends_menu>("Friends",preferred_icon(asset_directory,"xmb_icon_007.png","icon_category_friends.png"),loader,xmb,loader,std::move(rows)));
     }
     try {
         openxmb::desktop::Library library;

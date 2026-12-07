@@ -66,6 +66,9 @@ struct OwnedProcessLaunch {
                                                        const std::vector<std::uintptr_t>& inherited_handles = {});
 
 // Arguments are passed directly to the program; no command shell is involved.
+// Hands a steam:// or discord:// link to its registered handler (the
+// service's own client). Other schemes are refused.
+[[nodiscard]] Result open_client_link(std::string_view uri);
 [[nodiscard]] ProcessResult launch_process(const std::vector<std::string>& arguments,
                                            const std::filesystem::path& working_directory = {});
 [[nodiscard]] Result stop_process(std::int64_t process_id);

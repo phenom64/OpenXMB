@@ -14,6 +14,11 @@
     "max_fps": 30
   },
   "scenes": {
+    "friends": {
+      "description": "Friends column with the made-up Steam friends in tests/fixtures/friends (set OPENXMB_FRIENDS_FIXTURE to that directory)",
+      "pattern": "friends-{:05d}.png",
+      "env": {"OPENXMB_INITIAL_CATEGORY": "friends"}
+    },
     "root": {
       "description": "Users root after boot complete, Original theme, June afternoon",
       "pattern": "root-{:05d}.png",

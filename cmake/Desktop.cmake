@@ -16,7 +16,8 @@ add_library(openxmb_desktop_core STATIC
   "${PROJECT_SOURCE_DIR}/src/desktop/libretro_cores.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/steamgriddb.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/preview_audio.cpp"
-  "${PROJECT_SOURCE_DIR}/src/desktop/discord_presence.cpp")
+  "${PROJECT_SOURCE_DIR}/src/desktop/discord_presence.cpp"
+  "${PROJECT_SOURCE_DIR}/src/desktop/friends.cpp")
 add_library(OpenXMB::DesktopCore ALIAS openxmb_desktop_core)
 target_compile_features(openxmb_desktop_core PUBLIC cxx_std_23)
 target_include_directories(openxmb_desktop_core PUBLIC "${PROJECT_SOURCE_DIR}/include")
@@ -39,7 +40,7 @@ if(CURL_FOUND)
   target_link_libraries(openxmb_desktop_core PRIVATE CURL::libcurl)
 endif()
 if(OPENXMB_BUILD_NATIVE_TESTS)
-  foreach(_feature IN ITEMS discs memory_cards media_discs steam http rpcs3_trophy trophy_watch trophy_sound rpcs3_session retroachievements async_job youtube libretro_cores steamgriddb discord_presence)
+  foreach(_feature IN ITEMS discs memory_cards media_discs steam http rpcs3_trophy trophy_watch trophy_sound rpcs3_session retroachievements async_job youtube libretro_cores steamgriddb discord_presence friends)
     add_executable(openxmb_${_feature}_tests "${PROJECT_SOURCE_DIR}/tests/desktop/${_feature}_tests.cpp")
     target_link_libraries(openxmb_${_feature}_tests PRIVATE OpenXMB::DesktopCore)
     set_target_properties(openxmb_${_feature}_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)

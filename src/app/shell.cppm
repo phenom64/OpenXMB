@@ -25,6 +25,7 @@ module;
 #include "input_timing.hpp"
 #include "../localization/shell_locale.hpp"
 #include "openxmb/desktop/media_discs.hpp"
+#include "openxmb/desktop/friends.hpp"
 
 #include <array>
 #include <chrono>
@@ -137,6 +138,8 @@ namespace app
             void show_game_artwork(const openxmb::desktop::Game& game);
             bool input_focused() const;
             bool has_running_session() const;
+            // Steam friends for the Friends column; null until a service exists.
+            openxmb::desktop::social::FriendsService* friends_service() const;
             bool session_is_application() const;
             std::string session_title() const;
             void toggle_session_xmb();
@@ -450,6 +453,7 @@ namespace app
             bool menu_reload_pending = false;
             void tick_games();
             void tick_discord_presence();
+            void tick_friends();
             std::string pending_panel;
             std::filesystem::path pending_media;
             main_menu menu{this};

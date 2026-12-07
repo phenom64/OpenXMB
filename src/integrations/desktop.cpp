@@ -633,4 +633,24 @@ ProcessResult launch_libretro(const std::filesystem::path& core, const std::file
   if (!absolute_content.empty()) args.insert(args.end(), {"--content", absolute_content.string()});
   return launch_process(args, absolute_content.empty() ? absolute_core.parent_path() : absolute_content.parent_path());
 }
+Result open_client_link(std::string_view uri) {
+  const bool allowed = (uri.starts_with("steam://") || uri.starts_with("discord://")) && uri.size() < 512 &&
+                       std::none_of(uri.begin(), uri.end(), [](char c) { return static_cast<unsigned char>(c) < 0x21 || c == '"'; });
+  if (!allowed) return {false, "Unsupported link"};
+#ifdef _WIN32
+  const std::wstring wide(uri.begin(), uri.end());
+  const auto code = reinterpret_cast<std::intptr_t>(ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+  if (code <= 32) return {false, "No application is registered for this link"};
+  return {true, "Opened"};
+#else
+#ifdef __APPLE__
+  const auto launched = launch_process({"open", std::string{uri}}, {});
+#else
+  const auto launched = launch_process({"xdg-open", std::string{uri}}, {});
+#endif
+  if (!launched) return {false, launched.message};
+  return {true, "Opened"};
+#endif
+}
+
 } // namespace openxmb::integrations

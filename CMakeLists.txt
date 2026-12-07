@@ -659,6 +659,7 @@ target_sources(XMS PUBLIC FILE_SET CXX_MODULES BASE_DIRS src FILES
   src/app/components/session_xmb.cppm
   src/app/components/game_launch_settings.cppm
   src/menu/games_menu.cppm
+  src/menu/friends_menu.cppm
   src/app/components/setup_controls.cppm
   src/app/components/initial_setup.cppm)
 if(TARGET openxmb_compat_assets)
