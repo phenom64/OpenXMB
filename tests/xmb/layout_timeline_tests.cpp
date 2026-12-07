@@ -3,6 +3,7 @@
 #include "openxmb/xmb/gameboot_timeline.hpp"
 #include "openxmb/xmb/identity.hpp"
 #include "openxmb/xmb/layout.hpp"
+#include "openxmb/xmb/ps2_logo_intro.hpp"
 #include "openxmb/xmb/ps2_logo_sound.hpp"
 #include "openxmb/xmb/boot_layout.hpp"
 
@@ -469,6 +470,79 @@ void test_ps2_logo_sound_from_synthetic_bios() {
     peak = std::max(peak, std::abs(static_cast<int>(static_cast<std::int16_t>(static_cast<std::uint16_t>((*wav)[i] | ((*wav)[i + 1] << 8))))));
   require(rate == 48000 && peak > 16000, "PS2 logo chime should be 48 kHz and audible");
 }
+
+// A synthetic PS2LOGO program image (loaded at 0x100000): three smoke groups
+// keyed at ticks 0 and 9, and an outline group growing from a point at tick 0
+// to a 100x20 box at tick 24. No Sony data is involved.
+void test_ps2_logo_intro_from_synthetic_keyframes() {
+  constexpr std::uint32_t base = 0x100000;
+  std::vector<std::uint8_t> image(0x2000, 0);
+  const auto put32 = [&](std::size_t o, std::uint32_t v) {
+    for(std::size_t i = 0; i < 4; ++i) image[o + i] = static_cast<std::uint8_t>((v >> (8 * i)) & 0xFFU);
+  };
+  const auto putf = [&](std::size_t o, float f) {
+    std::uint32_t v = 0;
+    std::memcpy(&v, &f, sizeof v);
+    put32(o, v);
+  };
+  std::size_t cursor = 0x400;
+  // One closed box path (move + 4 straight cubic segments + end), behind a
+  // one-entry pointer list; returns the list's address.
+  const auto box = [&](float l, float b, float r, float t) {
+    const std::size_t path = cursor;
+    const float pts[5][2] = {{l, b}, {r, b}, {r, t}, {l, t}, {l, b}};
+    for(int i = 0; i < 6; ++i) {
+      const std::size_t rec = path + static_cast<std::size_t>(i) * 48;
+      if(i == 0) {
+        putf(rec, pts[0][0]); putf(rec + 4, pts[0][1]);
+        put32(rec + 32, 0);
+      } else if(i < 5) {
+        const auto& a = pts[i - 1];
+        const auto& z = pts[i];
+        for(int k = 0; k < 3; ++k) {
+          const float u = static_cast<float>(k + 1) / 3.0F;
+          putf(rec + 8 * static_cast<std::size_t>(k), a[0] + (z[0] - a[0]) * u);
+          putf(rec + 8 * static_cast<std::size_t>(k) + 4, a[1] + (z[1] - a[1]) * u);
+        }
+        put32(rec + 32, 2);
+      } else {
+        put32(rec + 32, 3);
+      }
+    }
+    const std::size_t list = path + 6 * 48;
+    put32(list, base + static_cast<std::uint32_t>(path));
+    cursor = list + 16;
+    return base + static_cast<std::uint32_t>(list);
+  };
+  std::size_t table = 0x100;
+  const auto entry = [&](std::uint32_t tick, std::uint32_t address) {
+    put32(table, tick); put32(table + 4, address); put32(table + 8, 1);
+    table += 12;
+  };
+  for(int g = 0; g < 3; ++g) {
+    const float x = static_cast<float>(g) * 30.0F;
+    entry(0, box(x - 40.0F, -60.0F, x - 10.0F, 0.0F));
+    entry(9, box(x, -20.0F, x + 25.0F, 0.0F));
+  }
+  entry(0, box(50.0F, -10.0F, 50.0F, -10.0F));
+  entry(24, box(0.0F, -20.0F, 100.0F, 0.0F));
+
+  const auto vectors = openxmb::xmb::parse_ps2_logo_vectors(image);
+  require(vectors.has_value() && vectors->groups.size() == 4, "PS2 logo keyframe table should parse into four groups");
+  require(vectors->groups[3].outline && !vectors->groups[0].outline, "the group growing from a point is the outline");
+  require(std::abs(vectors->ink_left) < 1e-3F && std::abs(vectors->ink_right - 100.0F) < 1e-3F &&
+              std::abs(vectors->ink_bottom + 20.0F) < 1e-3F && std::abs(vectors->ink_top) < 1e-3F,
+          "the ink box comes from the outline's last keyframe");
+  require(!openxmb::xmb::parse_ps2_logo_vectors(std::vector<std::uint8_t>(0x2000, 0)).has_value(),
+          "a program without a keyframe table yields no vectors");
+
+  const auto frames = openxmb::xmb::render_ps2_logo_intro(*vectors, {}, 128, 96);
+  require(frames.frames.size() == openxmb::xmb::kPs2IntroFrameCount && frames.width == 128 && frames.height == 96,
+          "the intro renders one frame per tick");
+  std::uint32_t lit = 0;
+  for(std::size_t i = 3; i < frames.frames[0].size(); i += 4) lit += frames.frames[0][i] > 1 ? 1U : 0U;
+  require(lit > 50, "the first intro frame should show smoke");
+}
 } // namespace
 
 int main() {
@@ -480,6 +554,7 @@ int main() {
     test_shader_interface();
     test_ps2_gameboot_logo_and_timeline();
     test_ps2_logo_sound_from_synthetic_bios();
+    test_ps2_logo_intro_from_synthetic_keyframes();
     std::cout << "OpenXMB layout/timeline/root/shader tests passed\n";
     return 0;
   } catch (const std::exception &error) {

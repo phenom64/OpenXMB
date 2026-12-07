@@ -37,6 +37,7 @@ module;
 #include "openxmb/xmb/boot_pack.hpp"
 #include "openxmb/xmb/gameboot_logo.hpp"
 #include "openxmb/xmb/gameboot_timeline.hpp"
+#include "openxmb/xmb/ps2_logo_intro.hpp"
 #include "openxmb/xmb/ps2_logo_sound.hpp"
 
 export module openxmb.app:gameboot_overlay;
@@ -64,8 +65,8 @@ public:
       openxmb::xmb::GamebootBrand brand = openxmb::xmb::GamebootBrand::openxmb,
       std::shared_ptr<auroreengine::texture> logo_texture = {},
       openxmb::xmb::BootPack pack = {},
-      std::shared_ptr<auroreengine::texture> haze_texture = {})
-      : start_(start), brand_(brand), logo_texture_(std::move(logo_texture)), haze_texture_(std::move(haze_texture)),
+      std::vector<std::shared_ptr<auroreengine::texture>> ps2_intro = {})
+      : start_(start), brand_(brand), logo_texture_(std::move(logo_texture)), ps2_intro_(std::move(ps2_intro)),
         pack_(std::move(pack)) {
     if(has_ps2_disc_logo()) {
       const std::string pcsx2_pref = config::CONFIG.preference("runner.pcsx2.path");
@@ -217,18 +218,19 @@ private:
         has_ps2_disc_logo());
   }
 
-  // The rom0:PS2LOGO screen. Measured on a 60 fps capture of the BIOS (t from
-  // the first frame the logo shows): a blurred blue copy of the logo, first
-  // ~1.33x wider and ~2.7x taller than the logo, collapses onto it over 0.30 s
-  // (brightest at 0.17 s); the white logo slides in from slightly above-left
-  // between 0.11 and 0.28 s with a soft trail. The logo's ink spans 61% of the
-  // 4:3 picture's width, centred at 49% of its height; disc logos are wider on
-  // screen than in their image (PAL by 1.57x, NTSC by 1.23x).
+  // The rom0:PS2LOGO screen. The smoke that turns into the wordmark is
+  // rendered ahead of time from the vector keyframes in the user's BIOS (see
+  // ps2_logo_intro.hpp), one texture per 60 Hz tick; the disc's own logo then
+  // slides in over it from slightly up-left, as on the console. t counts from
+  // the first lit frame. The logo's ink spans 61% of the 4:3 picture's width,
+  // centred at 49% of its height; disc logos are wider on screen than in
+  // their image (PAL by 1.57x, NTSC by 1.23x).
   void draw_ps2_logo(auroreengine::gui_renderer& renderer, float w, float h, double t) const {
     if(t < 0.0) return;
-    const auto unit = [](double x, double a, double b) { return std::clamp((x - a) / (b - a), 0.0, 1.0); };
-    const auto ease_out = [](double u) { return 1.0 - (1.0 - u) * (1.0 - u) * (1.0 - u); };
-    const auto smooth = [](double u) { return u * u * (3.0 - 2.0 * u); };
+    namespace x = openxmb::xmb;
+    const auto unit = [](double v, double a, double b) { return std::clamp((v - a) / (b - a), 0.0, 1.0); };
+    const double tick = x::kPs2IntroVisibleTick + t * x::kPs2IntroTicksPerSecond;
+    const auto lit = static_cast<float>(unit(tick, x::kPs2IntroVisibleTick, x::kPs2IntroVisibleTick + 2.0));
     // Ink box of Sony's disc logo images: PAL 344x71 ink x 5..335, full height;
     // NTSC 384x64 ink x 5..335, y 2..61.
     const bool pal = logo_texture_->height > 264U;
@@ -240,46 +242,33 @@ private:
     const float ih = h * (pal ? 0.138F : 0.121F);
     const float tw = iw / ink_w, th = ih / ink_h;   // whole texture on screen
     const float cx = w * 0.5F, cy = h * (pal ? 0.498F : 0.492F);
-    const auto draw = [&](const auroreengine::texture& tex, float dw, float dh, float dx, float dy, glm::vec4 colour) {
-      renderer.draw_image(tex.imageView.get(), (cx - dw * 0.5F + dx) / w, (cy - dh * 0.5F + dy) / h, dw / h, dh / h, colour);
+    const auto draw = [&](auto view, float dw, float dh, float dx, float dy, glm::vec4 colour) {
+      renderer.draw_image(view, (cx - dw * 0.5F + dx) / w, (cy - dh * 0.5F + dy) / h, dw / h, dh / h, colour);
     };
-    const double settle = openxmb::xmb::GamebootTimeline::ps2_logo_settle;
-    const bool have_haze = haze_texture_ && haze_texture_->loaded.load(std::memory_order_acquire) && haze_texture_->width > 0;
-    if(t < settle && have_haze) {
-      const float haze = static_cast<float>(smooth(unit(t, 0.0, 0.13)) * (1.0 - smooth(unit(t, 0.15, settle))));
-      if(haze > 0.002F) {
-        const auto k = static_cast<float>(1.0 - ease_out(unit(t, 0.0, settle)));
-        const float sx = 1.0F + 0.33F * k, sy = 1.0F + 1.7F * k;
-        const float hw = tw * (1.0F + 2.0F * openxmb::xmb::kPs2HazePadX) * sx;
-        const float hh = th * (1.0F + 2.0F * openxmb::xmb::kPs2HazePadY) * sy;
-        const float ox = (0.5F - ink_cx) * tw, oy = -0.2F * ih * k;
-        // Real haze: median sRGB ~(45,45,80) on black, brightest ~(90,105,135).
-        draw(*haze_texture_, hw, hh, ox, oy, {0.16F, 0.14F, 0.75F, haze * 0.40F});
-        draw(*haze_texture_, hw * 0.9F, hh * 0.7F, ox, oy, {0.40F, 0.55F, 1.0F, haze * 0.10F});
+    const bool have_intro = !ps2_intro_.empty() && std::all_of(ps2_intro_.begin(), ps2_intro_.end(), [](const auto& f) {
+      return f && f->loaded.load(std::memory_order_acquire);
+    });
+    if(have_intro) {
+      // Frames cover the 4:3 picture centred on the ink box; blend between
+      // neighbouring ticks and let the last one die away over two ticks.
+      const double pos = std::clamp(tick - x::kPs2IntroFirstTick, 0.0, static_cast<double>(ps2_intro_.size() - 1));
+      const auto k = static_cast<std::size_t>(pos);
+      const auto frac = static_cast<float>(pos - static_cast<double>(k));
+      const auto fade = static_cast<float>(1.0 - unit(tick, x::kPs2IntroLastTick, x::kPs2IntroLastTick + 2.0));
+      const float pw = h * (4.0F / 3.0F);
+      if(fade * lit > 0.002F) {
+        draw(ps2_intro_[k]->imageView.get(), pw, h, 0.0F, 0.0F, {1.0F, 1.0F, 1.0F, lit * fade});
+        if(frac > 0.0F && k + 1 < ps2_intro_.size())
+          draw(ps2_intro_[k + 1]->imageView.get(), pw, h, 0.0F, 0.0F, {1.0F, 1.0F, 1.0F, lit * fade * frac});
       }
     }
-    // White logo and its soft trail.
-    const double arrive = unit(t, 0.11, 0.28);
-    const float alpha = static_cast<float>(smooth(unit(t, 0.10, 0.25)));
+    // The disc's own wordmark, posed as the renderer feeds it into the smoke.
+    const auto pose = x::ps2_wordmark_pose(tick);
+    // The renderer blends in linear light; pose.alpha is sRGB coverage.
+    const float alpha = std::pow(pose.alpha * lit, 2.2F);
     if(alpha <= 0.002F) return;
-    const auto offset = [&](double u) {
-      const float k = static_cast<float>(1.0 - ease_out(u));
-      return glm::vec2{(0.5F - ink_cx) * tw - 0.045F * iw * k, -0.30F * ih * k};
-    };
-    if(arrive < 1.0) {
-      const float fade = static_cast<float>(1.0 - arrive);
-      for(int echo = 1; echo <= 3; ++echo) {
-        const auto o = offset(std::max(0.0, arrive - 0.15 * echo));
-        draw(*logo_texture_, tw, th, o.x, o.y, {0.80F, 0.82F, 1.0F, alpha * fade * 0.30F / static_cast<float>(echo)});
-      }
-      if(have_haze) {
-        const auto o = offset(arrive);
-        draw(*haze_texture_, tw * (1.0F + 2.0F * openxmb::xmb::kPs2HazePadX), th * (1.0F + 2.0F * openxmb::xmb::kPs2HazePadY),
-             o.x, o.y, {0.16F, 0.14F, 0.75F, alpha * fade * 0.30F});
-      }
-    }
-    const auto o = offset(arrive);
-    draw(*logo_texture_, tw, th, o.x, o.y, {1.0F, 1.0F, 1.0F, alpha});
+    const float dx = (0.5F - ink_cx) * tw * pose.scale + pose.dx * iw, dy = pose.dy * iw;
+    draw(logo_texture_->imageView.get(), tw * pose.scale, th * pose.scale, dx, dy, {pose.white, pose.white, pose.white, alpha});
   }
 
   void play_ps2_cue() {
@@ -342,7 +331,7 @@ private:
   std::chrono::steady_clock::time_point start_;
   openxmb::xmb::GamebootBrand brand_{openxmb::xmb::GamebootBrand::openxmb};
   std::shared_ptr<auroreengine::texture> logo_texture_;
-  std::shared_ptr<auroreengine::texture> haze_texture_;
+  std::vector<std::shared_ptr<auroreengine::texture>> ps2_intro_;
   openxmb::xmb::BootPack pack_{};
   long long ticks_{0};
   void* sound_{nullptr};

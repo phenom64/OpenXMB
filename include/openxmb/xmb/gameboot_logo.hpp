@@ -75,11 +75,4 @@ struct DecodedGamebootLogo {
 [[nodiscard]] std::optional<DecodedGamebootLogo> load_ps2_gameboot_logo_from_iso(
     const std::filesystem::path& iso_path);
 
-// The blue haze the PS2 logo coalesces out of: the decoded logo at quarter
-// resolution, heavily blurred, on a canvas padded by kPs2HazePad{X,Y} of the
-// logo's size on each side. Empty when the logo is too small.
-inline constexpr float kPs2HazePadX = 0.15f;
-inline constexpr float kPs2HazePadY = 0.60f;
-[[nodiscard]] DecodedGamebootLogo make_ps2_gameboot_haze(const DecodedGamebootLogo& logo);
-
 } // namespace openxmb::xmb

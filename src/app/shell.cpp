@@ -27,6 +27,8 @@ module;
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <future>
 #include <format>
 #include <memory>
@@ -63,6 +65,8 @@ module;
 #include "openxmb/xmb/boot_pack.hpp"
 #include "openxmb/xmb/boot_timeline.hpp"
 #include "openxmb/xmb/gameboot_logo.hpp"
+#include "openxmb/xmb/ps2_logo_intro.hpp"
+#include "openxmb/xmb/ps2_logo_sound.hpp"
 #include "openxmb/xmb/session_return_timeline.hpp"
 #include "openxmb/xmb/background.hpp"
 #include "openxmb/music/player.hpp"
@@ -601,8 +605,8 @@ namespace app
         if(ps3GamebootLogoReady.valid()) {
             try {ps3GamebootLogoReady.wait();} catch(...) {}
         }
-        if(ps2GamebootHazeReady.valid()) {
-            try {ps2GamebootHazeReady.wait();} catch(...) {}
+        if(ps2GamebootIntroReady.valid()) {
+            try {ps2GamebootIntroReady.wait();} catch(...) {}
         }
         // Retire only confirmed exits; retained live-child storage survives.
         try {games->retire_rpcs3_config();} catch(...) {}
@@ -2812,6 +2816,47 @@ namespace app
         }
     }
 
+    namespace {
+    // Reads the PS2LOGO program from the user's BIOS, renders the intro and
+    // uploads one texture per frame. A named function object, not a lambda:
+    // see "Start async jobs with a named function object".
+    struct render_ps2_intro_job {
+        resource_loader* loader;
+        std::vector<std::shared_ptr<texture>> frames;
+        openxmb::xmb::Ps2LogoScreenFit fit;
+        std::filesystem::path pcsx2;
+        void operator()() const {
+            try {
+                const auto dirs = openxmb::desktop::pcsx2_data_directories(pcsx2);
+                const auto bios_path = openxmb::xmb::find_ps2_bios(dirs);
+                if(!bios_path) {
+                    spdlog::info("PS2 gameboot: no PS2 BIOS found, showing the disc logo without the BIOS intro");
+                    return;
+                }
+                std::ifstream in(*bios_path, std::ios::binary);
+                const std::vector<std::uint8_t> bios((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                const auto program = openxmb::xmb::extract_ps2_logo_program(bios);
+                const auto vectors = program ? openxmb::xmb::parse_ps2_logo_vectors(*program) : std::nullopt;
+                if(!vectors) {
+                    spdlog::warn("PS2 gameboot: no logo animation in {}", bios_path->filename().string());
+                    return;
+                }
+                auto rendered = std::make_shared<openxmb::xmb::Ps2LogoIntroFrames>(
+                    openxmb::xmb::render_ps2_logo_intro(*vectors, fit, openxmb::xmb::kPs2IntroWidth, openxmb::xmb::kPs2IntroHeight));
+                if(rendered->frames.size() != frames.size()) return;
+                std::vector<std::future<void>> uploads;
+                for(std::size_t i = 0; i < frames.size(); ++i)
+                    uploads.push_back(loader->loadTexture(frames[i].get(), [rendered, i](std::uint8_t* dst, std::size_t cap) {
+                        std::memcpy(dst, rendered->frames[i].data(), std::min(cap, rendered->frames[i].size()));
+                    }));
+                for(auto& upload : uploads) upload.wait();
+            } catch(const std::exception& error) {
+                spdlog::warn("PS2 gameboot intro failed: {}", error.what());
+            }
+        }
+    };
+    }
+
     void shell::start_gameboot(openxmb::xmb::GamebootBrand brand, const std::filesystem::path& rpcs3_hint, const std::filesystem::path& content_path) {
         const std::string pack_pref = [] {
             if(const char* env_gb = std::getenv("OPENXMB_GAMEBOOT_STYLE"); env_gb && *env_gb) return std::string(env_gb);
@@ -2821,7 +2866,7 @@ namespace app
             openxmb::xmb::BootPackKind::gameboot, pack_pref,
             {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()});
         std::shared_ptr<texture> logo;
-        std::shared_ptr<texture> haze;
+        std::vector<std::shared_ptr<texture>> intro;
         if(brand == openxmb::xmb::GamebootBrand::ps3) {
             logo = ensure_ps3_gameboot_logo(rpcs3_hint);
         } else if(brand == openxmb::xmb::GamebootBrand::ps2_native && !content_path.empty() && loader) {
@@ -2830,13 +2875,17 @@ namespace app
             // pure black (no Sony Computer Entertainment towers) while PCSX2 fast-boots!
             try {
                 if(auto decoded = openxmb::xmb::load_ps2_gameboot_logo_from_iso(content_path)) {
-                    if(auto blurred = openxmb::xmb::make_ps2_gameboot_haze(*decoded); blurred.width > 0) {
-                        haze = std::make_shared<texture>(device, allocator, blurred.width, blurred.height);
-                        auto pixels = std::make_shared<std::vector<std::uint8_t>>(std::move(blurred.rgba));
-                        ps2GamebootHazeReady = loader->loadTexture(haze.get(), [pixels](std::uint8_t* dst, std::size_t cap) {
-                            std::memcpy(dst, pixels->data(), std::min(cap, pixels->size()));
-                        });
-                    }
+                    // The BIOS intro (smoke morphing into the wordmark), drawn
+                    // from the vector keyframes in the user's own BIOS. Frames
+                    // stay unloaded when no BIOS is configured.
+                    const bool pal = decoded->height > 264U;
+                    const openxmb::xmb::Ps2LogoScreenFit fit = pal ? openxmb::xmb::Ps2LogoScreenFit{0.621F, 0.138F}
+                                                                   : openxmb::xmb::Ps2LogoScreenFit{0.6135F, 0.121F};
+                    for(std::size_t i = 0; i < openxmb::xmb::kPs2IntroFrameCount; ++i)
+                        intro.push_back(std::make_shared<texture>(device, allocator, openxmb::xmb::kPs2IntroWidth, openxmb::xmb::kPs2IntroHeight));
+                    const std::string pcsx2_pref = config::CONFIG.preference("runner.pcsx2.path");
+                    ps2GamebootIntroReady = std::async(std::launch::async, render_ps2_intro_job{
+                        loader, intro, fit, std::filesystem::path(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end()))});
                     auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
                     auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
                     ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
@@ -2868,7 +2917,7 @@ namespace app
                 spdlog::warn("Custom gameboot logo load failed ({}): {}", pack.logo_path.string(), error.what());
             }
         }
-        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(haze));
+        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(intro));
     }
 
     std::vector<openxmb::desktop::Game> shell::inserted_discs() const {

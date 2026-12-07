@@ -377,6 +377,7 @@ add_library(openxmb_shell_core STATIC
   src/xmb/presentation/boot_timeline.cpp
   src/xmb/presentation/gameboot_logo.cpp
   src/xmb/presentation/layout.cpp
+  src/xmb/presentation/ps2_logo_intro.cpp
   src/xmb/presentation/ps2_logo_sound.cpp
   src/xmb/presentation/status_bar.cpp
 )
