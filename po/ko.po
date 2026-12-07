@@ -5700,3 +5700,102 @@ msgstr "업데이트를 완료하려면 이 패키지를 설치하십시오."
 
 msgid "Screenshot saved"
 msgstr "스크린샷이 저장되었습니다"
+
+msgid "Discord Chat & Voice"
+msgstr "Discord 채팅 및 음성"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "OpenXMB에서 텍스트 및 음성 채널 이용"
+
+msgid "Steam Chat & Voice"
+msgstr "Steam 채팅 및 음성"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Steam 메시지, 그룹 및 음성 채팅"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "채팅 및 음성 열기 (웹)"
+
+msgid "Open in XMB Browser"
+msgstr "XMB 브라우저에서 열기"
+
+msgid "Open Desktop App"
+msgstr "데스크톱 앱 열기"
+
+msgid "Remote Play"
+msgstr "리모트 플레이"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Sunshine 호스트"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Sunshine에 OpenXMB 추가"
+
+msgid "Registered Devices"
+msgstr "등록된 기기"
+
+msgid "Frame Rate"
+msgstr "프레임 속도"
+
+msgid "Video Bitrate"
+msgstr "비디오 비트레이트"
+
+msgid "Video Codec"
+msgstr "비디오 코덱"
+
+msgid "Controller Passthrough"
+msgstr "컨트롤러 패스스루"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "리모트 플레이를 사용하려면 Moonlight가 필요합니다"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "이 기능을 사용하려면 Moonlight를 다운로드하여 설치해야 합니다."
+
+msgid "Do you want to download it now?"
+msgstr "지금 다운로드하시겠습니까?"
+
+msgid "Downloading Moonlight..."
+msgstr "Moonlight 다운로드 중..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight 리모트 플레이"
+
+msgid "Enter the following number on the host PC:"
+msgstr "호스트 PC에 다음 번호를 입력하십시오:"
+
+msgid "Waiting for host confirmation..."
+msgstr "호스트 확인을 기다리는 중..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Moonlight로 연결할 호스트 PC 선택"
+
+msgid "Add Host PC"
+msgstr "호스트 PC 추가"
+
+msgid "Paired"
+msgstr "페어링됨"
+
+msgid "Not paired"
+msgstr "페어링 안 됨"
+
+msgid "Pair Device"
+msgstr "기기 페어링"
+
+msgid "Stream via Moonlight"
+msgstr "Moonlight로 스트리밍"
+
+msgid "Loading applications..."
+msgstr "애플리케이션 불러오는 중..."
+
+msgid "Applications"
+msgstr "애플리케이션"
+
+msgid "Host IP Address or Hostname"
+msgstr "호스트 IP 주소 또는 호스트 이름"

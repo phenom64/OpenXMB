@@ -9,6 +9,7 @@ module;
 #include "openxmb/desktop/http.hpp"
 #include "openxmb/desktop/library.hpp"
 #include "openxmb/desktop/runners.hpp"
+#include "openxmb/desktop/remote_play.hpp"
 #include "openxmb/desktop/trophy_sound.hpp"
 #include "openxmb/integrations/guide_takeover.hpp"
 #include "openxmb/themes/library.hpp"
@@ -265,6 +266,30 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     if(key=="social.notifications") return "All";
     if(key=="social.notifications.in_game"||key=="social.discord.presence") return "On";
     if(key=="social.steam.key_env") return "STEAM_WEB_API_KEY";
+    if(key=="remoteplay.resolution") return "1080p";
+    if(key=="remoteplay.fps") return "60 fps";
+    if(key=="remoteplay.bitrate") return "20 Mbps";
+    if(key=="remoteplay.codec") return "Auto";
+    if(key=="remoteplay.controller") return "On";
+    if(key=="remoteplay.sunshine.toggle") {
+        const auto st = openxmb::desktop::remote_play::detect_sunshine(c.exe_directory / "XMS.bin.exe");
+        if(!st.installed) return "Not Installed";
+        return st.running ? "Running" : "Stopped";
+    }
+    if(key=="remoteplay.sunshine.add_app") {
+        const auto st = openxmb::desktop::remote_play::detect_sunshine(c.exe_directory / "XMS.bin.exe");
+        if(!st.installed) return "Sunshine Not Found";
+        return st.openxmb_registered ? "Registered" : "Not Added";
+    }
+    if(key=="remoteplay.devices") {
+        const auto saved = openxmb::desktop::remote_play::load_saved_hosts(openxmb::desktop::remote_play::default_hosts_store_path());
+        return saved.empty() ? "None" : std::to_string(saved.size());
+    }
+    if(key=="remoteplay.steam") {
+        const auto runners = openxmb::desktop::discover_runners(openxmb::desktop::runner_options_from_preferences(c.preferences));
+        const bool has_steam = std::ranges::any_of(runners, [](const auto& r){ return r.id == "steam" && bool(r); });
+        return has_steam ? "Available" : "Not Found";
+    }
     if(key=="power.background.fps") return "30";
     if(key=="power.dim"||key=="music.shuffle"||key=="music.repeat"||key=="photo.shuffle"||key=="time.seconds"||key=="power.reduced.motion") return "Off";
     if(key=="startup.coldboot.style"||key=="startup.gameboot.style") return "Standard";
@@ -500,23 +525,129 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
         });
         return;
     }
-    if(key=="remoteplay.status") {
-        auto exists_any = [](std::initializer_list<const char*> paths) {
-            std::error_code ec;
-            for(const auto* p : paths) if(std::filesystem::exists(std::filesystem::u8path(p), ec) && !ec) return true;
-            return false;
-        };
-        const bool has_sunshine = openxmb::integrations::find_executable("sunshine").has_value() ||
-            exists_any({"C:/Program Files/Sunshine/sunshine.exe"});
-        const bool has_moonlight = openxmb::integrations::find_executable("moonlight").has_value() ||
-            exists_any({"C:/Program Files/Moonlight Game Streaming/Moonlight.exe", "C:/Program Files (x86)/Moonlight Game Streaming/Moonlight.exe"});
+    if(key=="remoteplay.register") {
+        namespace rp = openxmb::desktop::remote_play;
+        const auto st = rp::detect_sunshine(config::CONFIG.exe_directory / "XMS.bin.exe");
+        if(!st.installed) {
+            shell->emplace_overlay<message_overlay>(
+                "Register Device",
+                "Sunshine is not installed on this computer.\nInstall Sunshine to host Remote Play streams from this PC.",
+                std::vector<std::string>{"OK"});
+            return;
+        }
+        const auto port = st.web_port;
+        shell->emplace_overlay<text_entry_overlay>("Enter the 4-digit PIN displayed on the remote device", "",
+            [shell, port](const std::string& pin) {
+                const auto res = rp::submit_sunshine_pin(pin, "OpenXMB Remote Device", port);
+                if(res.ok) {
+                    shell->emplace_overlay<message_overlay>("Register Device", "Registration completed.", std::vector<std::string>{"OK"});
+                } else if(res.needs_auth) {
+                    shell->emplace_overlay<message_overlay>(
+                        "Register Device", res.message,
+                        std::vector<std::string>{"Open Sunshine PIN Page", "Cancel"},
+                        [shell, port](unsigned idx) {
+                            if(idx == 0) shell->open_browser_url("https://127.0.0.1:" + std::to_string(port) + "/pin");
+                        });
+                } else {
+                    shell->emplace_overlay<message_overlay>("Register Device", res.message, std::vector<std::string>{"OK"});
+                }
+            });
+        return;
+    }
+    if(key=="remoteplay.sunshine.toggle") {
+        namespace rp = openxmb::desktop::remote_play;
+        const auto st = rp::detect_sunshine(config::CONFIG.exe_directory / "XMS.bin.exe");
+        if(!st.installed) {
+            shell->emplace_overlay<message_overlay>(
+                "Sunshine Host",
+                "Sunshine was not found on this PC. Install Sunshine to enable Remote Play hosting.",
+                std::vector<std::string>{"OK"});
+            return;
+        }
+        std::string err;
+        if(st.running) {
+            const bool ok = rp::stop_sunshine_host(err);
+            shell->emplace_overlay<message_overlay>("Sunshine Host", ok ? "Sunshine host stopped." : err, std::vector<std::string>{"OK"});
+        } else {
+            const bool ok = rp::start_sunshine_host(st, err);
+            shell->emplace_overlay<message_overlay>("Sunshine Host", ok ? "Sunshine host started." : err, std::vector<std::string>{"OK"});
+        }
+        return;
+    }
+    if(key=="remoteplay.sunshine.add_app") {
+        namespace rp = openxmb::desktop::remote_play;
+        const auto exe = config::CONFIG.exe_directory /
+#ifdef _WIN32
+            "OpenXMB.exe";
+#else
+            "OpenXMB";
+#endif
+        const auto fallback_exe = std::filesystem::exists(exe) ? exe : (config::CONFIG.exe_directory / "XMS.bin.exe");
+        const auto st = rp::detect_sunshine(fallback_exe);
+        if(!st.installed) {
+            shell->emplace_overlay<message_overlay>(
+                "Add OpenXMB to Sunshine",
+                "Sunshine is not installed on this computer.",
+                std::vector<std::string>{"OK"});
+            return;
+        }
+        std::string err;
+        if(rp::add_openxmb_to_sunshine_apps(st.apps_json, fallback_exe, err)) {
+            shell->emplace_overlay<message_overlay>(
+                "Add OpenXMB to Sunshine",
+                "OpenXMB has been registered in Sunshine.\nRestart Sunshine if it is already running so Moonlight clients see OpenXMB.",
+                std::vector<std::string>{"OK"});
+        } else {
+            shell->emplace_overlay<message_overlay>("Add OpenXMB to Sunshine", err, std::vector<std::string>{"OK"});
+        }
+        return;
+    }
+    if(key=="remoteplay.devices") {
+        namespace rp = openxmb::desktop::remote_play;
+        const auto store = rp::default_hosts_store_path();
+        auto hosts = rp::load_saved_hosts(store);
+        if(hosts.empty()) {
+            shell->emplace_overlay<message_overlay>(
+                "Registered Devices",
+                "No Remote Play host PCs are registered yet.\nOpen Network > Remote Play to pair a host PC.",
+                std::vector<std::string>{"OK"});
+            return;
+        }
+        std::vector<std::string> labels;
+        for(const auto& h : hosts) labels.push_back(h.name + " (" + h.address + ")");
+        shell->emplace_overlay<choice_overlay>(std::move(labels), 0, [shell, store, hosts](unsigned idx) mutable {
+            if(idx >= hosts.size()) return;
+            const auto name = hosts[idx].name;
+            shell->emplace_overlay<message_overlay>(
+                "Delete Registered Device",
+                "Registration with " + name + " will be deleted.\nAre you sure you want to continue?",
+                std::vector<std::string>{"No", "Yes"},
+                [store, hosts, idx](unsigned confirm) mutable {
+                    if(confirm == 1 && idx < hosts.size()) {
+                        hosts.erase(hosts.begin() + static_cast<std::ptrdiff_t>(idx));
+                        static_cast<void>(rp::save_hosts(store, hosts));
+                    }
+                });
+        });
+        return;
+    }
+    if(key=="remoteplay.steam") {
         const auto runners = openxmb::desktop::discover_runners(openxmb::desktop::runner_options_from_preferences(config::CONFIG.preferences));
         const bool has_steam = std::ranges::any_of(runners, [](const auto& r){ return r.id == "steam" && bool(r); });
-        std::string text = "Sunshine Host: " + std::string(has_sunshine ? "Installed" : "Not Found") +
-                           "\nMoonlight Client: " + std::string(has_moonlight ? "Installed" : "Not Found") +
-                           "\nSteam Remote Play: " + std::string(has_steam ? "Available via Steam" : "Steam Not Found") +
-                           "\n\nFull Remote Play pairing & streaming integration is planned for Pass 3.";
-        shell->emplace_overlay<message_overlay>("Remote Play Services", text, std::vector<std::string>{"OK"});
+        if(!has_steam) {
+            shell->emplace_overlay<message_overlay>(
+                "Steam Remote Play",
+                "Steam was not found on this computer. Install Steam to use Steam Remote Play and Remote Play Together.",
+                std::vector<std::string>{"OK"});
+            return;
+        }
+        shell->emplace_overlay<message_overlay>(
+            "Steam Remote Play",
+            "Steam Remote Play is available on this computer.\nYou can manage Steam Remote Play devices or invite friends via Remote Play Together from any Steam game's Options menu.",
+            std::vector<std::string>{"Open Steam Settings", "Close"},
+            [](unsigned idx) {
+                if(idx == 0) static_cast<void>(openxmb::integrations::open_client_link("steam://settings/remoteplay"));
+            });
         return;
     }
     if(key=="network.status") {

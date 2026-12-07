@@ -126,11 +126,15 @@ public:
     }
     options.push_back(tr("Send Message"));
     links.push_back("steam://friends/message/" + friend_.id);
+    options.push_back(tr("Open Chat & Voice (Web)"));
+    links.push_back("web:https://steamcommunity.com/chat/");
     options.push_back(tr("View Profile"));
     links.push_back("steam://url/SteamIDPage/" + friend_.id);
     auto* host = host_;
     host_->emplace_overlay<app::choice_overlay>(std::move(options), 0, [host, links](unsigned int index) {
-      if(index < links.size()) open_link(host, links[index]);
+      if(index >= links.size()) return;
+      if(links[index].starts_with("web:")) host->open_browser_url(links[index].substr(4));
+      else open_link(host, links[index]);
     });
     return result::success;
   }
@@ -157,15 +161,56 @@ public:
     return result::success;
   }
 };
+// Direct voice & text chat entry (Discord or Steam) opening inside OpenXMB's
+// XMB-framed WebView with microphone access, or launching the desktop client.
+class chat_entry final : public menu_entry {
+  std::string title_, detail_, web_url_, client_url_;
+  auroreengine::texture icon_;
+  app::shell* host_;
+
+public:
+  chat_entry(std::string title, std::string detail, std::string web_url, std::string client_url,
+             const fs::path& icon_path, auroreengine::resource_loader& loader, app::shell* host)
+      : title_(std::move(title)), detail_(std::move(detail)),
+        web_url_(std::move(web_url)), client_url_(std::move(client_url)),
+        icon_(loader.getDevice(), loader.getAllocator()), host_(host) {
+    if(!icon_path.empty()) loader.loadTexture(&icon_, icon_path);
+  }
+  std::string_view get_name() const override { return title_; }
+  std::string_view get_description() const override { return detail_; }
+  const auroreengine::texture& get_icon() const override { return icon_; }
+  result activate(action input) override {
+    if(!host_) return result::failure;
+    if(input == action::ok) {
+      host_->open_browser_url(web_url_);
+      return result::success;
+    }
+    if(input == action::options) {
+      auto* host = host_;
+      auto web = web_url_;
+      auto client = client_url_;
+      std::vector<std::string> opts{tr("Open in XMB Browser"), tr("Open Desktop App")};
+      host->emplace_overlay<app::choice_overlay>(std::move(opts), 0, [host, web, client](unsigned idx) {
+        if(idx == 0) host->open_browser_url(web);
+        else if(!client.empty()) open_link(host, client);
+      });
+      return result::success;
+    }
+    return result::unsupported;
+  }
+};
 } // namespace
 
-// The Friends column: Steam friends sorted as on the PS3 (In Game, Online,
-// Busy/Away, Offline). Rows are rebuilt from the friends service between
-// frames whenever its snapshot changes; the focused friend keeps focus.
+// The Friends column: Discord & Steam voice/text chat at top (like PS3's Start
+// New Chat & Message Box), followed by Steam friends sorted in PS3 order
+// (In Game, Online, Busy/Away, Offline). Rows are rebuilt from the friends
+// service between frames whenever its snapshot changes; focused friend keeps focus.
 export class friends_menu final : public simple_menu {
   app::shell* host_;
+  auroreengine::resource_loader* loader_;
   std::shared_ptr<avatar_cache> avatars_;
   std::vector<std::unique_ptr<menu_entry>> trailing_;
+  std::size_t leading_count_{2};
   std::size_t trailing_count_{};
   std::uint64_t version_{~std::uint64_t{0}};
   std::map<std::string, fs::path> wanted_;
@@ -173,8 +218,19 @@ export class friends_menu final : public simple_menu {
 public:
   friends_menu(std::string name, auroreengine::texture&& icon, app::shell* host, auroreengine::resource_loader& loader,
                std::vector<std::unique_ptr<menu_entry>> trailing)
-      : simple_menu(std::move(name), std::move(icon)), host_(host), avatars_(std::make_shared<avatar_cache>(loader)) {
+      : simple_menu(std::move(name), std::move(icon)), host_(host), loader_(&loader),
+        avatars_(std::make_shared<avatar_cache>(loader)) {
     trailing_count_ = trailing.size();
+    entries.push_back(std::make_unique<chat_entry>(
+        tr("Discord Chat & Voice"), tr("Text and voice channels in OpenXMB"),
+        "https://discord.com/app", "discord://",
+        config::CONFIG.resolve_icon(config::CONFIG.asset_directory / "icons/theme/icon_chat.png"),
+        loader, host));
+    entries.push_back(std::make_unique<chat_entry>(
+        tr("Steam Chat & Voice"), tr("Steam messages, groups and voice chat"),
+        "https://steamcommunity.com/chat/", "steam://open/friends",
+        config::CONFIG.resolve_icon(config::CONFIG.asset_directory / "icons/theme/icon_chatroom_text.png"),
+        loader, host));
     for(auto& row : trailing) entries.push_back(std::move(row));
     rebuild();
   }
@@ -183,7 +239,9 @@ public:
     avatars_->prepare(wanted_);
   }
   void get_button_actions(std::vector<std::pair<action, std::string>>& actions) override {
-    if(actions.empty() && is_open && selected_submenu < entries.size() && dynamic_cast<friend_entry*>(entries[selected_submenu].get()))
+    if(actions.empty() && is_open && selected_submenu < entries.size() &&
+       (dynamic_cast<friend_entry*>(entries[selected_submenu].get()) ||
+        dynamic_cast<chat_entry*>(entries[selected_submenu].get())))
       actions.emplace_back(action::options, tr("Options"));
   }
 
@@ -196,11 +254,15 @@ private:
     std::string focused;
     if(selected_submenu < entries.size())
       if(const auto* f = dynamic_cast<const friend_entry*>(entries[selected_submenu].get())) focused = f->id();
-    // Keep the trailing rows (built by the main menu) and rebuild the rest.
+    // Preserve leading chat rows and trailing rows (built by the main menu) while rebuilding friends.
+    std::vector<std::unique_ptr<menu_entry>> leading;
+    for(std::size_t i = 0; i < std::min(leading_count_, entries.size()); ++i) leading.push_back(std::move(entries[i]));
     std::vector<std::unique_ptr<menu_entry>> trailing;
-    for(std::size_t i = entries.size() - trailing_count_; i < entries.size(); ++i) trailing.push_back(std::move(entries[i]));
+    const std::size_t trail_start = entries.size() >= trailing_count_ ? entries.size() - trailing_count_ : entries.size();
+    for(std::size_t i = trail_start; i < entries.size(); ++i) trailing.push_back(std::move(entries[i]));
     entries.clear();
     wanted_.clear();
+    for(auto& row : leading) entries.push_back(std::move(row));
     const auto snapshot = service ? service->snapshot() : social::FriendsSnapshot{};
     const auto now = static_cast<std::uint64_t>(std::time(nullptr));
     if(!snapshot.loaded) {
@@ -211,7 +273,7 @@ private:
     } else if(snapshot.friends.empty()) {
       entries.push_back(std::make_unique<status_entry>(tr("Steam Friends"), tr("You have no Steam friends yet."), avatars_, host_));
     }
-    std::size_t select = 0;
+    std::size_t select = selected_submenu;
     for(const auto& f : snapshot.friends) {
       if(f.id == focused) select = entries.size();
       if(const auto found = snapshot.avatars.find(f.id); found != snapshot.avatars.end()) wanted_[f.id] = found->second;

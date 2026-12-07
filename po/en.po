@@ -5964,3 +5964,102 @@ msgstr "Install this package to complete the update."
 
 msgid "Screenshot saved"
 msgstr "Screenshot saved"
+
+msgid "Discord Chat & Voice"
+msgstr "Discord Chat & Voice"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "Text and voice channels in OpenXMB"
+
+msgid "Steam Chat & Voice"
+msgstr "Steam Chat & Voice"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Steam messages, groups and voice chat"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "Open Chat & Voice (Web)"
+
+msgid "Open in XMB Browser"
+msgstr "Open in XMB Browser"
+
+msgid "Open Desktop App"
+msgstr "Open Desktop App"
+
+msgid "Remote Play"
+msgstr "Remote Play"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Sunshine Host"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Add OpenXMB to Sunshine"
+
+msgid "Registered Devices"
+msgstr "Registered Devices"
+
+msgid "Frame Rate"
+msgstr "Frame Rate"
+
+msgid "Video Bitrate"
+msgstr "Video Bitrate"
+
+msgid "Video Codec"
+msgstr "Video Codec"
+
+msgid "Controller Passthrough"
+msgstr "Controller Passthrough"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "Moonlight is required for Remote Play"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "To use this feature, you must download and install Moonlight."
+
+msgid "Do you want to download it now?"
+msgstr "Do you want to download it now?"
+
+msgid "Downloading Moonlight..."
+msgstr "Downloading Moonlight..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight Remote Play"
+
+msgid "Enter the following number on the host PC:"
+msgstr "Enter the following number on the host PC:"
+
+msgid "Waiting for host confirmation..."
+msgstr "Waiting for host confirmation..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Select a host PC to connect via Moonlight"
+
+msgid "Add Host PC"
+msgstr "Add Host PC"
+
+msgid "Paired"
+msgstr "Paired"
+
+msgid "Not paired"
+msgstr "Not paired"
+
+msgid "Pair Device"
+msgstr "Pair Device"
+
+msgid "Stream via Moonlight"
+msgstr "Stream via Moonlight"
+
+msgid "Loading applications..."
+msgstr "Loading applications..."
+
+msgid "Applications"
+msgstr "Applications"
+
+msgid "Host IP Address or Hostname"
+msgstr "Host IP Address or Hostname"

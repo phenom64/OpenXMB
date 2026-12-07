@@ -413,6 +413,23 @@ struct Browser {
         }
         state_changed();return S_OK;
       });
+    REGISTER_EVENT(PermissionRequested,ICoreWebView2PermissionRequestedEventHandler,
+      [](ICoreWebView2*,ICoreWebView2PermissionRequestedEventArgs* args)->HRESULT {
+        COREWEBVIEW2_PERMISSION_KIND kind{};
+        args->get_PermissionKind(&kind);
+        LPWSTR uri_raw{};
+        args->get_Uri(&uri_raw);
+        const auto uri=take(uri_raw);
+        const bool chat_origin=
+            uri.starts_with("https://discord.com/") || uri.starts_with("https://ptb.discord.com/") ||
+            uri.starts_with("https://canary.discord.com/") || uri.starts_with("https://steamcommunity.com/");
+        if(chat_origin && (kind==COREWEBVIEW2_PERMISSION_KIND_MICROPHONE ||
+                           kind==COREWEBVIEW2_PERMISSION_KIND_CAMERA ||
+                           kind==COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS)) {
+          args->put_State(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+        }
+        return S_OK;
+      });
     REGISTER_EVENT(SourceChanged,ICoreWebView2SourceChangedEventHandler,
       [this](ICoreWebView2*,ICoreWebView2SourceChangedEventArgs*)->HRESULT {hover.clear();state_changed();return S_OK;});
     REGISTER_EVENT(DocumentTitleChanged,ICoreWebView2DocumentTitleChangedEventHandler,

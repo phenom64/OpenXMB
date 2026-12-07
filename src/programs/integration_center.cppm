@@ -45,7 +45,7 @@ class integration_center : public app::component, public action_receiver, public
 public:
     float typography_scale() const override { return 2.5F; }
 
-    integration_center(std::string section, auroreengine::resource_loader& loader)
+    integration_center(std::string section, auroreengine::resource_loader& loader, std::string initial_url = {})
         : section_(std::move(section)), preferences_(openxmb::integrations::load_preferences()) {
         loader_=&loader;
         // Emulation, Disc Media and System Tools are nested XMB lists now
@@ -53,8 +53,12 @@ public:
         section_ = "browser";
         {
             browser_icons_.load(loader,"theme/icon_browser");
-            const auto homepage=browser_preference("browser.homepage","https://duckduckgo.com");
-            if(openxmb::integrations::validate_browser_url(homepage)) preferences_.browser_url=homepage;
+            if(!initial_url.empty() && openxmb::integrations::validate_browser_url(initial_url)) {
+                preferences_.browser_url = std::move(initial_url);
+            } else {
+                const auto homepage=browser_preference("browser.homepage","https://duckduckgo.com");
+                if(openxmb::integrations::validate_browser_url(homepage)) preferences_.browser_url=homepage;
+            }
         }
         rebuild_rows();
     }

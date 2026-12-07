@@ -148,6 +148,8 @@ namespace app
             void quit_session();
             void save_session_screenshot();
             void open_panel(const std::string& name);
+            void open_browser_url(const std::string& url);
+            void open_remote_play();
             bool set_audio_device(const std::string& device);
             void reload_trophy_sound();
             std::string audio_device_name() const { return active_audio_device; }

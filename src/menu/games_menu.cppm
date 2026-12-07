@@ -2,6 +2,7 @@ module;
 #include "openxmb/desktop/library.hpp"
 #include "openxmb/desktop/discs.hpp"
 #include "openxmb/desktop/runners.hpp"
+#include "openxmb/integrations/desktop.hpp"
 #include "../localization/shell_locale.hpp"
 #include <algorithm>
 #include <chrono>
@@ -211,7 +212,10 @@ public:
       return result::success;
     }
     std::vector<std::string> options{tr("Launch"),tr("Information"),tr("Artwork"),tr(game->favorite?"Remove from Favourites":"Add to Favourites")};
-    if(game->runner=="steam")options.push_back(tr("Launch Settings"));
+    if(game->runner=="steam") {
+      options.push_back(tr("Launch Settings"));
+      options.push_back(tr("Remote Play Together"));
+    }
     // RetroArch games: fetch the matching core on demand, or refresh downloaded cores.
     std::string core_name;
     if(game->runner=="retroarch") {
@@ -228,6 +232,11 @@ public:
       if(index==1) {host->show_game_information(*game);return;}
       if(index==2) {host->show_game_artwork(*game);return;}
       if(index==4 && game->runner=="steam") {host->show_game_launch_settings(*game);return;}
+      if(index==5 && game->runner=="steam") {
+        static_cast<void>(host->launch_game(*game));
+        static_cast<void>(openxmb::integrations::open_client_link("steam://open/friends"));
+        return;
+      }
       if(game->runner=="retroarch"&&index>=4) {
         if(!core_name.empty()&&index==4) host->offer_libretro_cores({core_name},{});
         else host->update_libretro_cores();

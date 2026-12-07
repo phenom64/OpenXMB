@@ -5955,3 +5955,102 @@ msgstr "Zainstaluj ten pakiet, aby ukończyć aktualizację."
 
 msgid "Screenshot saved"
 msgstr "Zapisano zrzut ekranu"
+
+msgid "Discord Chat & Voice"
+msgstr "Czat i głos Discord"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "Kanały tekstowe i głosowe w OpenXMB"
+
+msgid "Steam Chat & Voice"
+msgstr "Czat i głos Steam"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Wiadomości, grupy i czat głosowy Steam"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "Otwórz czat i głos (Web)"
+
+msgid "Open in XMB Browser"
+msgstr "Otwórz w przeglądarce XMB"
+
+msgid "Open Desktop App"
+msgstr "Otwórz aplikację pulpitu"
+
+msgid "Remote Play"
+msgstr "Gra zdalna"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Host Sunshine"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Dodaj OpenXMB do Sunshine"
+
+msgid "Registered Devices"
+msgstr "Zarejestrowane urządzenia"
+
+msgid "Frame Rate"
+msgstr "Liczba klatek"
+
+msgid "Video Bitrate"
+msgstr "Przepływność wideo"
+
+msgid "Video Codec"
+msgstr "Kodek wideo"
+
+msgid "Controller Passthrough"
+msgstr "Przekazywanie kontrolera"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "Do gry zdalnej wymagany jest Moonlight"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "Aby korzystać z tej funkcji, musisz pobrać i zainstalować Moonlight."
+
+msgid "Do you want to download it now?"
+msgstr "Czy chcesz pobrać to teraz?"
+
+msgid "Downloading Moonlight..."
+msgstr "Pobieranie Moonlight..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight Gra zdalna"
+
+msgid "Enter the following number on the host PC:"
+msgstr "Wprowadź następujący numer na komputerze hoście:"
+
+msgid "Waiting for host confirmation..."
+msgstr "Oczekiwanie na potwierdzenie hosta..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Wybierz komputer hosta do połączenia przez Moonlight"
+
+msgid "Add Host PC"
+msgstr "Dodaj komputer hosta"
+
+msgid "Paired"
+msgstr "Sparowano"
+
+msgid "Not paired"
+msgstr "Niesparowano"
+
+msgid "Pair Device"
+msgstr "Sparuj urządzenie"
+
+msgid "Stream via Moonlight"
+msgstr "Strumieniuj przez Moonlight"
+
+msgid "Loading applications..."
+msgstr "Wczytywanie aplikacji..."
+
+msgid "Applications"
+msgstr "Aplikacje"
+
+msgid "Host IP Address or Hostname"
+msgstr "Adres IP lub nazwa hosta"

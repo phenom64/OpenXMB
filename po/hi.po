@@ -5954,3 +5954,102 @@ msgstr "अपडेट पूरा करने के लिए इस पै
 
 msgid "Screenshot saved"
 msgstr "स्क्रीनशॉट सहेजा गया"
+
+msgid "Discord Chat & Voice"
+msgstr "Discord चैट और वॉइस"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "OpenXMB में टेक्स्ट और वॉइस चैनल"
+
+msgid "Steam Chat & Voice"
+msgstr "Steam चैट और वॉइस"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Steam संदेश, समूह और वॉइस चैट"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "चैट और वॉइस खोलें (वेब)"
+
+msgid "Open in XMB Browser"
+msgstr "XMB ब्राउज़र में खोलें"
+
+msgid "Open Desktop App"
+msgstr "डेस्कटॉप ऐप खोलें"
+
+msgid "Remote Play"
+msgstr "रिमोट प्ले"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Sunshine होस्ट"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Sunshine में OpenXMB जोड़ें"
+
+msgid "Registered Devices"
+msgstr "पंजीकृत डिवाइस"
+
+msgid "Frame Rate"
+msgstr "फ़्रेम दर"
+
+msgid "Video Bitrate"
+msgstr "वीडियो बिटरेट"
+
+msgid "Video Codec"
+msgstr "वीडियो कोडेक"
+
+msgid "Controller Passthrough"
+msgstr "कंट्रोलर पासथ्रू"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "रिमोट प्ले के लिए Moonlight आवश्यक है"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "इस सुविधा का उपयोग करने के लिए आपको Moonlight डाउनलोड और इंस्टॉल करना होगा।"
+
+msgid "Do you want to download it now?"
+msgstr "क्या आप इसे अभी डाउनलोड करना चाहते हैं?"
+
+msgid "Downloading Moonlight..."
+msgstr "Moonlight डाउनलोड हो रहा है..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight रिमोट प्ले"
+
+msgid "Enter the following number on the host PC:"
+msgstr "होस्ट पीसी पर निम्न संख्या दर्ज करें:"
+
+msgid "Waiting for host confirmation..."
+msgstr "होस्ट की पुष्टि की प्रतीक्षा है..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Moonlight से कनेक्ट करने के लिए होस्ट पीसी चुनें"
+
+msgid "Add Host PC"
+msgstr "होस्ट पीसी जोड़ें"
+
+msgid "Paired"
+msgstr "पेयर्ड"
+
+msgid "Not paired"
+msgstr "पेयर्ड नहीं"
+
+msgid "Pair Device"
+msgstr "डिवाइस पेयर करें"
+
+msgid "Stream via Moonlight"
+msgstr "Moonlight से स्ट्रीम करें"
+
+msgid "Loading applications..."
+msgstr "ऐप्लिकेशन लोड हो रहे हैं..."
+
+msgid "Applications"
+msgstr "ऐप्लिकेशन"
+
+msgid "Host IP Address or Hostname"
+msgstr "होस्ट IP पता या होस्टनाम"

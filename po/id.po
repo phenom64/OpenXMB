@@ -5700,3 +5700,102 @@ msgstr "Pasang paket ini untuk menyelesaikan pembaruan."
 
 msgid "Screenshot saved"
 msgstr "Tangkapan layar disimpan"
+
+msgid "Discord Chat & Voice"
+msgstr "Obrolan & Suara Discord"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "Saluran teks dan suara di OpenXMB"
+
+msgid "Steam Chat & Voice"
+msgstr "Obrolan & Suara Steam"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Pesan, grup, dan obrolan suara Steam"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "Buka Obrolan & Suara (Web)"
+
+msgid "Open in XMB Browser"
+msgstr "Buka di Browser XMB"
+
+msgid "Open Desktop App"
+msgstr "Buka Aplikasi Desktop"
+
+msgid "Remote Play"
+msgstr "Remote Play"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Host Sunshine"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Tambahkan OpenXMB ke Sunshine"
+
+msgid "Registered Devices"
+msgstr "Perangkat Terdaftar"
+
+msgid "Frame Rate"
+msgstr "Laju Bingkai"
+
+msgid "Video Bitrate"
+msgstr "Bitrate Video"
+
+msgid "Video Codec"
+msgstr "Kodek Video"
+
+msgid "Controller Passthrough"
+msgstr "Terusan Kontroler"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "Moonlight diperlukan untuk Remote Play"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "Untuk menggunakan fitur ini, Anda harus mengunduh dan memasang Moonlight."
+
+msgid "Do you want to download it now?"
+msgstr "Apakah Anda ingin mengunduhnya sekarang?"
+
+msgid "Downloading Moonlight..."
+msgstr "Mengunduh Moonlight..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight Remote Play"
+
+msgid "Enter the following number on the host PC:"
+msgstr "Masukkan nomor berikut di PC host:"
+
+msgid "Waiting for host confirmation..."
+msgstr "Menunggu konfirmasi host..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Pilih PC host untuk terhubung melalui Moonlight"
+
+msgid "Add Host PC"
+msgstr "Tambah PC Host"
+
+msgid "Paired"
+msgstr "Terhubung"
+
+msgid "Not paired"
+msgstr "Belum terhubung"
+
+msgid "Pair Device"
+msgstr "Pasangkan Perangkat"
+
+msgid "Stream via Moonlight"
+msgstr "Streaming lewat Moonlight"
+
+msgid "Loading applications..."
+msgstr "Memuat aplikasi..."
+
+msgid "Applications"
+msgstr "Aplikasi"
+
+msgid "Host IP Address or Hostname"
+msgstr "Alamat IP atau Nama Host"

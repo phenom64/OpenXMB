@@ -88,6 +88,7 @@ module;
 #include "openxmb/desktop/runners.hpp"
 #include "openxmb/desktop/youtube.hpp"
 #include "openxmb/desktop/updater.hpp"
+#include "openxmb/desktop/remote_play.hpp"
 #include "openxmb/desktop/libretro_cores.hpp"
 #include "openxmb/harness_clock.hpp"
 #include "openxmb/desktop/steamgriddb.hpp"
@@ -147,6 +148,7 @@ import :initial_setup;
 import :game_presentation;
 import :youtube_setup;
 import :system_update;
+import :remote_play;
 import :core_download;
 import :gameboot_overlay;
 import :session_return_overlay;
@@ -1016,6 +1018,30 @@ namespace app
                         "The system software is up to date.\n\nThe latest version of the system software has already been installed.",
                         std::vector<std::string>{"OK"});
                     dlg->set_icon(upd_icon);
+                }
+            }
+            if(const char* rp_env = std::getenv("OPENXMB_PREVIEW_REMOTEPLAY"); rp_env && *rp_env) {
+                const std::string_view kind(rp_env);
+                using RPView = app::remote_play_overlay::View;
+                using RPHost = openxmb::desktop::remote_play::RemoteHost;
+                if(kind == "hosts") {
+                    emplace_overlay<app::remote_play_overlay>(app::remote_play_overlay::PreviewSpec{
+                        RPView::hosts,
+                        {
+                            {"living-room", "Living Room Gaming PC", "192.168.1.42", true, true, {"OpenXMB", "Steam Big Picture", "Desktop"}},
+                            {"studio", "Studio Workstation", "192.168.1.88", false, true, {}},
+                        },
+                        {}, {}, {}, -1.0, 0, 0, {}});
+                } else if(kind == "pin") {
+                    emplace_overlay<app::remote_play_overlay>(app::remote_play_overlay::PreviewSpec{
+                        RPView::pairing, {}, "Studio Workstation", "4829", {}, -1.0, 0, 0, {}});
+                } else if(kind == "apps") {
+                    emplace_overlay<app::remote_play_overlay>(app::remote_play_overlay::PreviewSpec{
+                        RPView::apps, {}, "Living Room Gaming PC", {}, {}, -1.0, 0, 0,
+                        {"OpenXMB", "Steam Big Picture", "Desktop", "Elden Ring"}});
+                } else if(kind == "install") {
+                    emplace_overlay<app::remote_play_overlay>(app::remote_play_overlay::PreviewSpec{
+                        RPView::installing, {}, {}, {}, "Downloading Moonlight...", 0.58, 31500000, 54000000, {}});
                 }
             }
         }
@@ -4531,6 +4557,8 @@ namespace app
             emplace_overlay<app::trophy_collection>(*loader);
         } else if(name == "youtube") {
             open_youtube();
+        } else if(name == "remoteplay") {
+            open_remote_play();
         } else if(name == "browser") {
             emplace_overlay<programs::integration_center>(name, *loader);
         } else {
@@ -4540,6 +4568,14 @@ namespace app
             if(!menu.open_tool(tool)) spdlog::warn("No XMB list for panel {}", name);
         }
     }
+    void shell::open_browser_url(const std::string& url) {
+        emplace_overlay<programs::integration_center>("browser", *loader, url);
+    }
+
+    void shell::open_remote_play() {
+        emplace_overlay<app::remote_play_overlay>(*loader);
+    }
+
     void shell::leave_submenu() { menu.leave_submenu(); }
 
     void shell::open_media(const std::filesystem::path& path) {

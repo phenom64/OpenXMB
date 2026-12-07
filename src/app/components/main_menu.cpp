@@ -822,7 +822,9 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
     }
     {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
-        // One clean Internet Browser under Network (no misplaced Settings/System Tools).
+        rows.push_back(make_simple<menu::action_menu_entry>("Remote Play",
+            preferred_icon(asset_directory, "theme/icon_remoteplay.png", "icon_category_network.png"), loader,
+            [xmb = this->xmb] { xmb->open_remote_play(); return result::success; }));
         rows.push_back(make_simple<menu::action_menu_entry>("Internet Browser",
             preferred_icon(asset_directory, "xmb_icon_040.png", "theme/icon_browser.png"), loader,
             [xmb = this->xmb] { xmb->open_panel("browser"); return result::success; }));

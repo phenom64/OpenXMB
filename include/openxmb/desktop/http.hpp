@@ -23,4 +23,9 @@ using HttpTransport=std::function<HttpResponse(const HttpRequest&)>;
 // Bounded HTTPS GET. Sensitive requests never redirect and no errors include
 // URLs, headers, response bodies or credentials. Call outside the render thread.
 [[nodiscard]] HttpResponse http_get(const HttpRequest& request);
+
+// Bounded local-loopback HTTPS/HTTP request (restricted strictly to 127.0.0.1
+// or localhost) for local host daemons like Sunshine that use self-signed TLS.
+// When `post_body` is non-empty, sends an HTTP POST; otherwise GET.
+[[nodiscard]] HttpResponse http_local_request(const HttpRequest& request, const std::string& post_body = {});
 } // namespace openxmb::desktop

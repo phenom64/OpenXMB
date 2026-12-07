@@ -653,6 +653,7 @@ target_sources(XMS PUBLIC FILE_SET CXX_MODULES BASE_DIRS src FILES
   src/app/components/trophy_collection.cppm
   src/app/components/youtube_setup.cppm
   src/app/components/system_update.cppm
+  src/app/components/remote_play.cppm
   src/app/components/core_download.cppm
   src/app/components/gameboot_overlay.cppm
   src/app/components/session_return_overlay.cppm

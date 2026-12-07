@@ -5700,3 +5700,102 @@ msgstr "アップデートを完了するには、このパッケージをイン
 
 msgid "Screenshot saved"
 msgstr "スクリーンショットを保存しました"
+
+msgid "Discord Chat & Voice"
+msgstr "Discord チャット・ボイス"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "OpenXMB でテキスト・ボイスチャンネルを利用"
+
+msgid "Steam Chat & Voice"
+msgstr "Steam チャット・ボイス"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Steam メッセージ・グループ・ボイスチャット"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "チャット・ボイスを開く（Web）"
+
+msgid "Open in XMB Browser"
+msgstr "XMB ブラウザーで開く"
+
+msgid "Open Desktop App"
+msgstr "デスクトップアプリを開く"
+
+msgid "Remote Play"
+msgstr "リモートプレイ"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Sunshine ホスト"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Sunshine に OpenXMB を追加"
+
+msgid "Registered Devices"
+msgstr "登録済み機器"
+
+msgid "Frame Rate"
+msgstr "フレームレート"
+
+msgid "Video Bitrate"
+msgstr "ビデオビットレート"
+
+msgid "Video Codec"
+msgstr "ビデオコーデック"
+
+msgid "Controller Passthrough"
+msgstr "コントローラーパススルー"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "リモートプレイには Moonlight が必要です"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "この機能を使うには Moonlight をダウンロードしてインストールする必要があります。"
+
+msgid "Do you want to download it now?"
+msgstr "今すぐダウンロードしますか？"
+
+msgid "Downloading Moonlight..."
+msgstr "Moonlight をダウンロード中..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight リモートプレイ"
+
+msgid "Enter the following number on the host PC:"
+msgstr "ホスト PC に次の番号を入力してください："
+
+msgid "Waiting for host confirmation..."
+msgstr "ホストの確認を待っています..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Moonlight で接続するホスト PC を選択"
+
+msgid "Add Host PC"
+msgstr "ホスト PC を追加"
+
+msgid "Paired"
+msgstr "ペアリング済み"
+
+msgid "Not paired"
+msgstr "未ペアリング"
+
+msgid "Pair Device"
+msgstr "機器をペアリング"
+
+msgid "Stream via Moonlight"
+msgstr "Moonlight でストリーミング"
+
+msgid "Loading applications..."
+msgstr "アプリケーションを読み込み中..."
+
+msgid "Applications"
+msgstr "アプリケーション"
+
+msgid "Host IP Address or Hostname"
+msgstr "ホストの IP アドレスまたはホスト名"

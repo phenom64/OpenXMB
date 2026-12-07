@@ -5700,3 +5700,102 @@ msgstr "Установите этот пакет для завершения о�
 
 msgid "Screenshot saved"
 msgstr "Снимок экрана сохранён"
+
+msgid "Discord Chat & Voice"
+msgstr "Чат и голос Discord"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "Текстовые и голосовые каналы в OpenXMB"
+
+msgid "Steam Chat & Voice"
+msgstr "Чат и голос Steam"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Сообщения, группы и голосовой чат Steam"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "Открыть чат и голос (веб)"
+
+msgid "Open in XMB Browser"
+msgstr "Открыть в браузере XMB"
+
+msgid "Open Desktop App"
+msgstr "Открыть приложение для ПК"
+
+msgid "Remote Play"
+msgstr "Дистанционное воспроизведение"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Хост Sunshine"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Добавить OpenXMB в Sunshine"
+
+msgid "Registered Devices"
+msgstr "Зарегистрированные устройства"
+
+msgid "Frame Rate"
+msgstr "Частота кадров"
+
+msgid "Video Bitrate"
+msgstr "Битрейт видео"
+
+msgid "Video Codec"
+msgstr "Видеокодек"
+
+msgid "Controller Passthrough"
+msgstr "Передача контроллера"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "Для дистанционного воспроизведения требуется Moonlight"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "Для использования этой функции необходимо загрузить и установить Moonlight."
+
+msgid "Do you want to download it now?"
+msgstr "Загрузить сейчас?"
+
+msgid "Downloading Moonlight..."
+msgstr "Загрузка Moonlight..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight Дистанционное воспроизведение"
+
+msgid "Enter the following number on the host PC:"
+msgstr "Введите следующий номер на хост-ПК:"
+
+msgid "Waiting for host confirmation..."
+msgstr "Ожидание подтверждения от хоста..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Выберите хост-ПК для подключения через Moonlight"
+
+msgid "Add Host PC"
+msgstr "Добавить хост-ПК"
+
+msgid "Paired"
+msgstr "Сопряжено"
+
+msgid "Not paired"
+msgstr "Не сопряжено"
+
+msgid "Pair Device"
+msgstr "Сопрячь устройство"
+
+msgid "Stream via Moonlight"
+msgstr "Транслировать через Moonlight"
+
+msgid "Loading applications..."
+msgstr "Загрузка приложений..."
+
+msgid "Applications"
+msgstr "Приложения"
+
+msgid "Host IP Address or Hostname"
+msgstr "IP-адрес или имя хоста"

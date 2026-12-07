@@ -5700,3 +5700,102 @@ msgstr "請安裝此套件以完成更新。"
 
 msgid "Screenshot saved"
 msgstr "已儲存螢幕擷取畫面"
+
+msgid "Discord Chat & Voice"
+msgstr "Discord 聊天與語音"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "在 OpenXMB 中使用文字與語音頻道"
+
+msgid "Steam Chat & Voice"
+msgstr "Steam 聊天與語音"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Steam 訊息、群組與語音聊天"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "開啟聊天與語音（網頁）"
+
+msgid "Open in XMB Browser"
+msgstr "在 XMB 瀏覽器中開啟"
+
+msgid "Open Desktop App"
+msgstr "開啟桌面應用程式"
+
+msgid "Remote Play"
+msgstr "遙控遊玩"
+
+msgid "Remote Play Together"
+msgstr "遠端同樂"
+
+msgid "Sunshine Host"
+msgstr "Sunshine 主機"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "將 OpenXMB 新增至 Sunshine"
+
+msgid "Registered Devices"
+msgstr "已登錄裝置"
+
+msgid "Frame Rate"
+msgstr "畫面更新率"
+
+msgid "Video Bitrate"
+msgstr "視訊位元率"
+
+msgid "Video Codec"
+msgstr "視訊編解碼器"
+
+msgid "Controller Passthrough"
+msgstr "控制器直通"
+
+msgid "Steam Remote Play"
+msgstr "Steam 遠端暢玩"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "遙控遊玩需要 Moonlight"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "若要使用此功能，必須下載並安裝 Moonlight。"
+
+msgid "Do you want to download it now?"
+msgstr "是否立即下載？"
+
+msgid "Downloading Moonlight..."
+msgstr "正在下載 Moonlight..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight 遙控遊玩"
+
+msgid "Enter the following number on the host PC:"
+msgstr "請在主機電腦上輸入以下數字："
+
+msgid "Waiting for host confirmation..."
+msgstr "正在等待主機確認..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "選擇要透過 Moonlight 連線的主機電腦"
+
+msgid "Add Host PC"
+msgstr "新增主機電腦"
+
+msgid "Paired"
+msgstr "已配對"
+
+msgid "Not paired"
+msgstr "未配對"
+
+msgid "Pair Device"
+msgstr "配對裝置"
+
+msgid "Stream via Moonlight"
+msgstr "透過 Moonlight 串流"
+
+msgid "Loading applications..."
+msgstr "正在載入應用程式..."
+
+msgid "Applications"
+msgstr "應用程式"
+
+msgid "Host IP Address or Hostname"
+msgstr "主機 IP 位址或主機名稱"

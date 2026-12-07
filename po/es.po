@@ -5700,3 +5700,102 @@ msgstr "Instala este paquete para completar la actualización."
 
 msgid "Screenshot saved"
 msgstr "Captura de pantalla guardada"
+
+msgid "Discord Chat & Voice"
+msgstr "Chat y voz de Discord"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "Canales de texto y voz en OpenXMB"
+
+msgid "Steam Chat & Voice"
+msgstr "Chat y voz de Steam"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Mensajes, grupos y chat de voz de Steam"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "Abrir chat y voz (Web)"
+
+msgid "Open in XMB Browser"
+msgstr "Abrir en el navegador XMB"
+
+msgid "Open Desktop App"
+msgstr "Abrir aplicación de escritorio"
+
+msgid "Remote Play"
+msgstr "Uso a distancia"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Servidor Sunshine"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Añadir OpenXMB a Sunshine"
+
+msgid "Registered Devices"
+msgstr "Dispositivos registrados"
+
+msgid "Frame Rate"
+msgstr "Velocidad de fotogramas"
+
+msgid "Video Bitrate"
+msgstr "Tasa de bits de vídeo"
+
+msgid "Video Codec"
+msgstr "Códec de vídeo"
+
+msgid "Controller Passthrough"
+msgstr "Paso directo de mando"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "Se necesita Moonlight para el uso a distancia"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "Para usar esta función, debes descargar e instalar Moonlight."
+
+msgid "Do you want to download it now?"
+msgstr "¿Quieres descargarlo ahora?"
+
+msgid "Downloading Moonlight..."
+msgstr "Descargando Moonlight..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight Remote Play"
+
+msgid "Enter the following number on the host PC:"
+msgstr "Introduce el siguiente número en el PC anfitrión:"
+
+msgid "Waiting for host confirmation..."
+msgstr "Esperando confirmación del anfitrión..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Selecciona un PC anfitrión para conectar mediante Moonlight"
+
+msgid "Add Host PC"
+msgstr "Añadir PC anfitrión"
+
+msgid "Paired"
+msgstr "Emparejado"
+
+msgid "Not paired"
+msgstr "No emparejado"
+
+msgid "Pair Device"
+msgstr "Emparejar dispositivo"
+
+msgid "Stream via Moonlight"
+msgstr "Transmitir con Moonlight"
+
+msgid "Loading applications..."
+msgstr "Cargando aplicaciones..."
+
+msgid "Applications"
+msgstr "Aplicaciones"
+
+msgid "Host IP Address or Hostname"
+msgstr "Dirección IP o nombre del host"
