@@ -141,6 +141,8 @@ class files_menu : public simple_menu {
         bool music_root() const;
         bool playlist_directory() const;
         void add_music_library_entries();
+        // A disc in the drive heads the Music (audio CD) or Video (DVD-Video, Blu-ray) column.
+        void add_disc_entries();
         result music_actions(const std::filesystem::path& source, std::vector<openxmb::music::QueueEntry> tracks = {});
         result activate_file(const file_info& info, action action);
         result open_file(const file_info& info);

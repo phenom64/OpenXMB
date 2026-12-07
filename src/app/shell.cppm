@@ -24,12 +24,15 @@
 module;
 #include "input_timing.hpp"
 #include "../localization/shell_locale.hpp"
+#include "openxmb/desktop/media_discs.hpp"
+#include "openxmb/desktop/friends.hpp"
 
 #include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -37,15 +40,23 @@ module;
 #include <vector>
 #include <map>
 namespace openxmb::themes { class ThemeLibrary; struct AppliedTheme; }
+namespace openxmb::desktop { struct Game; enum class TrackingQuality; }
 
 #include <glm/vec2.hpp>
 #include "openxmb/xmb/boot_timeline.hpp"
+#include "openxmb/xmb/firmware_wave.hpp"
+#include "openxmb/xmb/gameboot_logo.hpp"
 
 export module openxmb.app:main;
 
 import openxmb.render;
 import openxmb.utils;
 import openxmb.xmb.captured_wave_renderer;
+import openxmb.xmb.canyon_visualizer;
+import openxmb.xmb.firmware_glass_icon_renderer;
+import openxmb.xmb.firmware_dialog_blur;
+import openxmb.xmb.firmware_wave_renderer;
+import openxmb.xmb.gaia_visualizer;
 import openxmb.xmb.monthly_background_renderer;
 import openxmb.xmb.status_bar_renderer;
 import auroreengine;
@@ -82,6 +93,7 @@ namespace app
             void prepare(std::vector<vk::Image> swapchainImages, std::vector<vk::ImageView> swapchainViews) override;
             void render(int frame, vk::Semaphore imageAvailable, vk::Semaphore renderFinished, vk::Fence fence) override;
             void tick();
+            void after_events() override;
             openxmb::xmb::BootSample startup_sample();
             void dismiss_startup_warning(const event& input);
 
@@ -103,14 +115,62 @@ namespace app
             void reload_theme_sounds();
             void reload_language();
             void reload_menu();
+            void queue_menu_reload() { menu_reload_pending = true; }
+            void leave_submenu();
+            void highlight_game(std::shared_ptr<const openxmb::desktop::Game> game);
+            const texture* game_preview_icon(std::string_view identity) const;
+            result launch_game(const openxmb::desktop::Game& game);
+            // Game discs currently inserted (transient; not part of the library).
+            std::vector<openxmb::desktop::Game> inserted_discs() const;
+            void eject_game_disc(const openxmb::desktop::Game& game);
+            // Audio CDs and DVD-Video/Blu-ray discs currently inserted; they head the Music and Video columns.
+            std::vector<openxmb::desktop::MediaDisc> inserted_media_discs() const;
+            void play_media_disc(const openxmb::desktop::MediaDisc& disc);
+            void eject_media_disc(const openxmb::desktop::MediaDisc& disc);
+            result launch_application(std::string identity,std::string title,const std::vector<std::string>& argv,const std::filesystem::path& cwd,std::string runner,openxmb::desktop::TrackingQuality tracking);
+            void open_youtube();
+            void install_youtube();
+            void show_youtube_information();
+            void start_system_update();
+            void request_quit();
+            void offer_libretro_cores(std::vector<std::string> names,std::string reason);
+            void update_libretro_cores();
+            void show_game_information(const openxmb::desktop::Game& game);
+            void show_game_launch_settings(const openxmb::desktop::Game& game);
+            void show_game_artwork(const openxmb::desktop::Game& game);
+            bool input_focused() const;
+            bool has_running_session() const;
+            // Steam friends for the Friends column; null until a service exists.
+            openxmb::desktop::social::FriendsService* friends_service() const;
+            bool session_is_application() const;
+            std::string session_title() const;
+            void toggle_session_xmb();
+            void quit_session();
+            void save_session_screenshot();
             void open_panel(const std::string& name);
+            void open_browser_url(const std::string& url);
+            void open_remote_play();
             bool set_audio_device(const std::string& device);
+            void reload_trophy_sound();
             std::string audio_device_name() const { return active_audio_device; }
             void open_media(const std::filesystem::path& path);
             void switch_profile(const std::filesystem::path& path);
             void apply_theme(const openxmb::themes::AppliedTheme& theme);
             std::shared_ptr<openxmb::themes::ThemeLibrary> theme_library();
             void queue_panel(std::string name) { pending_panel = std::move(name); }
+            // True while a launched game has not yet taken over from the shell.
+            [[nodiscard]] bool launch_pending() const;
+            // Play, for the OpenXMB wordmark; null if the face failed to load.
+            [[nodiscard]] font_renderer* wordmark_font() const { return wordmark_font_render.get(); }
+            [[nodiscard]] resource_loader* resource_loader_ptr() const { return loader; }
+            // Whether the last frame's background was the firmware wave.
+            [[nodiscard]] bool firmware_background_drawn() const { return firmware_background_drawn_; }
+            // Brings the XMB back from a finished game: black, sparkles, ribbon, crossbar, art.
+            void start_session_return(bool held = false);
+            // Plays the game launch sequence (wave swoop, particle burst, wordmark, cue).
+            void start_gameboot(openxmb::xmb::GamebootBrand brand = openxmb::xmb::GamebootBrand::openxmb,
+                                const std::filesystem::path& rpcs3_hint = {},
+                                const std::filesystem::path& content_path = {});
             void queue_media(std::filesystem::path path) { pending_media = std::move(path); }
 
             void dispatch(const event& event);
@@ -125,24 +185,60 @@ namespace app
 
             std::string get_controller_type() const;
             const texture* get_button_icon(action value) const { return buttonTextures[std::to_underlying(value)].get(); }
+            float get_button_aspect(action value) const {
+                const auto* icon=get_button_icon(value);
+                return icon&&icon->loaded&&icon->height>0?static_cast<float>(icon->width)/icon->height:1.0F;
+            }
             std::string get_button_label(action value) const { return button_labels[std::to_underlying(value)]; }
+            void render_keycap_fallback(gui_renderer& renderer,float left,float centre,float width,float height,std::string_view label,float font,float alpha);
+            void render_input_instruction(gui_renderer& renderer,std::string_view pattern,float x,float baseline,float size,float alpha);
             void render_controller_buttons(gui_renderer& renderer, float x, float y, std::ranges::range auto buttons) {
                 const float fw=static_cast<float>(renderer.frame_size.width),fh=static_cast<float>(renderer.frame_size.height);
                 const float scale=std::min(fw/1920.0F,fh/1080.0F),height=34*scale,gap=12*scale,spacing=64*scale;
                 const float font=28*scale*static_cast<float>(config::CONFIG.textScale),key_font=19*scale;
-                const auto glyph_width=[&](action a){const auto& label=button_labels[std::to_underlying(a)];return label.empty()?height:std::max(height,renderer.text_width_pixels(label,key_font)+14*scale);};
+                const auto glyph_width=[&](action a){const auto& label=button_labels[std::to_underlying(a)];return label.empty()?height*get_button_aspect(a):std::max(height,renderer.text_width_pixels(label,key_font)+14*scale);};
                 float total=0;for(const auto& [a,text]:buttons)if(a!=action::none)total+=glyph_width(a)+gap+renderer.text_width_pixels(::openxmb::localization::shell_locale::translate(text),font)+spacing;
                 if(total>0)total-=spacing;float current=x*fw-total*0.5F;
-                const auto metrics=renderer.text_line_metrics_pixels(font),key_metrics=renderer.text_line_metrics_pixels(key_font);
+                const auto metrics=renderer.text_line_metrics_pixels(font);
                 for(const auto& [a,text]:buttons) {
                     if(a==action::none)continue;const auto i=std::to_underlying(a);const auto width=glyph_width(a);
                     if(!button_labels[i].empty()) {
-                        renderer.draw_rect({current/fw,y-height/(2*fh)},{width/fw,height/fh},{1,1,1,0.75F});
-                        renderer.draw_rect({(current+scale)/fw,y-height/(2*fh)+scale/fh},{(width-2*scale)/fw,(height-2*scale)/fh},{0.08F,0.08F,0.08F,1});
-                        renderer.draw_text_pixels(button_labels[i],current+width*0.5F,y*fh+(key_metrics.x-key_metrics.y)*0.5F,key_font,{1,1,1,1},0.7F,0,true);
-                    } else if(auto* icon=buttonTextures[i].get())renderer.draw_image(*icon,current/fw,y-height/(2*fh),height/fh,height/fh);
+                        render_keycap_fallback(renderer,current,y*fh,width,height,button_labels[i],key_font,1);
+                    } else if(auto* icon=buttonTextures[i].get())renderer.draw_image(*icon,current/fw,y-height/(2*fh),width/fh,height/fh);
                     renderer.draw_text_pixels(::openxmb::localization::shell_locale::translate(text),current+width+gap,y*fh+(metrics.x-metrics.y)*0.5F,font,{1,1,1,1},0.7F,0,false);
                     current+=width+gap+renderer.text_width_pixels(::openxmb::localization::shell_locale::translate(text),font)+spacing;
+                }
+            }
+
+            // Message-screen hints use fixed slots rather than packed labels: in
+            // the 1920x1080 captures the Cross glyph sat at x~735 and the Circle
+            // glyph at x~1165 whatever the label ("Edit", "Enter"), at y~906. A lone
+            // hint keeps its slot: the setup stills show Cross alone at x~735.
+            void render_message_footer(gui_renderer& renderer, std::ranges::range auto buttons, float alpha) {
+                const float fw=static_cast<float>(renderer.frame_size.width),fh=static_cast<float>(renderer.frame_size.height);
+                const float scale=std::min(fw/1920.0F,fh/1080.0F),ox=(fw-1920.0F*scale)*0.5F,oy=(fh-1080.0F*scale)*0.5F;
+                const float icon=22*scale,font=22*scale*static_cast<float>(config::CONFIG.textScale),key_font=15*scale;
+                std::size_t count=0;for(const auto& [a,text]:buttons)if(a!=action::none)++count;
+                constexpr std::array<float,2> pair_slots{735.0F,1165.0F};
+                const auto metrics=renderer.text_line_metrics_pixels(font);
+                const float centre_y=oy+906*scale;
+                std::size_t slot=0;
+                for(const auto& [a,text]:buttons) {
+                    if(a==action::none)continue;
+                    const float cx=ox+(count==2?pair_slots[slot]:count==1?pair_slots[a==action::cancel?1:0]:620.0F+slot*300.0F)*scale;
+                    ++slot;
+                    const auto i=std::to_underlying(a);
+                    float label_x=cx+icon*0.5F+19*scale;
+                    if(!button_labels[i].empty()) {
+                        const float width=std::max(icon,renderer.text_width_pixels(button_labels[i],key_font)+12*scale);
+                        render_keycap_fallback(renderer,cx-icon*0.5F,centre_y,width,icon,button_labels[i],key_font,alpha);
+                        label_x=cx-icon*0.5F+width+19*scale;
+                    } else if(auto* texture=buttonTextures[i].get()) {
+                        const float width=icon*get_button_aspect(a);
+                        renderer.draw_image(*texture,(cx-icon*0.5F)/fw,(centre_y-icon*0.5F)/fh,width/fh,icon/fh,{1,1,1,alpha});
+                        label_x=cx-icon*0.5F+width+19*scale;
+                    }
+                    renderer.draw_text_pixels(::openxmb::localization::shell_locale::translate(text),label_x,centre_y+(metrics.x-metrics.y)*0.5F,font,{1,1,1,alpha},0.7F,0,false);
                 }
             }
 
@@ -181,6 +277,8 @@ namespace app
             app::component* push_overlay(std::unique_ptr<app::component>&& component) {
                 auto ptr = component.get();
                 overlays.emplace_back(std::move(component));
+                overlay_transition_duration = ptr->fade_duration();
+                overlay_fade_zoom = ptr->fade_zoom();
 
                 if(ptr->do_fade_in()) {
                     overlay_fade_direction = transition_direction::in;
@@ -203,6 +301,8 @@ namespace app
                 auto p = std::make_unique<T>(std::forward<Args>(args)...);
                 auto ptr = p.get();
                 overlays.emplace_back(std::move(p));
+                overlay_transition_duration = ptr->fade_duration();
+                overlay_fade_zoom = ptr->fade_zoom();
 
                 if(ptr->do_fade_in()) {
                     overlay_fade_direction = transition_direction::in;
@@ -219,8 +319,20 @@ namespace app
                 }
                 return ptr;
             }
+            int cycle_visualizer_preset() {
+                visualizer_preset_offset = (visualizer_preset_offset + 1) % 6;
+                gaia_orbit_yaw = 0.0F;
+                gaia_orbit_pitch = 0.0F;
+                return visualizer_preset_offset;
+            }
+            void nudge_gaia_orbit(float dyaw, float dpitch) {
+                gaia_orbit_yaw += dyaw;
+                gaia_orbit_pitch = std::clamp(gaia_orbit_pitch + dpitch, -1.15F, 1.15F);
+            }
             void remove_overlay(unsigned int index) {
                 if(index >= overlays.size()) return;
+                overlay_transition_duration = overlays[index]->fade_duration();
+                overlay_fade_zoom = overlays[index]->fade_zoom();
                 if(index == overlays.size()-1 && overlays[index]->do_fade_out()) {
                     overlay_fade_direction = transition_direction::out;
                     overlay_fade_time = std::chrono::steady_clock::now();
@@ -251,22 +363,49 @@ namespace app
             }
             const std::optional<clipboard>& get_clipboard() const { return clipboard; }
         private:
+            void begin_initial_setup();
+            bool render_status_clock(gui_renderer& renderer);
+            bool setup_requested = false;
+            bool initial_setup_active = false;
+            std::string input_prompt_family;
+            bool input_prompt_refresh = false;
+            void note_input_device(sdl::GameController* controller);
+            bool setup_handoff_pending = false;
             friend class blur_layer;
 
             // Monotonic timing for input and fades
             using time_point = std::chrono::time_point<std::chrono::steady_clock>;
 
             std::unique_ptr<font_renderer> font_render;
+            std::unique_ptr<font_renderer> wordmark_font_render;
+            bool firmware_background_drawn_ = false;
             std::unique_ptr<image_renderer> image_render;
             std::unique_ptr<simple_renderer> simple_render;
             std::unique_ptr<render::wave_renderer> wave_render;
             std::unique_ptr<render::procedural_wave_renderer> procedural_wave_render;
+            std::unique_ptr<openxmb::xmb::FirmwareGlassIconRenderer> firmware_glass_icon_render;
+            std::unique_ptr<openxmb::xmb::FirmwareWaveRenderer> firmware_wave_render;
+            std::unique_ptr<openxmb::xmb::GaiaVisualizer> gaia_visualizer;
+            std::unique_ptr<openxmb::xmb::CanyonVisualizer> canyon_visualizer;
+            std::unique_ptr<openxmb::xmb::FirmwareDialogBlur> firmware_dialog_blur;
+            openxmb::xmb::FirmwareIconParams glass_scene_icons{};
             std::unique_ptr<openxmb::xmb::MonthlyBackgroundRenderer> monthly_background_render;
             openxmb::xmb::StatusBarRenderer status_bar_render;
             bool monthly_background_failed{};
+            bool firmware_wave_failed{};
+            bool gaia_visualizer_failed{};
+            bool canyon_visualizer_failed{};
+            int visualizer_preset_offset{0};
+            float gaia_orbit_yaw{0.0F};
+            float gaia_orbit_pitch{0.0F};
+            float music_bass_smooth{0.0F};
+            float music_mid_smooth{0.0F};
+            float music_treble_smooth{0.0F};
 
             vk::UniqueRenderPass backgroundRenderPass, shellRenderPass;
             vk::SampleCountFlagBits renderPassSamples{};
+            vk::Format renderPassFormat{};
+            vk::ImageLayout renderPassFinalLayout{};
 
             // Per-frame resolve target for background (offscreen, avoids reusing swapchain mid-frame)
             std::vector<std::unique_ptr<texture>> backgroundResolve;
@@ -313,6 +452,12 @@ namespace app
             // Keep JSON-heavy theme state out of the exported shell BMI.
             struct theme_state;
             std::unique_ptr<theme_state> theme;
+            struct game_state;
+            std::unique_ptr<game_state> games;
+            bool menu_reload_pending = false;
+            void tick_games();
+            void tick_discord_presence();
+            void tick_friends();
             std::string pending_panel;
             std::filesystem::path pending_media;
             main_menu menu{this};
@@ -322,6 +467,10 @@ namespace app
             std::unique_ptr<texture> cursorTexture;
             std::unique_ptr<texture> iconGlassAmbientTexture;
             std::unique_ptr<texture> iconGlassEnvironmentTexture;
+            std::shared_ptr<texture> ps3GamebootLogoTexture;
+            std::future<void> ps3GamebootLogoReady;
+            std::future<void> ps2GamebootIntroReady;
+            std::shared_ptr<texture> ensure_ps3_gameboot_logo(const std::filesystem::path& rpcs3_hint);
 
             sdl::mix::unique_chunk ok_sound;
             sdl::mix::unique_chunk question_sound;
@@ -344,7 +493,7 @@ namespace app
             void preload_fixed_components();
 
             void render_gui(gui_renderer& renderer);
-            void ensure_blur(int frame);
+            void ensure_blur();
 
             // input handling
             constexpr static int controller_axis_input_threshold = 10000;
@@ -384,7 +533,8 @@ namespace app
             // transition duration constants
             constexpr static auto blur_background_transition_duration = std::chrono::milliseconds(500);
             // Slightly longer fade, PS3-like but still snappy
-            constexpr static auto overlay_transition_duration = std::chrono::milliseconds(400);
+            std::chrono::milliseconds overlay_transition_duration{400};
+            float overlay_fade_zoom = 0.85F;
 
             // Monotonic start time for shader time uniforms (avoid epoch-based float precision loss)
             time_point shader_time_zero { std::chrono::steady_clock::now() };

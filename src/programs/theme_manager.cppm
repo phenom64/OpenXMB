@@ -217,11 +217,6 @@ private:
     work_ = std::async(std::launch::async, std::forward<Function>(operation));
   }
   void require_chosen() { if (chosen_id_.empty()) throw openxmb::themes::ThemeError("Apply a theme first, then use this action."); }
-  void render_row(auroreengine::gui_renderer& renderer, const std::string& label, std::size_t row, std::size_t, bool selected) {
-    const auto y = 0.28F + static_cast<float>(row) * 0.057F;
-    if (selected) renderer.draw_rect({0.075F, y - 0.023F}, {0.445F, 0.050F}, {0.24F, 0.40F, 0.62F, 0.75F});
-    renderer.draw_text(shorten(label, 48), 0.095F, y, 0.030F);
-  }
   struct PreviewTexture { std::shared_ptr<auroreengine::texture> texture; std::shared_future<void> ready; std::uint64_t used = 0; };
   std::shared_ptr<auroreengine::texture> preview_texture(const std::filesystem::path& path) {
     if (path.empty()) return {};

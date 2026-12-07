@@ -41,6 +41,9 @@ struct Browser {
     int width{},height{};
     std::int64_t command_sequence{};
     bool address_requested{};
+    // Still image of the page for shell overlays (see browser_freeze.hpp).
+    std::int64_t snapshot_token{};
+    bool snapshot_ok{};
     void reveal() {
         gtk_widget_show(window);
         gtk_widget_grab_focus(GTK_WIDGET(view));
@@ -49,10 +52,32 @@ struct Browser {
     void publish() const {
         const char* uri=webkit_web_view_get_uri(view);const char* title=webkit_web_view_get_title(view);
         const nlohmann::json state{{"uri",uri?uri:""},{"title",title?title:""},{"hover",hover},
-            {"address_requested",address_requested},{"loading",webkit_web_view_is_loading(view)!=FALSE},{"back",webkit_web_view_can_go_back(view)!=FALSE}};
+            {"address_requested",address_requested},{"loading",webkit_web_view_is_loading(view)!=FALSE},{"back",webkit_web_view_can_go_back(view)!=FALSE},
+            {"snapshot_token",snapshot_token},{"snapshot_ok",snapshot_ok}};
         auto pending=state_path;pending+=".tmp";
         std::ofstream file(pending,std::ios::binary|std::ios::trunc);file<<state.dump();file.close();
         std::error_code error;std::filesystem::rename(pending,state_path,error);
+    }
+    // Capture the visible page so the shell can keep drawing it after this
+    // window is hidden. The token changes after every attempt.
+    void capture() {
+        webkit_web_view_get_snapshot(view,WEBKIT_SNAPSHOT_REGION_VISIBLE,WEBKIT_SNAPSHOT_OPTIONS_NONE,nullptr,
+            [](GObject* source,GAsyncResult* result,gpointer data) {
+                auto& b=*static_cast<Browser*>(data);
+                GError* error=nullptr;
+                cairo_surface_t* surface=webkit_web_view_get_snapshot_finish(WEBKIT_WEB_VIEW(source),result,&error);
+                bool ok=false;
+                if(surface) {
+                    const auto destination=b.state_path.parent_path()/"page-snapshot.png";
+                    auto pending=destination;pending+=".tmp";
+                    if(cairo_surface_write_to_png(surface,pending.c_str())==CAIRO_STATUS_SUCCESS) {
+                        std::error_code code;std::filesystem::rename(pending,destination,code);ok=!code;
+                    }
+                    cairo_surface_destroy(surface);
+                }
+                if(error) g_error_free(error);
+                b.snapshot_ok=ok;++b.snapshot_token;b.publish();
+            },this);
     }
 };
 GdkFilterReturn parent_lifecycle(GdkXEvent* native,GdkEvent*,gpointer data) {
@@ -85,9 +110,9 @@ gboolean update(gpointer data) {
         b.width=a.width;b.height=a.height;
         const double scale=std::min(a.width/1920.0,a.height/1080.0);
         const int ox=(a.width-1920*scale)/2,oy=(a.height-1080*scale)/2;
-        const int width=std::max(1,static_cast<int>(1094*scale)),height=std::max(1,static_cast<int>(928*scale));
+        const int width=std::max(1,static_cast<int>(1840*scale)),height=std::max(1,static_cast<int>(928*scale));
         gtk_window_resize(GTK_WINDOW(b.window),width,height);
-        XMoveResizeWindow(b.display,b.child,ox+static_cast<int>(414*scale),oy+static_cast<int>(76*scale),width,height);
+        XMoveResizeWindow(b.display,b.child,ox+static_cast<int>(40*scale),oy+static_cast<int>(76*scale),width,height);
         XFlush(b.display);
     }
     try {
@@ -99,6 +124,7 @@ gboolean update(gpointer data) {
                 b.command_sequence=sequence;b.address_requested=false;const auto command=message.value("command",std::string{});
                 if(command=="hide") gtk_widget_hide(b.window);
                 else if(command=="show") b.reveal();
+                else if(command=="freeze") b.capture();
                 else if(command=="navigate") {const auto uri=message.value("value",std::string{});if(uri.starts_with("http://")||uri.starts_with("https://")) webkit_web_view_load_uri(b.view,uri.c_str());b.reveal();}
                 else if(command=="back") webkit_web_view_go_back(b.view);
                 else if(command=="forward") webkit_web_view_go_forward(b.view);

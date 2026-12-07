@@ -190,8 +190,11 @@ void run(const std::filesystem::path& path,bool floating) {
   // Keep publishing/consuming beyond the one-second capacity so both PCM
   // indices wrap their physical storage, without flushes hiding wrap errors.
   marker(*player,3.1,0.75F,true);
-  const auto deadline=std::chrono::steady_clock::now()+1300ms;
-  while(std::chrono::steady_clock::now()<deadline) {
+  // Stream for at least 1.3 s, then until both indices have wrapped; slow CI
+  // audio devices can consume the ring more slowly than real time.
+  const auto start=std::chrono::steady_clock::now();
+  const auto wrapped=[]{return test::audit.max_read.load()>test::audit.capacity.load()&&test::audit.max_write.load()>test::audit.capacity.load();};
+  while(std::chrono::steady_clock::now()<start+1300ms||(!wrapped()&&std::chrono::steady_clock::now()<start+8s)) {
     player->tick();std::this_thread::sleep_for(2ms);
   }
   check(observed.load()>100 && corrupt.load()==0,"streaming ring wrap corrupted PCM or playback stalled");

@@ -10,6 +10,7 @@ module;
 #include <ctime>
 
 #include "openxmb/xmb/status_bar.hpp"
+#include "../../localization/shell_locale.hpp"
 
 export module openxmb.xmb.status_bar_renderer;
 
@@ -22,7 +23,7 @@ export namespace openxmb::xmb {
 class StatusBarRenderer {
 public:
   void render(auroreengine::gui_renderer &renderer, const StatusBarTime &time,
-              float opacity = 1.0F, std::string_view label = {}) const;
+              float opacity = 1.0F, std::string_view label = {}, bool transparent_frame = false) const;
 
   // Convenience path for production. Deterministic tests and captures should
   // resolve their fixed civil time once and use the overload above.
@@ -228,21 +229,35 @@ void draw_clock_face(auroreengine::gui_renderer &renderer,
 
 void StatusBarRenderer::render(auroreengine::gui_renderer &renderer,
                                const StatusBarTime &time,
-                               float opacity, std::string_view label) const {
+                               float opacity, std::string_view label, bool transparent_frame) const {
   opacity = std::clamp(opacity, 0.0F, 1.0F);
   if (opacity <= 0.001F || !valid_status_bar_time(time)) {
     return;
   }
 
-  std::array<char, 16> text_buffer{};
-  const auto text_size = format_status_bar_time(time, text_buffer);
+  // Date and Time Settings choose the order and clock style; the year is
+  // never part of the status-bar clock.
+  const auto am_text = ::openxmb::localization::shell_locale::translate("AM");
+  const auto pm_text = ::openxmb::localization::shell_locale::translate("PM");
+  const StatusBarFormat format{
+      .order = status_bar_date_order(
+          config::CONFIG.preference("date.format", "DD/MM/YYYY")),
+      .twelve_hour =
+          config::CONFIG.preference("time.format", "24-hour") == "12-hour",
+      .seconds = config::CONFIG.enabled("time.seconds", false),
+      .am = am_text,
+      .pm = pm_text,
+  };
+  std::array<char, 64> text_buffer{};
+  const auto text_size = format_status_bar_time(time, text_buffer, format);
   if (text_size == 0) {
     return;
   }
   const std::string_view time_text=label.empty()?std::string_view(text_buffer.data(), text_size):label;
   const auto layout = make_layout(renderer);
 
-  renderer.draw_glass_frame(layout.x(StatusBarMetrics::frame_x),layout.y(StatusBarMetrics::frame_y),
+  if(transparent_frame)draw_u_frame(renderer,layout,opacity);
+  else renderer.draw_glass_frame(layout.x(StatusBarMetrics::frame_x),layout.y(StatusBarMetrics::frame_y),
       layout.height(StatusBarMetrics::frame_width+4.0F),layout.height(StatusBarMetrics::frame_height),opacity);
 
   const auto text_scale =
@@ -275,19 +290,7 @@ bool StatusBarRenderer::render_local(
   if (!local.has_value()) {
     return false;
   }
-  const auto civil=std::chrono::system_clock::to_time_t(time);std::tm tm{};
-#ifdef _WIN32
-  localtime_s(&tm,&civil);
-#else
-  localtime_r(&civil,&tm);
-#endif
-  const auto date=config::CONFIG.preference("date.format","DD/MM/YYYY");
-  std::string format=date=="YYYY-MM-DD"?"%Y-%m-%d":date=="MM/DD/YYYY"?"%m/%d/%Y":"%d/%m/%Y";
-  format+=config::CONFIG.preference("time.format","24-hour")=="12-hour"?" %I:%M":" %H:%M";
-  if(config::CONFIG.enabled("time.seconds",false))format+=":%S";
-  if(config::CONFIG.preference("time.format","24-hour")=="12-hour")format+=" %p";
-  std::array<char,64> formatted{};std::strftime(formatted.data(),formatted.size(),format.c_str(),&tm);
-  render(renderer, *local, opacity,formatted.data());
+  render(renderer, *local, opacity);
   return true;
 }
 

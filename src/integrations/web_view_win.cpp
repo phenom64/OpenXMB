@@ -65,6 +65,8 @@ struct Browser {
   std::int64_t sequence{};
   bool loading{true},address_requested{},back{},forward{},visible{true},closing{},ready{};
   bool waiting_for_runtime{},runtime_exited{},finished{};
+  // Still image of the page for shell overlays (see browser_freeze.hpp).
+  std::uint64_t snapshot_token{};bool snapshot_ok{},snapshot_pending{};
   EventRegistrationToken runtime_exit{};
   RECT last_bounds{-1,-1,-1,-1};
   POINT last_origin{-1,-1};
@@ -74,7 +76,8 @@ struct Browser {
     const nlohmann::json state{{"uri",uri},{"title",title},{"hover",hover},{"loading",loading},
       {"address_requested",address_requested},{"back",back},{"forward",forward},{"error",error},
       {"ready",ready},{"command_sequence",sequence},{"window",reinterpret_cast<std::uintptr_t>(host)},
-      {"status",status},{"clearing_site_data",clearing},{"site_data_token",clear_token},{"zoom",zoom*100}};
+      {"status",status},{"clearing_site_data",clearing},{"site_data_token",clear_token},{"zoom",zoom*100},
+      {"snapshot_token",snapshot_token},{"snapshot_ok",snapshot_ok}};
     auto output=state;output["options_requested"]=options_requested;
     output.update(nlohmann::json{{"edit_token",edit_token},{"edit_requested",edit_requested},{"edit_password",edit_password},
       {"edit_multiline",edit_multiline},{"edit_value",edit_password?std::string{}:edit_value},{"edit_label",edit_label},{"osk_enabled",osk_enabled}});
@@ -118,9 +121,9 @@ struct Browser {
   void resize(bool force=false) {
     RECT bounds{};GetClientRect(parent,&bounds);
     const double scale=std::min(bounds.right/1920.0,bounds.bottom/1080.0);
-    const int x=static_cast<int>((bounds.right-1920*scale)/2)+static_cast<int>(414*scale);
+    const int x=static_cast<int>((bounds.right-1920*scale)/2)+static_cast<int>(40*scale);
     const int y=static_cast<int>((bounds.bottom-1080*scale)/2)+static_cast<int>(76*scale);
-    const int width=std::max(1,static_cast<int>(1094*scale)),height=std::max(1,static_cast<int>(928*scale));
+    const int width=std::max(1,static_cast<int>(1840*scale)),height=std::max(1,static_cast<int>(928*scale));
     const RECT next{x,y,x+width,y+height};
     if(force||!EqualRect(&next,&last_bounds)) {
       SetWindowPos(host,HWND_TOP,x,y,width,height,SWP_NOACTIVATE);
@@ -130,6 +133,31 @@ struct Browser {
     POINT origin{};ClientToScreen(parent,&origin);
     if(controller&&(force||origin.x!=last_origin.x||origin.y!=last_origin.y)) controller->NotifyParentWindowPositionChanged();
     last_origin=origin;
+  }
+  bool save_snapshot(IStream* stream) {
+    STATSTG stat{};
+    if(FAILED(stream->Stat(&stat,STATFLAG_NONAME))||stat.cbSize.QuadPart<=0||stat.cbSize.QuadPart>(64ll<<20)) return false;
+    std::string bytes(static_cast<std::size_t>(stat.cbSize.QuadPart),'\0');
+    LARGE_INTEGER start{};ULONG read{};
+    if(FAILED(stream->Seek(start,STREAM_SEEK_SET,nullptr))||FAILED(stream->Read(bytes.data(),static_cast<ULONG>(bytes.size()),&read))||read!=bytes.size()) return false;
+    const auto destination=state_path.parent_path()/"page-snapshot.png";auto pending=destination;pending+=L".tmp";
+    {std::ofstream file(pending,std::ios::binary|std::ios::trunc);file.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));file.close();if(!file) return false;}
+    return openxmb::integrations::detail::replace_browser_file(pending,destination);
+  }
+  // Capture the visible page so the shell can keep drawing it after this
+  // surface is hidden. The token changes after every attempt, successful or not.
+  void capture_snapshot() {
+    const auto finish_capture=[this](bool ok) {snapshot_pending=false;snapshot_ok=ok;++snapshot_token;publish();};
+    if(snapshot_pending) return;
+    ComPtr<IStream> stream;
+    if(!view||!error.empty()||!visible||FAILED(CreateStreamOnHGlobal(nullptr,TRUE,&stream))) {finish_capture(false);return;}
+    snapshot_pending=true;
+    const auto result=view->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,stream.Get(),
+      Callback<ICoreWebView2CapturePreviewCompletedHandler>([this,stream,finish_capture](HRESULT result)->HRESULT {
+        if(!closing) finish_capture(SUCCEEDED(result)&&save_snapshot(stream.Get()));
+        return S_OK;
+      }).Get());
+    if(FAILED(result)) finish_capture(false);
   }
   void navigate(const std::string& value) {
     if(!web_uri(value)) return;
@@ -319,6 +347,7 @@ struct Browser {
     if(name=="close") {PostMessageW(dispatcher,close_message,0,0);return;}
     if(name=="hide") {visible=false;if(controller) controller->put_IsVisible(FALSE);ShowWindow(host,SW_HIDE);}
     else if(name=="show") reveal();
+    else if(name=="freeze") capture_snapshot();
     else if(name=="return") return_focus();
     else if(name=="menu") {menu_active=true;EnableWindow(host,FALSE);return_focus();}
     else if(name=="address") {address_requested=true;return_focus();}
@@ -383,6 +412,23 @@ struct Browser {
           if(status!=COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED) error="The page could not load (WebView2 network error "+std::to_string(status)+"). Check the address and connection, then reload.";
         }
         state_changed();return S_OK;
+      });
+    REGISTER_EVENT(PermissionRequested,ICoreWebView2PermissionRequestedEventHandler,
+      [](ICoreWebView2*,ICoreWebView2PermissionRequestedEventArgs* args)->HRESULT {
+        COREWEBVIEW2_PERMISSION_KIND kind{};
+        args->get_PermissionKind(&kind);
+        LPWSTR uri_raw{};
+        args->get_Uri(&uri_raw);
+        const auto uri=take(uri_raw);
+        const bool chat_origin=
+            uri.starts_with("https://discord.com/") || uri.starts_with("https://ptb.discord.com/") ||
+            uri.starts_with("https://canary.discord.com/") || uri.starts_with("https://steamcommunity.com/");
+        if(chat_origin && (kind==COREWEBVIEW2_PERMISSION_KIND_MICROPHONE ||
+                           kind==COREWEBVIEW2_PERMISSION_KIND_CAMERA ||
+                           kind==COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS)) {
+          args->put_State(COREWEBVIEW2_PERMISSION_STATE_ALLOW);
+        }
+        return S_OK;
       });
     REGISTER_EVENT(SourceChanged,ICoreWebView2SourceChangedEventHandler,
       [this](ICoreWebView2*,ICoreWebView2SourceChangedEventArgs*)->HRESULT {hover.clear();state_changed();return S_OK;});

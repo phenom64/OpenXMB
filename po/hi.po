@@ -5325,3 +5325,731 @@ msgstr "आयात इनबॉक्स"
 
 msgid "Preset:"
 msgstr "प्रीसेट:"
+
+# Initial setup prompts, navigation and save errors.
+
+msgid "Initial Setup"
+msgstr "प्रारंभिक सेटअप"
+
+msgid "Select a language."
+msgstr "भाषा चुनें।"
+
+msgid "Select a time zone."
+msgstr "समय क्षेत्र चुनें।"
+
+msgid "Set the time and date."
+msgstr "दिनांक और समय सेट करें।"
+
+msgid "Enter your user name."
+msgstr "अपना उपयोगकर्ता नाम दर्ज करें।"
+
+msgid "Finish initial setup."
+msgstr "प्रारंभिक सेटअप पूरा करें।"
+
+msgid "Press Enter to finish initial setup."
+msgstr "प्रारंभिक सेटअप पूरा करने के लिए Enter दबाएँ।"
+
+msgid "Automatically adjust for daylight saving time"
+msgstr "ग्रीष्मकालीन समय के लिए स्वतः समायोजित करें"
+
+msgid "Use the system clock automatically"
+msgstr "सिस्टम घड़ी का स्वतः उपयोग करें"
+
+msgid "Use up and down to select. Press right to continue."
+msgstr "चुनने के लिए ऊपर और नीचे दबाएँ। आगे बढ़ने के लिए दायाँ दबाएँ।"
+
+msgid "Select a time zone or adjust daylight saving. Press right to continue."
+msgstr "समय क्षेत्र चुनें या ग्रीष्मकालीन समय समायोजित करें। आगे बढ़ने के लिए दायाँ दबाएँ।"
+
+msgid "Use up and down to adjust values; left and right select fields."
+msgstr "मान बदलने के लिए ऊपर और नीचे दबाएँ; फ़ील्ड चुनने के लिए बायाँ और दायाँ दबाएँ।"
+
+msgid "Edit the date and time or use the system clock. Press right to continue."
+msgstr "दिनांक और समय संपादित करें या सिस्टम घड़ी का उपयोग करें। आगे बढ़ने के लिए दायाँ दबाएँ।"
+
+msgid "Edit the user name, or press right to continue."
+msgstr "उपयोगकर्ता नाम संपादित करें या आगे बढ़ने के लिए दायाँ दबाएँ।"
+
+msgid "Finish initial setup?"
+msgstr "प्रारंभिक सेटअप पूरा करें?"
+
+msgid "Your choices will be saved for OpenXMB."
+msgstr "आपके चयन OpenXMB के लिए सहेजे जाएँगे।"
+
+msgid "Region"
+msgstr "क्षेत्र"
+
+msgid "Daylight saving"
+msgstr "ग्रीष्मकालीन समय"
+
+msgid "Toggle"
+msgstr "चालू/बंद करें"
+
+msgid "This time zone does not observe daylight saving time."
+msgstr "इस समय क्षेत्र में ग्रीष्मकालीन समय लागू नहीं होता।"
+
+msgid "Daylight saving rules are unavailable."
+msgstr "ग्रीष्मकालीन समय के नियम उपलब्ध नहीं हैं।"
+
+msgid "No time zone is available."
+msgstr "कोई समय क्षेत्र उपलब्ध नहीं है।"
+
+msgid "Could not save settings. Please try again."
+msgstr "सेटिंग्स सहेजी नहीं जा सकीं। कृपया फिर से प्रयास करें।"
+
+msgid "Could not save OpenXMB settings. Check that the profile folder is writable, then try again."
+msgstr "OpenXMB की सेटिंग्स सहेजी नहीं जा सकीं। जाँचें कि प्रोफ़ाइल फ़ोल्डर में लिखने की अनुमति है, फिर दोबारा प्रयास करें।"
+
+msgid "This local time is skipped or repeated by daylight saving. Choose a different time or turn off automatic daylight saving."
+msgstr "ग्रीष्मकालीन समय के कारण यह स्थानीय समय छूट जाता है या दोहराया जाता है। कोई दूसरा समय चुनें या ग्रीष्मकालीन समय का स्वचालित समायोजन बंद करें।"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {right} to continue."
+msgstr "चुनने के लिए {up} और {down} का उपयोग करें। आगे बढ़ने के लिए {right} दबाएँ।"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {extra} to adjust daylight saving time. Press {right} to continue."
+msgstr "चुनने के लिए {up} और {down} का उपयोग करें। डेलाइट सेविंग टाइम समायोजित करने के लिए {extra} दबाएँ। आगे बढ़ने के लिए {right} दबाएँ।"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to adjust daylight saving time. Press {extra} to return to the time zone list."
+msgstr "डेलाइट सेविंग टाइम समायोजित करने के लिए {ok} दबाएँ। समय क्षेत्र की सूची पर लौटने के लिए {extra} दबाएँ।"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to adjust the setting value and use {left} and {right} to select setting items. Press {ok} to accept your selections."
+msgstr "सेटिंग का मान बदलने के लिए {up} और {down} का उपयोग करें और सेटिंग के विकल्प चुनने के लिए {left} और {right} का उपयोग करें। अपने चयन की पुष्टि करने के लिए {ok} दबाएँ।"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to set the date and time. Press {extra} to set automatically. Press {right} to continue."
+msgstr "तारीख और समय सेट करने के लिए {ok} दबाएँ। अपने आप सेट करने के लिए {extra} दबाएँ। आगे बढ़ने के लिए {right} दबाएँ।"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to enter a user name. Press {right} to continue."
+msgstr "उपयोगकर्ता नाम दर्ज करने के लिए {ok} दबाएँ। आगे बढ़ने के लिए {right} दबाएँ।"
+
+
+msgid "Credits"
+msgstr "श्रेय"
+
+msgid "Audio CD"
+msgstr "ऑडियो सीडी"
+
+msgid "Eject"
+msgstr "बाहर निकालें"
+
+msgid "DVD Video"
+msgstr "डीवीडी वीडियो"
+
+msgid "Blu-ray Disc"
+msgstr "ब्लू-रे डिस्क"
+
+msgid "AM"
+msgstr "पूर्वाह्न"
+
+msgid "PM"
+msgstr "अपराह्न"
+
+msgid "Libretro Cores"
+msgstr "libretro कोर"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "libretro बिल्डबॉट से डाउनलोड हो रहा है"
+
+msgid "Preparing"
+msgstr "तैयारी हो रही है"
+
+msgid "Downloading"
+msgstr "डाउनलोड हो रहा है"
+
+msgid "Verifying"
+msgstr "जाँच हो रही है"
+
+msgid "Installing"
+msgstr "इंस्टॉल हो रहा है"
+
+msgid "{} is ready."
+msgstr "{} तैयार है।"
+
+msgid "Choose the game again to start it."
+msgstr "गेम शुरू करने के लिए उसे दोबारा चुनें।"
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "डाउनलोड पूरा नहीं हो सका। इंस्टॉल किए गए कोर सुरक्षित हैं।"
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "libretro बिल्डबॉट पर इस सिस्टम पर इस गेम के लिए कोई डाउनलोड योग्य कोर नहीं है। RetroArch में कोई कोर इंस्टॉल करें या गेम की सेटिंग में चुनें।"
+
+msgid "Download Core"
+msgstr "कोर डाउनलोड करें"
+
+msgid "Not Now"
+msgstr "अभी नहीं"
+
+msgid "Download"
+msgstr "डाउनलोड करें"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "{} को आधिकारिक libretro बिल्डबॉट से OpenXMB के अपने कोर फ़ोल्डर में डाउनलोड करें? बिल्डबॉट की फ़ाइलें हस्ताक्षरित नहीं होतीं। RetroArch से इंस्टॉल किए गए कोर नहीं बदलेंगे।"
+
+msgid "Update Cores"
+msgstr "कोर अपडेट करें"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB ने अभी तक कोई कोर डाउनलोड नहीं किया है। जिस गेम को कोर चाहिए, उस पर \"कोर डाउनलोड करें\" चुनें।"
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "OpenXMB द्वारा पहले डाउनलोड किए गए कोर को उनके नवीनतम संस्करणों पर ताज़ा करें।"
+
+msgid "No download is available for this core on this system."
+msgstr "इस सिस्टम पर इस कोर के लिए कोई डाउनलोड उपलब्ध नहीं है।"
+
+msgid "The core download failed."
+msgstr "कोर डाउनलोड विफल रहा।"
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "आपके किसी फ़ोल्डर के लिए एक नई श्रेणी।"
+
+msgid "About Me"
+msgstr "मेरे बारे में"
+
+msgid "Add Folder"
+msgstr "फ़ोल्डर जोड़ें"
+
+msgid "Add Friend"
+msgstr "दोस्त जोड़ें"
+
+msgid "Add Game"
+msgstr "खेल जोड़ें"
+
+msgid "Add RPCS3 Folders"
+msgstr "RPCS3 फ़ोल्डर जोड़ें"
+
+msgid "Add Section"
+msgstr "अनुभाग जोड़ें"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "इंस्टॉल किए गए RPCS3 के खेल फ़ोल्डर जोड़ता है।"
+
+msgid "Artwork"
+msgstr "आर्टवर्क"
+
+msgid "Avatar Image"
+msgstr "अवतार छवि"
+
+msgid "Avatar image file"
+msgstr "अवतार छवि फ़ाइल"
+
+msgid "Background Image"
+msgstr "पृष्ठभूमि छवि"
+
+msgid "Background image file"
+msgstr "पृष्ठभूमि छवि फ़ाइल"
+
+msgid "Category"
+msgstr "श्रेणी"
+
+msgid "Category name"
+msgstr "श्रेणी का नाम"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "कोई प्रोग्राम, उसके तर्क और आर्टवर्क चुनें।"
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "कोई मौजूदा प्रोग्राम फ़ाइल चुनें, या स्वचालित रूप से खोजने के लिए इसे खाली छोड़ दें।"
+
+msgid "Core"
+msgstr "कोर"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "कोर फ़ाइल या नाम (फ़ाइल प्रकार से चुनने के लिए खाली छोड़ें)"
+
+msgid "Current User"
+msgstr "वर्तमान उपयोगकर्ता"
+
+msgid "Delete this friend?"
+msgstr "यह दोस्त हटाएँ?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "यह अनुभाग हटाएँ? फ़ोल्डर और उसकी फ़ाइलें रखी जाएँगी।"
+
+msgid "Delete this user? Their data will be archived."
+msgstr "यह उपयोगकर्ता हटाएँ? उसका डेटा संग्रहीत किया जाएगा।"
+
+msgid "Emulators found on this computer."
+msgstr "इस कंप्यूटर पर मिले एमुलेटर।"
+
+msgid "Enter a year from 0 to 9999."
+msgstr "0 से 9999 के बीच एक वर्ष दर्ज करें।"
+
+msgid "Error"
+msgstr "त्रुटि"
+
+msgid "Executable file or command"
+msgstr "निष्पादन योग्य फ़ाइल या कमांड"
+
+msgid "Favourite"
+msgstr "पसंदीदा"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "खेलों के लिए खोजे जाने वाले फ़ोल्डर। खेल कभी स्थानांतरित नहीं होते।"
+
+msgid "Friend's name"
+msgstr "दोस्त का नाम"
+
+msgid "Game Content"
+msgstr "खेल सामग्री"
+
+msgid "Game Folders"
+msgstr "खेल फ़ोल्डर"
+
+msgid "Game Runners"
+msgstr "खेल रनर"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "खेल सामग्री फ़ाइल (जिन कोर को इसकी ज़रूरत नहीं, उनके लिए खाली छोड़ें)"
+
+msgid "Game content file or Steam app ID"
+msgstr "खेल सामग्री फ़ाइल या Steam ऐप ID"
+
+msgid "Game folder"
+msgstr "खेल फ़ोल्डर"
+
+msgid "Icon Image"
+msgstr "आइकन छवि"
+
+msgid "Icon image file"
+msgstr "आइकन छवि फ़ाइल"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "खेल की छवियाँ, आपकी अपनी फ़ाइलें या SteamGridDB।"
+
+msgid "Kept on this computer only."
+msgstr "केवल इस कंप्यूटर पर रखा गया।"
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "केवल इस कंप्यूटर पर रखा गया। कुछ भी भेजा नहीं जाता।"
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "कीबोर्ड: तीर कुंजियाँ, Z X A S। F5 सहेजता है, F8 लोड करता है।"
+
+msgid "Launch Arguments"
+msgstr "लॉन्च तर्क"
+
+msgid "Libretro Core"
+msgstr "Libretro कोर"
+
+msgid "Look for discs again."
+msgstr "फिर से डिस्क खोजें।"
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "आपके खेल फ़ोल्डरों में खोजता है। कुछ भी शुरू नहीं होता।"
+
+msgid "Mounted disc folder or device"
+msgstr "माउंट की गई डिस्क फ़ोल्डर या डिवाइस"
+
+msgid "No Disc"
+msgstr "कोई डिस्क नहीं"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "कोई RPCS3 डेटा फ़ोल्डर नहीं मिला। अपना खेल फ़ोल्डर स्वयं जोड़ें।"
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "कोई ऑडियो CD, DVD या Blu-ray नहीं मिली।"
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "कोई libretro कोर नहीं मिला। किसी खेल के विकल्पों से एक डाउनलोड करें, या RetroArch से कोर इंस्टॉल करें।"
+
+msgid "No playable disc structure was found at that location."
+msgstr "उस स्थान पर कोई चलाने योग्य डिस्क संरचना नहीं मिली।"
+
+msgid "Not Selected"
+msgstr "चयनित नहीं"
+
+msgid "Offline"
+msgstr "ऑफ़लाइन"
+
+msgid "Online"
+msgstr "ऑनलाइन"
+
+msgid "Online ID"
+msgstr "ऑनलाइन ID"
+
+msgid "Open Disc Folder or Device"
+msgstr "डिस्क फ़ोल्डर या डिवाइस खोलें"
+
+msgid "Presence"
+msgstr "उपस्थिति"
+
+msgid "Preview Music"
+msgstr "संगीत पूर्वावलोकन"
+
+msgid "Preview Video"
+msgstr "वीडियो पूर्वावलोकन"
+
+msgid "Preview music file"
+msgstr "संगीत पूर्वावलोकन फ़ाइल"
+
+msgid "Preview video file"
+msgstr "वीडियो पूर्वावलोकन फ़ाइल"
+
+msgid "Refresh Installed Cores"
+msgstr "इंस्टॉल किए गए कोर रीफ़्रेश करें"
+
+msgid "Release Year"
+msgstr "रिलीज़ वर्ष"
+
+msgid "Release year"
+msgstr "रिलीज़ वर्ष"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "इस खेल को लाइब्रेरी से हटाएँ? इसकी फ़ाइलें रखी जाएँगी।"
+
+msgid "Runner"
+msgstr "रनर"
+
+msgid "Saves a picture of the desktop."
+msgstr "डेस्कटॉप की तस्वीर सहेजता है।"
+
+msgid "Search for Games"
+msgstr "खेल खोजें"
+
+msgid "Section Name"
+msgstr "अनुभाग का नाम"
+
+msgid "Section folder"
+msgstr "अनुभाग फ़ोल्डर"
+
+msgid "Section icon image file"
+msgstr "अनुभाग आइकन छवि फ़ाइल"
+
+msgid "Start"
+msgstr "शुरू करें"
+
+msgid "Start at Login"
+msgstr "लॉगिन पर शुरू करें"
+
+msgid "Steam App ID"
+msgstr "Steam ऐप ID"
+
+msgid "Stop searching this folder for games?"
+msgstr "इस फ़ोल्डर में खेलों की खोज रोकें?"
+
+msgid "Switch to This User"
+msgstr "इस उपयोगकर्ता पर स्विच करें"
+
+msgid "Take Screenshot"
+msgstr "स्क्रीनशॉट लें"
+
+msgid "The core is running in its own window."
+msgstr "कोर अपनी अलग विंडो में चल रहा है।"
+
+msgid "The folder and its files are kept."
+msgstr "फ़ोल्डर और उसकी फ़ाइलें रखी जाती हैं।"
+
+msgid "The game's files are kept."
+msgstr "खेल की फ़ाइलें रखी जाती हैं।"
+
+msgid "The setting could not be saved."
+msgstr "सेटिंग सहेजी नहीं जा सकी।"
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "उपयोगकर्ता का डेटा संग्रहीत किया जाता है। एक उपयोगकर्ता हमेशा रखा जाता है।"
+
+msgid "This item no longer exists."
+msgstr "यह आइटम अब मौजूद नहीं है।"
+
+msgid "Working Folder"
+msgstr "कार्य फ़ोल्डर"
+
+msgid "Working folder"
+msgstr "कार्य फ़ोल्डर"
+
+msgid "cores found"
+msgstr "कोर मिले"
+
+msgid "games were added."
+msgstr "खेल जोड़े गए।"
+
+# Friends
+msgid "Join Game"
+msgstr "गेम में शामिल हों"
+
+msgid "Loading your Steam friends..."
+msgstr "आपके Steam मित्र लोड हो रहे हैं..."
+
+msgid "Send Message"
+msgstr "संदेश भेजें"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "अपने Steam मित्र देखने के लिए Steam Web API कुंजी सेट करें।"
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Steam मित्र"
+
+msgid "Steam must be installed to do this."
+msgstr "ऐसा करने के लिए Steam इंस्टॉल होना चाहिए।"
+
+msgid "View Profile"
+msgstr "प्रोफ़ाइल देखें"
+
+msgid "You have no Steam friends yet."
+msgstr "आपके अभी कोई Steam मित्र नहीं हैं।"
+
+msgid "Could not connect to Steam."
+msgstr "Steam से कनेक्ट नहीं हो सका।"
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "अपने Steam मित्र देखने के लिए इस कंप्यूटर पर Steam में साइन इन करें।"
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "आपकी Steam मित्र सूची निजी है। इसे अपनी Steam प्रोफ़ाइल की गोपनीयता सेटिंग में दृश्यमान करें।"
+
+msgid "Steam rejected the Web API key."
+msgstr "Steam ने Web API कुंजी अस्वीकार कर दी।"
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steam व्यस्त है। OpenXMB थोड़ी देर में फिर प्रयास करेगा।"
+
+msgid "In Game: {0}"
+msgstr "गेम में: {0}"
+
+msgid "In Game"
+msgstr "गेम में"
+
+msgid "Busy"
+msgstr "व्यस्त"
+
+msgid "Away"
+msgstr "दूर"
+
+msgid "Last online {0} min. ago"
+msgstr "{0} मिनट पहले ऑनलाइन थे"
+
+msgid "Last online {0} hr. ago"
+msgstr "{0} घंटे पहले ऑनलाइन थे"
+
+msgid "Last online {0} days ago"
+msgstr "{0} दिन पहले ऑनलाइन थे"
+
+msgid "{0} is now online."
+msgstr "{0} अब ऑनलाइन हैं।"
+
+msgid "{0} started {1}."
+msgstr "{0} ने {1} शुरू किया।"
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "अपने Steam मित्र देखने के लिए इस कंप्यूटर पर Steam में साइन इन करें, {0} एनवायरनमेंट वेरिएबल को अपनी Steam Web API कुंजी पर सेट करें, फिर OpenXMB को पुनः आरंभ करें।"
+
+msgid "Notifications"
+msgstr "सूचनाएँ"
+
+msgid "Messages Only"
+msgstr "केवल संदेश"
+
+msgid "Notifications During Games"
+msgstr "गेम के दौरान सूचनाएँ"
+
+msgid "Discord Status"
+msgstr "Discord स्थिति"
+
+msgid "Steam API Key Variable"
+msgstr "Steam API कुंजी वेरिएबल"
+
+msgid "Show a notice when a friend comes online or starts a game."
+msgstr "जब कोई मित्र ऑनलाइन आए या गेम शुरू करे तो सूचना दिखाएँ।"
+
+msgid "Show friend notices while you are playing a game."
+msgstr "गेम खेलते समय भी मित्रों की सूचनाएँ दिखाएँ।"
+
+msgid "Show the game you are playing on your Discord profile."
+msgstr "आप जो गेम खेल रहे हैं उसे अपनी Discord प्रोफ़ाइल पर दिखाएँ।"
+
+msgid "Environment variable containing your Steam Web API key."
+msgstr "आपकी Steam Web API कुंजी वाला एनवायरनमेंट वेरिएबल।"
+
+msgid "Update Channel"
+msgstr "अपडेट चैनल"
+
+msgid "Prerelease"
+msgstr "प्री-रिलीज़"
+
+msgid "Automatic Updates"
+msgstr "स्वचालित अपडेट"
+
+msgid "Notify Only"
+msgstr "केवल सूचित करें"
+
+msgid "Check for system software updates over the Internet."
+msgstr "इंटरनेट के माध्यम से सिस्टम सॉफ़्टवेयर अपडेट की जांच करें।"
+
+msgid "Choose stable releases (Default) or beta prerelease builds."
+msgstr "स्थिर रिलीज़ (डिफ़ॉल्ट) या बीटा प्री-रिलीज़ बिल्ड चुनें।"
+
+msgid "Check for system software updates automatically in the background."
+msgstr "पृष्ठभूमि में स्वचालित रूप से सिस्टम सॉफ़्टवेयर अपडेट की जांच करें।"
+
+msgid "Checking for updates..."
+msgstr "अपडेट की जांच हो रही है..."
+
+msgid "The latest version of the system software is"
+msgstr "सिस्टम सॉफ़्टवेयर का नवीनतम संस्करण है"
+
+msgid "Data size:"
+msgstr "डेटा आकार:"
+
+msgid "Delta update"
+msgstr "डेल्टा अपडेट"
+
+msgid "Full package"
+msgstr "पूर्ण पैकेज"
+
+msgid "Do you want to download and install this update?"
+msgstr "क्या आप इस अपडेट को डाउनलोड और इंस्टॉल करना चाहते हैं?"
+
+msgid "System Software Version"
+msgstr "सिस्टम सॉफ़्टवेयर संस्करण"
+
+msgid "Downloading..."
+msgstr "डाउनलोड हो रहा है..."
+
+msgid "Verifying update data..."
+msgstr "अपडेट डेटा सत्यापित किया जा रहा है..."
+
+msgid "Applying delta patch..."
+msgstr "डेल्टा पैच लागू किया जा रहा है..."
+
+msgid "Installing..."
+msgstr "इंस्टॉल हो रहा है..."
+
+msgid "Do not turn off the system."
+msgstr "सिस्टम को बंद न करें।"
+
+msgid "The system software update is complete.\nThe system will restart to apply the update."
+msgstr "सिस्टम सॉफ़्टवेयर अपडेट पूरा हो गया है।\nअपडेट लागू करने के लिए सिस्टम पुनः आरंभ होगा।"
+
+msgid "Restart Now"
+msgstr "अभी पुनः आरंभ करें"
+
+msgid "Later"
+msgstr "बाद में"
+
+msgid "A new system software update is available."
+msgstr "एक नया सिस्टम सॉफ़्टवेयर अपडेट उपलब्ध है।"
+
+msgid "An error occurred while checking for updates.\n(8002F14E)"
+msgstr "अपडेट की जांच करते समय एक त्रुटि हुई।\n(8002F14E)"
+
+msgid "An error occurred during the update operation.\n(8002F157)"
+msgstr "अपडेट संचालन के दौरान एक त्रुटि हुई।\n(8002F157)"
+
+msgid "The update package has been downloaded to:"
+msgstr "अपडेट पैकेज यहाँ डाउनलोड किया गया है:"
+
+msgid "Install this package to complete the update."
+msgstr "अपडेट पूरा करने के लिए इस पैकेज को इंस्टॉल करें।"
+
+msgid "Screenshot saved"
+msgstr "स्क्रीनशॉट सहेजा गया"
+
+msgid "Discord Chat & Voice"
+msgstr "Discord चैट और वॉइस"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "OpenXMB में टेक्स्ट और वॉइस चैनल"
+
+msgid "Steam Chat & Voice"
+msgstr "Steam चैट और वॉइस"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Steam संदेश, समूह और वॉइस चैट"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "चैट और वॉइस खोलें (वेब)"
+
+msgid "Open in XMB Browser"
+msgstr "XMB ब्राउज़र में खोलें"
+
+msgid "Open Desktop App"
+msgstr "डेस्कटॉप ऐप खोलें"
+
+msgid "Remote Play"
+msgstr "रिमोट प्ले"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Sunshine होस्ट"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Sunshine में OpenXMB जोड़ें"
+
+msgid "Registered Devices"
+msgstr "पंजीकृत डिवाइस"
+
+msgid "Frame Rate"
+msgstr "फ़्रेम दर"
+
+msgid "Video Bitrate"
+msgstr "वीडियो बिटरेट"
+
+msgid "Video Codec"
+msgstr "वीडियो कोडेक"
+
+msgid "Controller Passthrough"
+msgstr "कंट्रोलर पासथ्रू"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "रिमोट प्ले के लिए Moonlight आवश्यक है"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "इस सुविधा का उपयोग करने के लिए आपको Moonlight डाउनलोड और इंस्टॉल करना होगा।"
+
+msgid "Do you want to download it now?"
+msgstr "क्या आप इसे अभी डाउनलोड करना चाहते हैं?"
+
+msgid "Downloading Moonlight..."
+msgstr "Moonlight डाउनलोड हो रहा है..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight रिमोट प्ले"
+
+msgid "Enter the following number on the host PC:"
+msgstr "होस्ट पीसी पर निम्न संख्या दर्ज करें:"
+
+msgid "Waiting for host confirmation..."
+msgstr "होस्ट की पुष्टि की प्रतीक्षा है..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Moonlight से कनेक्ट करने के लिए होस्ट पीसी चुनें"
+
+msgid "Add Host PC"
+msgstr "होस्ट पीसी जोड़ें"
+
+msgid "Paired"
+msgstr "पेयर्ड"
+
+msgid "Not paired"
+msgstr "पेयर्ड नहीं"
+
+msgid "Pair Device"
+msgstr "डिवाइस पेयर करें"
+
+msgid "Stream via Moonlight"
+msgstr "Moonlight से स्ट्रीम करें"
+
+msgid "Loading applications..."
+msgstr "ऐप्लिकेशन लोड हो रहे हैं..."
+
+msgid "Applications"
+msgstr "ऐप्लिकेशन"
+
+msgid "Host IP Address or Hostname"
+msgstr "होस्ट IP पता या होस्टनाम"

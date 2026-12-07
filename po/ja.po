@@ -5071,3 +5071,731 @@ msgstr "取り込み用フォルダー"
 
 msgid "Preset:"
 msgstr "プリセット:"
+
+# Initial setup prompts, navigation and save errors.
+
+msgid "Initial Setup"
+msgstr "初期設定"
+
+msgid "Select a language."
+msgstr "言語を選択してください。"
+
+msgid "Select a time zone."
+msgstr "タイムゾーンを選択してください。"
+
+msgid "Set the time and date."
+msgstr "日付と時刻を設定してください。"
+
+msgid "Enter your user name."
+msgstr "ユーザー名を入力してください。"
+
+msgid "Finish initial setup."
+msgstr "初期設定を完了してください。"
+
+msgid "Press Enter to finish initial setup."
+msgstr "Enterキーを押して初期設定を完了してください。"
+
+msgid "Automatically adjust for daylight saving time"
+msgstr "サマータイムに自動で切り替える"
+
+msgid "Use the system clock automatically"
+msgstr "システムの時計を自動的に使用する"
+
+msgid "Use up and down to select. Press right to continue."
+msgstr "上下で選択します。右を押すと次に進みます。"
+
+msgid "Select a time zone or adjust daylight saving. Press right to continue."
+msgstr "タイムゾーンを選択するか、サマータイムを設定します。右を押すと次に進みます。"
+
+msgid "Use up and down to adjust values; left and right select fields."
+msgstr "上下で値を変更し、左右で項目を選択します。"
+
+msgid "Edit the date and time or use the system clock. Press right to continue."
+msgstr "日付と時刻を編集するか、システムの時計を使用します。右を押すと次に進みます。"
+
+msgid "Edit the user name, or press right to continue."
+msgstr "ユーザー名を編集するか、右を押して次に進んでください。"
+
+msgid "Finish initial setup?"
+msgstr "初期設定を完了しますか？"
+
+msgid "Your choices will be saved for OpenXMB."
+msgstr "選択した内容をOpenXMBに保存します。"
+
+msgid "Region"
+msgstr "地域"
+
+msgid "Daylight saving"
+msgstr "サマータイム"
+
+msgid "Toggle"
+msgstr "切り替え"
+
+msgid "This time zone does not observe daylight saving time."
+msgstr "このタイムゾーンではサマータイムを実施していません。"
+
+msgid "Daylight saving rules are unavailable."
+msgstr "サマータイムの規則を利用できません。"
+
+msgid "No time zone is available."
+msgstr "利用できるタイムゾーンがありません。"
+
+msgid "Could not save settings. Please try again."
+msgstr "設定を保存できませんでした。もう一度お試しください。"
+
+msgid "Could not save OpenXMB settings. Check that the profile folder is writable, then try again."
+msgstr "OpenXMBの設定を保存できませんでした。プロフィールフォルダーに書き込みできることを確認して、もう一度お試しください。"
+
+msgid "This local time is skipped or repeated by daylight saving. Choose a different time or turn off automatic daylight saving."
+msgstr "サマータイムの切り替えにより、この現地時刻は存在しないか、2回発生します。別の時刻を選ぶか、サマータイムの自動切り替えをオフにしてください。"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {right} to continue."
+msgstr "{up}と{down}で選択します。{right}を押すと次へ進みます。"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {extra} to adjust daylight saving time. Press {right} to continue."
+msgstr "{up}と{down}で選択します。{extra}を押すとサマータイムを調整できます。{right}を押すと次へ進みます。"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to adjust daylight saving time. Press {extra} to return to the time zone list."
+msgstr "{ok}を押すとサマータイムを調整できます。{extra}を押すとタイムゾーンの一覧に戻ります。"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to adjust the setting value and use {left} and {right} to select setting items. Press {ok} to accept your selections."
+msgstr "{up}と{down}で設定値を調整し、{left}と{right}で設定項目を選択します。{ok}を押すと選択内容を確定します。"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to set the date and time. Press {extra} to set automatically. Press {right} to continue."
+msgstr "{ok}を押すと日付と時刻を設定できます。{extra}を押すと自動設定します。{right}を押すと次へ進みます。"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to enter a user name. Press {right} to continue."
+msgstr "{ok}を押すとユーザー名を入力できます。{right}を押すと次へ進みます。"
+
+
+msgid "Credits"
+msgstr "クレジット"
+
+msgid "Audio CD"
+msgstr "オーディオCD"
+
+msgid "Eject"
+msgstr "取り出す"
+
+msgid "DVD Video"
+msgstr "DVDビデオ"
+
+msgid "Blu-ray Disc"
+msgstr "Blu-rayディスク"
+
+msgid "AM"
+msgstr "午前"
+
+msgid "PM"
+msgstr "午後"
+
+msgid "Libretro Cores"
+msgstr "libretro コア"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "libretro のビルドボットからダウンロード中"
+
+msgid "Preparing"
+msgstr "準備中"
+
+msgid "Downloading"
+msgstr "ダウンロード中"
+
+msgid "Verifying"
+msgstr "確認中"
+
+msgid "Installing"
+msgstr "インストール中"
+
+msgid "{} is ready."
+msgstr "{} の準備ができました。"
+
+msgid "Choose the game again to start it."
+msgstr "もう一度ゲームを選ぶと起動します。"
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "ダウンロードを完了できませんでした。インストール済みのコアはそのまま残されています。"
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "libretro のビルドボットには、このシステム向けにこのゲームでダウンロードできるコアがありません。RetroArch にコアをインストールするか、ゲームの設定で選択してください。"
+
+msgid "Download Core"
+msgstr "コアをダウンロード"
+
+msgid "Not Now"
+msgstr "今はしない"
+
+msgid "Download"
+msgstr "ダウンロード"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "{} を公式の libretro ビルドボットから OpenXMB 専用のコアフォルダにダウンロードしますか？ビルドボットのファイルには署名がありません。RetroArch でインストールしたコアは変更されません。"
+
+msgid "Update Cores"
+msgstr "コアを更新"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB はまだコアをダウンロードしていません。コアが必要なゲームで「コアをダウンロード」を選んでください。"
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "OpenXMB が以前ダウンロードしたコアを最新ビルドに更新します。"
+
+msgid "No download is available for this core on this system."
+msgstr "このシステム向けのこのコアのダウンロードはありません。"
+
+msgid "The core download failed."
+msgstr "コアのダウンロードに失敗しました。"
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "フォルダーの一つに対する新しいカテゴリーです。"
+
+msgid "About Me"
+msgstr "自分について"
+
+msgid "Add Folder"
+msgstr "フォルダーを追加"
+
+msgid "Add Friend"
+msgstr "フレンドを追加"
+
+msgid "Add Game"
+msgstr "ゲームを追加"
+
+msgid "Add RPCS3 Folders"
+msgstr "RPCS3 フォルダーを追加"
+
+msgid "Add Section"
+msgstr "セクションを追加"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "インストールされた RPCS3 のゲームフォルダーを追加します。"
+
+msgid "Artwork"
+msgstr "アートワーク"
+
+msgid "Avatar Image"
+msgstr "アバター画像"
+
+msgid "Avatar image file"
+msgstr "アバター画像ファイル"
+
+msgid "Background Image"
+msgstr "背景画像"
+
+msgid "Background image file"
+msgstr "背景画像ファイル"
+
+msgid "Category"
+msgstr "カテゴリー"
+
+msgid "Category name"
+msgstr "カテゴリー名"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "プログラム、その引数、アートワークを選択します。"
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "既存のプログラムファイルを選択するか、空のままにすると自動で検索します。"
+
+msgid "Core"
+msgstr "コア"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "コアファイルまたは名前（空欄のままにするとファイルの種類で選択）"
+
+msgid "Current User"
+msgstr "現在のユーザー"
+
+msgid "Delete this friend?"
+msgstr "このフレンドを削除しますか?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "このセクションを削除しますか?フォルダーとそのファイルは残ります。"
+
+msgid "Delete this user? Their data will be archived."
+msgstr "このユーザーを削除しますか?データはアーカイブされます。"
+
+msgid "Emulators found on this computer."
+msgstr "このコンピューターで見つかったエミュレーター。"
+
+msgid "Enter a year from 0 to 9999."
+msgstr "0 から 9999 までの年を入力してください。"
+
+msgid "Error"
+msgstr "エラー"
+
+msgid "Executable file or command"
+msgstr "実行ファイルまたはコマンド"
+
+msgid "Favourite"
+msgstr "お気に入り"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "ゲームを検索するフォルダー。ゲームが移動されることはありません。"
+
+msgid "Friend's name"
+msgstr "フレンドの名前"
+
+msgid "Game Content"
+msgstr "ゲームコンテンツ"
+
+msgid "Game Folders"
+msgstr "ゲームフォルダー"
+
+msgid "Game Runners"
+msgstr "ゲームランナー"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "ゲームコンテンツファイル（不要なコアは空欄のまま）"
+
+msgid "Game content file or Steam app ID"
+msgstr "ゲームコンテンツファイルまたは Steam アプリ ID"
+
+msgid "Game folder"
+msgstr "ゲームフォルダー"
+
+msgid "Icon Image"
+msgstr "アイコン画像"
+
+msgid "Icon image file"
+msgstr "アイコン画像ファイル"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "ゲームの画像、ご自身のファイル、または SteamGridDB の画像。"
+
+msgid "Kept on this computer only."
+msgstr "このコンピューターにのみ保存されます。"
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "このコンピューターにのみ保存されます。送信されることはありません。"
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "キーボード：矢印キー、Z X A S。F5 で保存、F8 で読み込み。"
+
+msgid "Launch Arguments"
+msgstr "起動引数"
+
+msgid "Libretro Core"
+msgstr "Libretro コア"
+
+msgid "Look for discs again."
+msgstr "ディスクを再検索します。"
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "ゲームフォルダーを検索します。何も起動されません。"
+
+msgid "Mounted disc folder or device"
+msgstr "マウントされたディスクのフォルダーまたはデバイス"
+
+msgid "No Disc"
+msgstr "ディスクなし"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "RPCS3 のデータフォルダーが見つかりませんでした。ゲームフォルダーを手動で追加してください。"
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "オーディオ CD、DVD、Blu-ray は見つかりませんでした。"
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "Libretro コアが見つかりませんでした。ゲームのオプションからダウンロードするか、RetroArch でコアをインストールしてください。"
+
+msgid "No playable disc structure was found at that location."
+msgstr "その場所に再生可能なディスク構造が見つかりませんでした。"
+
+msgid "Not Selected"
+msgstr "未選択"
+
+msgid "Offline"
+msgstr "オフライン"
+
+msgid "Online"
+msgstr "オンライン"
+
+msgid "Online ID"
+msgstr "オンライン ID"
+
+msgid "Open Disc Folder or Device"
+msgstr "ディスクフォルダーまたはデバイスを開く"
+
+msgid "Presence"
+msgstr "プレゼンス"
+
+msgid "Preview Music"
+msgstr "音楽のプレビュー"
+
+msgid "Preview Video"
+msgstr "動画のプレビュー"
+
+msgid "Preview music file"
+msgstr "音楽プレビューファイル"
+
+msgid "Preview video file"
+msgstr "動画プレビューファイル"
+
+msgid "Refresh Installed Cores"
+msgstr "インストール済みコアを更新"
+
+msgid "Release Year"
+msgstr "発売年"
+
+msgid "Release year"
+msgstr "発売年"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "このゲームをライブラリから削除しますか?ファイルは残ります。"
+
+msgid "Runner"
+msgstr "ランナー"
+
+msgid "Saves a picture of the desktop."
+msgstr "デスクトップの画像を保存します。"
+
+msgid "Search for Games"
+msgstr "ゲームを検索"
+
+msgid "Section Name"
+msgstr "セクション名"
+
+msgid "Section folder"
+msgstr "セクションフォルダー"
+
+msgid "Section icon image file"
+msgstr "セクションのアイコン画像ファイル"
+
+msgid "Start"
+msgstr "スタート"
+
+msgid "Start at Login"
+msgstr "ログイン時に起動"
+
+msgid "Steam App ID"
+msgstr "Steam アプリ ID"
+
+msgid "Stop searching this folder for games?"
+msgstr "このフォルダーのゲーム検索を停止しますか?"
+
+msgid "Switch to This User"
+msgstr "このユーザーに切り替える"
+
+msgid "Take Screenshot"
+msgstr "スクリーンショットを撮る"
+
+msgid "The core is running in its own window."
+msgstr "コアは独自のウィンドウで実行されています。"
+
+msgid "The folder and its files are kept."
+msgstr "フォルダーとそのファイルは残ります。"
+
+msgid "The game's files are kept."
+msgstr "ゲームのファイルは残ります。"
+
+msgid "The setting could not be saved."
+msgstr "設定を保存できませんでした。"
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "ユーザーのデータはアーカイブされます。常に 1 人のユーザーが残ります。"
+
+msgid "This item no longer exists."
+msgstr "この項目は存在しません。"
+
+msgid "Working Folder"
+msgstr "作業フォルダー"
+
+msgid "Working folder"
+msgstr "作業フォルダー"
+
+msgid "cores found"
+msgstr "コアが見つかりました"
+
+msgid "games were added."
+msgstr "ゲームが追加されました。"
+
+# Friends
+msgid "Join Game"
+msgstr "ゲームに参加"
+
+msgid "Loading your Steam friends..."
+msgstr "Steamのフレンドを読み込んでいます..."
+
+msgid "Send Message"
+msgstr "メッセージを送る"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "Steamのフレンドを表示するには、Steam Web APIキーを設定してください。"
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Steamのフレンド"
+
+msgid "Steam must be installed to do this."
+msgstr "この操作にはSteamのインストールが必要です。"
+
+msgid "View Profile"
+msgstr "プロフィールを見る"
+
+msgid "You have no Steam friends yet."
+msgstr "Steamのフレンドはまだいません。"
+
+msgid "Could not connect to Steam."
+msgstr "Steamに接続できませんでした。"
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "Steamのフレンドを表示するには、このコンピューターでSteamにサインインしてください。"
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "Steamのフレンドリストが非公開になっています。Steamプロフィールのプライバシー設定で公開してください。"
+
+msgid "Steam rejected the Web API key."
+msgstr "SteamがWeb APIキーを拒否しました。"
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steamが混み合っています。OpenXMBはまもなく再試行します。"
+
+msgid "In Game: {0}"
+msgstr "ゲーム中：{0}"
+
+msgid "In Game"
+msgstr "ゲーム中"
+
+msgid "Busy"
+msgstr "取り込み中"
+
+msgid "Away"
+msgstr "離席中"
+
+msgid "Last online {0} min. ago"
+msgstr "最終オンライン：{0}分前"
+
+msgid "Last online {0} hr. ago"
+msgstr "最終オンライン：{0}時間前"
+
+msgid "Last online {0} days ago"
+msgstr "最終オンライン：{0}日前"
+
+msgid "{0} is now online."
+msgstr "{0}さんがオンラインになりました。"
+
+msgid "{0} started {1}."
+msgstr "{0}さんが{1}を始めました。"
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "Steamのフレンドを表示するには、このコンピューターでSteamにサインインし、環境変数{0}にSteam Web APIキーを設定してから、OpenXMBを再起動してください。"
+
+msgid "Notifications"
+msgstr "通知"
+
+msgid "Messages Only"
+msgstr "メッセージのみ"
+
+msgid "Notifications During Games"
+msgstr "ゲーム中の通知"
+
+msgid "Discord Status"
+msgstr "Discordのステータス"
+
+msgid "Steam API Key Variable"
+msgstr "Steam APIキーの環境変数"
+
+msgid "Show a notice when a friend comes online or starts a game."
+msgstr "フレンドがオンラインになったときやゲームを始めたときに通知します。"
+
+msgid "Show friend notices while you are playing a game."
+msgstr "ゲーム中もフレンドの通知を表示します。"
+
+msgid "Show the game you are playing on your Discord profile."
+msgstr "プレイ中のゲームをDiscordのプロフィールに表示します。"
+
+msgid "Environment variable containing your Steam Web API key."
+msgstr "Steam Web APIキーを格納している環境変数です。"
+
+msgid "Update Channel"
+msgstr "アップデートチャンネル"
+
+msgid "Prerelease"
+msgstr "プレリリース"
+
+msgid "Automatic Updates"
+msgstr "自動アップデート"
+
+msgid "Notify Only"
+msgstr "通知のみ"
+
+msgid "Check for system software updates over the Internet."
+msgstr "インターネット経由でシステムソフトウェアのアップデートを確認します。"
+
+msgid "Choose stable releases (Default) or beta prerelease builds."
+msgstr "安定版（デフォルト）またはベータ版のプレリリースを選択します。"
+
+msgid "Check for system software updates automatically in the background."
+msgstr "バックグラウンドでシステムソフトウェアのアップデートを自動的に確認します。"
+
+msgid "Checking for updates..."
+msgstr "アップデートを確認しています..."
+
+msgid "The latest version of the system software is"
+msgstr "最新のシステムソフトウェアのバージョンは"
+
+msgid "Data size:"
+msgstr "データサイズ："
+
+msgid "Delta update"
+msgstr "差分アップデート"
+
+msgid "Full package"
+msgstr "完全パッケージ"
+
+msgid "Do you want to download and install this update?"
+msgstr "このアップデートをダウンロードしてインストールしますか？"
+
+msgid "System Software Version"
+msgstr "システムソフトウェア バージョン"
+
+msgid "Downloading..."
+msgstr "ダウンロード中..."
+
+msgid "Verifying update data..."
+msgstr "アップデートデータを確認しています..."
+
+msgid "Applying delta patch..."
+msgstr "差分パッチを適用しています..."
+
+msgid "Installing..."
+msgstr "インストール中..."
+
+msgid "Do not turn off the system."
+msgstr "本体の電源を切らないでください。"
+
+msgid "The system software update is complete.\nThe system will restart to apply the update."
+msgstr "システムソフトウェアのアップデートが完了しました。\nアップデートを適用するため、システムを再起動します。"
+
+msgid "Restart Now"
+msgstr "今すぐ再起動"
+
+msgid "Later"
+msgstr "あとで"
+
+msgid "A new system software update is available."
+msgstr "新しいシステムソフトウェアのアップデートがあります。"
+
+msgid "An error occurred while checking for updates.\n(8002F14E)"
+msgstr "アップデートの確認中にエラーが発生しました。\n(8002F14E)"
+
+msgid "An error occurred during the update operation.\n(8002F157)"
+msgstr "アップデート処理中にエラーが発生しました。\n(8002F157)"
+
+msgid "The update package has been downloaded to:"
+msgstr "アップデートパッケージのダウンロード先："
+
+msgid "Install this package to complete the update."
+msgstr "アップデートを完了するには、このパッケージをインストールしてください。"
+
+msgid "Screenshot saved"
+msgstr "スクリーンショットを保存しました"
+
+msgid "Discord Chat & Voice"
+msgstr "Discord チャット・ボイス"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "OpenXMB でテキスト・ボイスチャンネルを利用"
+
+msgid "Steam Chat & Voice"
+msgstr "Steam チャット・ボイス"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Steam メッセージ・グループ・ボイスチャット"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "チャット・ボイスを開く（Web）"
+
+msgid "Open in XMB Browser"
+msgstr "XMB ブラウザーで開く"
+
+msgid "Open Desktop App"
+msgstr "デスクトップアプリを開く"
+
+msgid "Remote Play"
+msgstr "リモートプレイ"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Sunshine ホスト"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Sunshine に OpenXMB を追加"
+
+msgid "Registered Devices"
+msgstr "登録済み機器"
+
+msgid "Frame Rate"
+msgstr "フレームレート"
+
+msgid "Video Bitrate"
+msgstr "ビデオビットレート"
+
+msgid "Video Codec"
+msgstr "ビデオコーデック"
+
+msgid "Controller Passthrough"
+msgstr "コントローラーパススルー"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "リモートプレイには Moonlight が必要です"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "この機能を使うには Moonlight をダウンロードしてインストールする必要があります。"
+
+msgid "Do you want to download it now?"
+msgstr "今すぐダウンロードしますか？"
+
+msgid "Downloading Moonlight..."
+msgstr "Moonlight をダウンロード中..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight リモートプレイ"
+
+msgid "Enter the following number on the host PC:"
+msgstr "ホスト PC に次の番号を入力してください："
+
+msgid "Waiting for host confirmation..."
+msgstr "ホストの確認を待っています..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Moonlight で接続するホスト PC を選択"
+
+msgid "Add Host PC"
+msgstr "ホスト PC を追加"
+
+msgid "Paired"
+msgstr "ペアリング済み"
+
+msgid "Not paired"
+msgstr "未ペアリング"
+
+msgid "Pair Device"
+msgstr "機器をペアリング"
+
+msgid "Stream via Moonlight"
+msgstr "Moonlight でストリーミング"
+
+msgid "Loading applications..."
+msgstr "アプリケーションを読み込み中..."
+
+msgid "Applications"
+msgstr "アプリケーション"
+
+msgid "Host IP Address or Hostname"
+msgstr "ホストの IP アドレスまたはホスト名"

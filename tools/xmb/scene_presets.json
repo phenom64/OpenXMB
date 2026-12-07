@@ -4,7 +4,7 @@
   "defaults": {
     "width": 1920,
     "height": 1080,
-    "frames": 4,
+    "frames": 60,
     "fixed_unix_seconds": 1781524800,
     "fixed_wave_seconds": 4.0,
     "background_type": "original",
@@ -14,6 +14,16 @@
     "max_fps": 30
   },
   "scenes": {
+    "chat-settings": {
+      "description": "Chat Settings with the friend notification and Discord status rows",
+      "pattern": "chat-settings-{:05d}.png",
+      "env": {"OPENXMB_INITIAL_CATEGORY": "settings", "OPENXMB_INITIAL_SETTINGS_MENU": "category.settings.desktop.Chat", "OPENXMB_INITIAL_SETTINGS_SELECTION": "3"}
+    },
+    "friends": {
+      "description": "Friends column with the made-up Steam friends in tests/fixtures/friends (set OPENXMB_FRIENDS_FIXTURE to that directory)",
+      "pattern": "friends-{:05d}.png",
+      "env": {"OPENXMB_INITIAL_CATEGORY": "friends"}
+    },
     "root": {
       "description": "Users root after boot complete, Original theme, June afternoon",
       "pattern": "root-{:05d}.png",
@@ -22,12 +32,12 @@
       }
     },
     "settings": {
-      "description": "Settings category, System Settings focused (catalog index 5)",
+      "description": "Settings category, System Settings focused (catalog index 4 in the PS3 root order)",
       "pattern": "settings-{:05d}.png",
       "env": {
         "OPENXMB_INITIAL_CATEGORY": "settings",
         "OPENXMB_INITIAL_SETTINGS_MENU": "category.settings",
-        "OPENXMB_INITIAL_SETTINGS_SELECTION": "5"
+        "OPENXMB_INITIAL_SETTINGS_SELECTION": "4"
       }
     },
     "theme": {
@@ -46,6 +56,229 @@
         "OPENXMB_INITIAL_SETTINGS_MENU": "category.settings.theme.settings",
         "OPENXMB_INITIAL_SETTINGS_SELECTION": "0",
         "OPENXMB_OPEN_INITIAL_SETTINGS_CHOICE": "1"
+      }
+    },
+    "playlist-message": {
+      "description": "Music root, Create Playlist activated: name message settles (flow capture)",
+      "pattern": "playlist-message-{:05d}.png",
+      "frames": 150,
+      "env": {
+        "OPENXMB_INITIAL_CATEGORY": "music",
+        "OPENXMB_HARNESS_ACTIONS": "2.5:down;3.5:ok"
+      }
+    },
+    "playlist-keyboard": {
+      "description": "Playlist name message, then the name field opens the on-screen keyboard (flow capture)",
+      "pattern": "playlist-keyboard-{:05d}.png",
+      "frames": 210,
+      "env": {
+        "OPENXMB_INITIAL_CATEGORY": "music",
+        "OPENXMB_HARNESS_ACTIONS": "2.5:down;3.5:ok;5.0:ok"
+      }
+    },
+    "playlist-keyboard-accept": {
+      "description": "Playlist keyboard accepted with START: returns to the name message with the field kept (flow capture)",
+      "pattern": "playlist-keyboard-accept-{:05d}.png",
+      "frames": 240,
+      "env": {
+        "OPENXMB_INITIAL_CATEGORY": "music",
+        "OPENXMB_HARNESS_ACTIONS": "2.5:down;3.5:ok;5.0:ok;6.6:start"
+      }
+    },
+    "playlist-cancel": {
+      "description": "Playlist keyboard cancelled, then the message backed out to the submenu (flow capture)",
+      "pattern": "playlist-cancel-{:05d}.png",
+      "frames": 270,
+      "env": {
+        "OPENXMB_INITIAL_CATEGORY": "music",
+        "OPENXMB_HARNESS_ACTIONS": "2.5:down;3.5:ok;5.0:ok;6.6:cancel;7.6:cancel"
+      }
+    },
+    "users-options": {
+      "description": "Users > *User with the Triangle options panel open (flow capture)",
+      "pattern": "users-options-{:05d}.png",
+      "frames": 150,
+      "env": {
+        "OPENXMB_INITIAL_CATEGORY": "users",
+        "OPENXMB_HARNESS_ACTIONS": "2.4:options"
+      }
+    },
+    "users-information": {
+      "description": "Users > *User > Triangle > Information screen with avatar focus (flow capture)",
+      "pattern": "users-information-{:05d}.png",
+      "frames": 170,
+      "env": {
+        "OPENXMB_INITIAL_CATEGORY": "users",
+        "OPENXMB_HARNESS_ACTIONS": "2.4:options;3.4:ok"
+      }
+    },
+    "users-name-keyboard": {
+      "description": "Information screen, user name field, keyboard, then right-stick repositioning (flow capture)",
+      "pattern": "users-name-keyboard-{:05d}.png",
+      "frames": 250,
+      "env": {
+        "OPENXMB_INITIAL_CATEGORY": "users",
+        "OPENXMB_HARNESS_ACTIONS": "2.4:options;3.4:ok;4.4:down;5.0:ok;6.4:rs=0,-1;6.65:rs=0,0",
+        "OPENXMB_HARNESS_FRAME_SECONDS": "0.1"
+      }
+    },
+    "settings-keyboard": {
+      "description": "System Settings > System Name text entry over the crossbar (Internet Search context analogue)",
+      "pattern": "settings-keyboard-{:05d}.png",
+      "frames": 150,
+      "env": {
+        "OPENXMB_INITIAL_SETTINGS_MENU": "category.settings.desktop.System",
+        "OPENXMB_INITIAL_SETTINGS_SELECTION": "0",
+        "OPENXMB_OPEN_INITIAL_SETTINGS_CHOICE": "1"
+      }
+    },
+    "network": {
+      "description": "Network category: Internet Browser with the WWW icon",
+      "pattern": "network-{:05d}.png",
+      "env": {
+        "OPENXMB_INITIAL_CATEGORY": "network"
+      }
+    },
+    "tv-services": {
+      "description": "TV/Video Services category (duplicate browser removed)",
+      "pattern": "tv-services-{:05d}.png",
+      "env": {
+        "OPENXMB_INITIAL_CATEGORY": "tv"
+      }
+    },
+    "setup-brand": {
+      "description": "Initial Setup brand against the PS3 setup reference",
+      "pattern": "setup-brand-{:05d}.png",
+      "frames": 60,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "brand",
+        "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
+      }
+    },
+    "setup-company": {
+      "description": "Initial Setup company against the PS3 setup reference",
+      "pattern": "setup-company-{:05d}.png",
+      "frames": 60,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "company",
+        "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
+      }
+    },
+    "setup-language": {
+      "description": "Initial Setup language against the PS3 setup reference",
+      "pattern": "setup-language-{:05d}.png",
+      "frames": 60,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "language",
+        "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
+      }
+    },
+    "setup-time-zone": {
+      "description": "Initial Setup time-zone against the PS3 setup reference",
+      "pattern": "setup-time-zone-{:05d}.png",
+      "frames": 60,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "time-zone",
+        "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
+      }
+    },
+    "setup-date-time": {
+      "description": "Initial Setup date-time against the PS3 setup reference",
+      "pattern": "setup-date-time-{:05d}.png",
+      "frames": 60,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "date-time",
+        "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
+      }
+    },
+    "setup-name": {
+      "description": "Initial Setup name against the PS3 setup reference",
+      "pattern": "setup-name-{:05d}.png",
+      "frames": 60,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "name",
+        "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
+      }
+    },
+    "setup-summary": {
+      "description": "Initial Setup summary against the PS3 setup reference",
+      "pattern": "setup-summary-{:05d}.png",
+      "frames": 60,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "summary",
+        "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
+      }
+    },
+    "setup-confirmation": {
+      "description": "Initial Setup confirmation against the PS3 setup reference",
+      "pattern": "setup-confirmation-{:05d}.png",
+      "frames": 60,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "confirmation",
+        "OPENXMB_FIXED_SETUP_SECONDS": "1.2"
+      }
+    },
+    "setup-date-edit": {
+      "description": "Initial Setup active date segment",
+      "pattern": "setup-date-edit-{:05d}.png",
+      "frames": 60,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "date-time",
+        "OPENXMB_SETUP_EDIT": "1"
+      }
+    },
+    "setup-time-zone-de": {
+      "description": "Initial Setup live language change to de",
+      "pattern": "setup-time-zone-de-{:05d}.png",
+      "frames": 20,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "language",
+        "OPENXMB_HARNESS_ACTIONS": "0:down;0:right"
+      }
+    },
+    "setup-time-zone-fr": {
+      "description": "Initial Setup live language change to fr",
+      "pattern": "setup-time-zone-fr-{:05d}.png",
+      "frames": 20,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "language",
+        "OPENXMB_HARNESS_ACTIONS": "0:down;0:down;0:right"
+      }
+    },
+    "setup-time-zone-hi": {
+      "description": "Initial Setup live language change to hi",
+      "pattern": "setup-time-zone-hi-{:05d}.png",
+      "frames": 20,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "language",
+        "OPENXMB_HARNESS_ACTIONS": "0:down;0:down;0:down;0:right"
+      }
+    },
+    "setup-language-fr": {
+      "description": "French setup keeps language choices in their native names",
+      "pattern": "setup-language-fr-{:05d}.png",
+      "frames": 60,
+      "env": {"OPENXMB_SETUP_PAGE": "language", "OPENXMB_HARNESS_ACTIONS": "0:down;0:down"}
+    },
+    "setup-language-autonyms": {
+      "description": "Mixed CJK language names with the original theme font",
+      "pattern": "setup-language-autonyms-{:05d}.png",
+      "frames": 60,
+      "env": {"OPENXMB_SETUP_PAGE": "language", "OPENXMB_HARNESS_ACTIONS": "0:down;0:down;0:down;0:down;0:down;0:down;0:down"}
+    },
+    "setup-date-edit-fr": {
+      "description": "French date editor with binding-aware inline controls",
+      "pattern": "setup-date-edit-fr-{:05d}.png",
+      "frames": 20,
+      "env": {"OPENXMB_SETUP_PAGE": "language", "OPENXMB_HARNESS_ACTIONS": "0:down;0:down;0:right;0:right;0:ok"}
+    },
+    "setup-time-zone-ja": {
+      "description": "Initial Setup live language change to ja",
+      "pattern": "setup-time-zone-ja-{:05d}.png",
+      "frames": 20,
+      "env": {
+        "OPENXMB_SETUP_PAGE": "language",
+        "OPENXMB_HARNESS_ACTIONS": "0:down;0:down;0:down;0:down;0:down;0:down;0:down;0:right"
       }
     }
   }

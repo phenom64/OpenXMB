@@ -111,7 +111,12 @@ export namespace config
                 }
                 return exe_directory / std::string(constants::locale_directory);
             }();
+            // Play stays packaged: it is the Theme Settings alternative and the
+            // PreludeWGL is the current default typeface; Console Square and Play
+            // remain bundled alternatives, with Play also serving as first Latin fallback.
             std::filesystem::path fallback_font = asset_directory / "Play-Regular.ttf";
+            std::filesystem::path console_square_font = asset_directory / "ConsoleSquare-Regular.otf";
+            std::filesystem::path default_font = asset_directory / "PreludeWGL-Medium.ttf";
 
             vk::PresentModeKHR      preferredPresentMode = vk::PresentModeKHR::eFifoRelaxed; //aka VSync
             vk::SampleCountFlagBits sampleCount = vk::SampleCountFlagBits::e4; // aka Anti-aliasing
@@ -168,12 +173,13 @@ export namespace config
             bool controllerAnalogStick = true;
             double controllerCursorSpeed = 1.0;
 
-            std::string controllerType;
+            std::string controllerType = "auto";
 
             std::map<std::string, std::filesystem::path> themeIcons;
             std::map<std::string, std::filesystem::path> themeSounds;
             std::map<std::string, std::string> preferences;
             std::filesystem::path profileConfigPath;
+            bool initialSetupRequired = true;
             std::string preference(std::string_view key, std::string fallback={}) const {
                 const auto it=preferences.find(std::string(key));return it==preferences.end()?fallback:it->second;
             }
@@ -195,6 +201,7 @@ export namespace config
             void load();
             void reload();
             void save_config();
+            [[nodiscard]] bool save_config_checked();
             void addCallback(const std::string& key, std::function<void(const std::string&)> callback);
 
             void setSampleCount(vk::SampleCountFlagBits count);
@@ -252,7 +259,7 @@ export namespace config
             std::filesystem::path config_path_for_write() const;
             void resetThemeColourStrings();
             void load_from_json();
-            void save_to_json();
+            bool save_to_json();
     };
     inline class config CONFIG;
 }

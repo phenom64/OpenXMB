@@ -5071,3 +5071,731 @@ msgstr "待导入项目"
 
 msgid "Preset:"
 msgstr "预设："
+
+# Initial setup prompts, navigation and save errors.
+
+msgid "Initial Setup"
+msgstr "初始设置"
+
+msgid "Select a language."
+msgstr "请选择语言。"
+
+msgid "Select a time zone."
+msgstr "请选择时区。"
+
+msgid "Set the time and date."
+msgstr "请设置日期和时间。"
+
+msgid "Enter your user name."
+msgstr "请输入用户名。"
+
+msgid "Finish initial setup."
+msgstr "请完成初始设置。"
+
+msgid "Press Enter to finish initial setup."
+msgstr "按 Enter 键完成初始设置。"
+
+msgid "Automatically adjust for daylight saving time"
+msgstr "自动调整夏令时"
+
+msgid "Use the system clock automatically"
+msgstr "自动使用系统时钟"
+
+msgid "Use up and down to select. Press right to continue."
+msgstr "使用上、下方向选择。按右方向继续。"
+
+msgid "Select a time zone or adjust daylight saving. Press right to continue."
+msgstr "选择时区或调整夏令时。按右方向继续。"
+
+msgid "Use up and down to adjust values; left and right select fields."
+msgstr "使用上、下方向调整数值，使用左、右方向选择字段。"
+
+msgid "Edit the date and time or use the system clock. Press right to continue."
+msgstr "编辑日期和时间或使用系统时钟。按右方向继续。"
+
+msgid "Edit the user name, or press right to continue."
+msgstr "编辑用户名，或按右方向继续。"
+
+msgid "Finish initial setup?"
+msgstr "完成初始设置？"
+
+msgid "Your choices will be saved for OpenXMB."
+msgstr "您的选择将保存至 OpenXMB。"
+
+msgid "Region"
+msgstr "地区"
+
+msgid "Daylight saving"
+msgstr "夏令时"
+
+msgid "Toggle"
+msgstr "切换"
+
+msgid "This time zone does not observe daylight saving time."
+msgstr "此时区不实行夏令时。"
+
+msgid "Daylight saving rules are unavailable."
+msgstr "夏令时规则不可用。"
+
+msgid "No time zone is available."
+msgstr "没有可用的时区。"
+
+msgid "Could not save settings. Please try again."
+msgstr "无法保存设置。请重试。"
+
+msgid "Could not save OpenXMB settings. Check that the profile folder is writable, then try again."
+msgstr "无法保存 OpenXMB 设置。请确认个人配置文件夹可写入，然后重试。"
+
+msgid "This local time is skipped or repeated by daylight saving. Choose a different time or turn off automatic daylight saving."
+msgstr "由于夏令时调整，此本地时间会被跳过或重复。请选择其他时间，或关闭自动夏令时调整。"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {right} to continue."
+msgstr "使用 {up} 和 {down} 进行选择。按 {right} 继续。"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {extra} to adjust daylight saving time. Press {right} to continue."
+msgstr "使用 {up} 和 {down} 进行选择。按 {extra} 调整夏令时。按 {right} 继续。"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to adjust daylight saving time. Press {extra} to return to the time zone list."
+msgstr "按 {ok} 调整夏令时。按 {extra} 返回时区列表。"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to adjust the setting value and use {left} and {right} to select setting items. Press {ok} to accept your selections."
+msgstr "使用 {up} 和 {down} 调整设置值，使用 {left} 和 {right} 选择设置项。按 {ok} 确认所选设置。"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to set the date and time. Press {extra} to set automatically. Press {right} to continue."
+msgstr "按 {ok} 设置日期和时间。按 {extra} 自动设置。按 {right} 继续。"
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to enter a user name. Press {right} to continue."
+msgstr "按 {ok} 输入用户名。按 {right} 继续。"
+
+
+msgid "Credits"
+msgstr "制作人员"
+
+msgid "Audio CD"
+msgstr "音频 CD"
+
+msgid "Eject"
+msgstr "弹出"
+
+msgid "DVD Video"
+msgstr "DVD 视频"
+
+msgid "Blu-ray Disc"
+msgstr "蓝光光盘"
+
+msgid "AM"
+msgstr "上午"
+
+msgid "PM"
+msgstr "下午"
+
+msgid "Libretro Cores"
+msgstr "libretro 核心"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "正在从 libretro 构建服务器下载"
+
+msgid "Preparing"
+msgstr "正在准备"
+
+msgid "Downloading"
+msgstr "正在下载"
+
+msgid "Verifying"
+msgstr "正在验证"
+
+msgid "Installing"
+msgstr "正在安装"
+
+msgid "{} is ready."
+msgstr "{} 已就绪。"
+
+msgid "Choose the game again to start it."
+msgstr "请再次选择该游戏以启动。"
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "下载未能完成。已安装的核心保持不变。"
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "libretro 构建服务器上没有适用于此系统、可供该游戏下载的核心。请在 RetroArch 中安装核心，或在游戏设置中选择一个。"
+
+msgid "Download Core"
+msgstr "下载核心"
+
+msgid "Not Now"
+msgstr "暂不"
+
+msgid "Download"
+msgstr "下载"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "要从官方 libretro 构建服务器下载 {} 到 OpenXMB 自己的核心文件夹吗？构建服务器上的文件未经签名。通过 RetroArch 安装的核心不会被更改。"
+
+msgid "Update Cores"
+msgstr "更新核心"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB 尚未下载任何核心。请在需要核心的游戏上选择“下载核心”。"
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "将 OpenXMB 之前下载的核心更新到最新版本。"
+
+msgid "No download is available for this core on this system."
+msgstr "此系统上没有可下载的该核心。"
+
+msgid "The core download failed."
+msgstr "核心下载失败。"
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "为您的一个文件夹新建分类。"
+
+msgid "About Me"
+msgstr "关于我"
+
+msgid "Add Folder"
+msgstr "添加文件夹"
+
+msgid "Add Friend"
+msgstr "添加朋友"
+
+msgid "Add Game"
+msgstr "添加游戏"
+
+msgid "Add RPCS3 Folders"
+msgstr "添加 RPCS3 文件夹"
+
+msgid "Add Section"
+msgstr "添加版块"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "添加已安装 RPCS3 的游戏文件夹。"
+
+msgid "Artwork"
+msgstr "美术素材"
+
+msgid "Avatar Image"
+msgstr "头像图片"
+
+msgid "Avatar image file"
+msgstr "头像图片文件"
+
+msgid "Background Image"
+msgstr "背景图片"
+
+msgid "Background image file"
+msgstr "背景图片文件"
+
+msgid "Category"
+msgstr "分类"
+
+msgid "Category name"
+msgstr "分类名称"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "选择程序、其启动参数和美术素材。"
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "选择现有的程序文件，或留空以自动查找。"
+
+msgid "Core"
+msgstr "核心"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "核心文件或名称（留空则按文件类型选择）"
+
+msgid "Current User"
+msgstr "当前用户"
+
+msgid "Delete this friend?"
+msgstr "删除该朋友？"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "删除此版块？文件夹及其文件将被保留。"
+
+msgid "Delete this user? Their data will be archived."
+msgstr "删除此用户？其数据将被归档。"
+
+msgid "Emulators found on this computer."
+msgstr "在此计算机上找到的模拟器。"
+
+msgid "Enter a year from 0 to 9999."
+msgstr "请输入 0 到 9999 之间的年份。"
+
+msgid "Error"
+msgstr "错误"
+
+msgid "Executable file or command"
+msgstr "可执行文件或命令"
+
+msgid "Favourite"
+msgstr "收藏"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "用于搜索游戏的文件夹。游戏不会被移动。"
+
+msgid "Friend's name"
+msgstr "朋友的名称"
+
+msgid "Game Content"
+msgstr "游戏内容"
+
+msgid "Game Folders"
+msgstr "游戏文件夹"
+
+msgid "Game Runners"
+msgstr "游戏运行器"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "游戏内容文件（无需内容的核心请留空）"
+
+msgid "Game content file or Steam app ID"
+msgstr "游戏内容文件或 Steam 应用 ID"
+
+msgid "Game folder"
+msgstr "游戏文件夹"
+
+msgid "Icon Image"
+msgstr "图标图片"
+
+msgid "Icon image file"
+msgstr "图标图片文件"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "来自游戏的图片、您自己的文件或 SteamGridDB。"
+
+msgid "Kept on this computer only."
+msgstr "仅保存在此计算机上。"
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "仅保存在此计算机上，不会发送任何内容。"
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "键盘：方向键、Z X A S。F5 保存，F8 读取。"
+
+msgid "Launch Arguments"
+msgstr "启动参数"
+
+msgid "Libretro Core"
+msgstr "Libretro 核心"
+
+msgid "Look for discs again."
+msgstr "重新查找光盘。"
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "搜索您的游戏文件夹，不会启动任何内容。"
+
+msgid "Mounted disc folder or device"
+msgstr "已挂载的光盘文件夹或设备"
+
+msgid "No Disc"
+msgstr "无光盘"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "未找到 RPCS3 数据文件夹。请手动添加您的游戏文件夹。"
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "未找到音频 CD、DVD 或 Blu-ray。"
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "未找到 libretro 核心。请从游戏选项中下载，或使用 RetroArch 安装核心。"
+
+msgid "No playable disc structure was found at that location."
+msgstr "在该位置未找到可播放的光盘结构。"
+
+msgid "Not Selected"
+msgstr "未选择"
+
+msgid "Offline"
+msgstr "离线"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "Online ID"
+msgstr "在线 ID"
+
+msgid "Open Disc Folder or Device"
+msgstr "打开光盘文件夹或设备"
+
+msgid "Presence"
+msgstr "状态"
+
+msgid "Preview Music"
+msgstr "预览音乐"
+
+msgid "Preview Video"
+msgstr "预览视频"
+
+msgid "Preview music file"
+msgstr "音乐预览文件"
+
+msgid "Preview video file"
+msgstr "视频预览文件"
+
+msgid "Refresh Installed Cores"
+msgstr "刷新已安装核心"
+
+msgid "Release Year"
+msgstr "发行年份"
+
+msgid "Release year"
+msgstr "发行年份"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "从游戏库中移除此游戏？其文件将被保留。"
+
+msgid "Runner"
+msgstr "运行器"
+
+msgid "Saves a picture of the desktop."
+msgstr "保存桌面截图。"
+
+msgid "Search for Games"
+msgstr "搜索游戏"
+
+msgid "Section Name"
+msgstr "版块名称"
+
+msgid "Section folder"
+msgstr "版块文件夹"
+
+msgid "Section icon image file"
+msgstr "版块图标图片文件"
+
+msgid "Start"
+msgstr "开始"
+
+msgid "Start at Login"
+msgstr "登录时启动"
+
+msgid "Steam App ID"
+msgstr "Steam 应用 ID"
+
+msgid "Stop searching this folder for games?"
+msgstr "停止在此文件夹中搜索游戏？"
+
+msgid "Switch to This User"
+msgstr "切换到此用户"
+
+msgid "Take Screenshot"
+msgstr "截图"
+
+msgid "The core is running in its own window."
+msgstr "核心在其自己的窗口中运行。"
+
+msgid "The folder and its files are kept."
+msgstr "文件夹及其文件将被保留。"
+
+msgid "The game's files are kept."
+msgstr "游戏文件将被保留。"
+
+msgid "The setting could not be saved."
+msgstr "无法保存设置。"
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "用户数据将被归档。至少保留一个用户。"
+
+msgid "This item no longer exists."
+msgstr "此项目已不存在。"
+
+msgid "Working Folder"
+msgstr "工作文件夹"
+
+msgid "Working folder"
+msgstr "工作文件夹"
+
+msgid "cores found"
+msgstr "个核心已找到"
+
+msgid "games were added."
+msgstr "个游戏已添加。"
+
+# Friends
+msgid "Join Game"
+msgstr "加入游戏"
+
+msgid "Loading your Steam friends..."
+msgstr "正在加载你的 Steam 好友..."
+
+msgid "Send Message"
+msgstr "发送消息"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "设置 Steam Web API 密钥以查看你的 Steam 好友。"
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Steam 好友"
+
+msgid "Steam must be installed to do this."
+msgstr "需要安装 Steam 才能执行此操作。"
+
+msgid "View Profile"
+msgstr "查看个人资料"
+
+msgid "You have no Steam friends yet."
+msgstr "你还没有 Steam 好友。"
+
+msgid "Could not connect to Steam."
+msgstr "无法连接到 Steam。"
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "在这台电脑上登录 Steam 以查看你的 Steam 好友。"
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "你的 Steam 好友列表为私密。请在 Steam 个人资料的隐私设置中将其设为可见。"
+
+msgid "Steam rejected the Web API key."
+msgstr "Steam 拒绝了该 Web API 密钥。"
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steam 繁忙。OpenXMB 稍后将重试。"
+
+msgid "In Game: {0}"
+msgstr "游戏中：{0}"
+
+msgid "In Game"
+msgstr "游戏中"
+
+msgid "Busy"
+msgstr "忙碌"
+
+msgid "Away"
+msgstr "离开"
+
+msgid "Last online {0} min. ago"
+msgstr "上次在线：{0} 分钟前"
+
+msgid "Last online {0} hr. ago"
+msgstr "上次在线：{0} 小时前"
+
+msgid "Last online {0} days ago"
+msgstr "上次在线：{0} 天前"
+
+msgid "{0} is now online."
+msgstr "{0} 现在在线。"
+
+msgid "{0} started {1}."
+msgstr "{0} 开始玩 {1}。"
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "要查看你的 Steam 好友，请在这台电脑上登录 Steam，将环境变量 {0} 设为你的 Steam Web API 密钥，然后重新启动 OpenXMB。"
+
+msgid "Notifications"
+msgstr "通知"
+
+msgid "Messages Only"
+msgstr "仅消息"
+
+msgid "Notifications During Games"
+msgstr "游戏中通知"
+
+msgid "Discord Status"
+msgstr "Discord 状态"
+
+msgid "Steam API Key Variable"
+msgstr "Steam API 密钥变量"
+
+msgid "Show a notice when a friend comes online or starts a game."
+msgstr "好友上线或开始游戏时显示通知。"
+
+msgid "Show friend notices while you are playing a game."
+msgstr "玩游戏时也显示好友通知。"
+
+msgid "Show the game you are playing on your Discord profile."
+msgstr "在你的 Discord 个人资料上显示正在玩的游戏。"
+
+msgid "Environment variable containing your Steam Web API key."
+msgstr "包含你的 Steam Web API 密钥的环境变量。"
+
+msgid "Update Channel"
+msgstr "更新频道"
+
+msgid "Prerelease"
+msgstr "预览版"
+
+msgid "Automatic Updates"
+msgstr "自动更新"
+
+msgid "Notify Only"
+msgstr "仅通知"
+
+msgid "Check for system software updates over the Internet."
+msgstr "通过互联网检查系统软件更新。"
+
+msgid "Choose stable releases (Default) or beta prerelease builds."
+msgstr "选择稳定版本（默认）或测试预览版本。"
+
+msgid "Check for system software updates automatically in the background."
+msgstr "在后台自动检查系统软件更新。"
+
+msgid "Checking for updates..."
+msgstr "正在检查更新..."
+
+msgid "The latest version of the system software is"
+msgstr "最新系统软件版本为"
+
+msgid "Data size:"
+msgstr "数据大小："
+
+msgid "Delta update"
+msgstr "增量更新"
+
+msgid "Full package"
+msgstr "完整安装包"
+
+msgid "Do you want to download and install this update?"
+msgstr "是否要下载并安装此更新？"
+
+msgid "System Software Version"
+msgstr "系统软件版本"
+
+msgid "Downloading..."
+msgstr "正在下载..."
+
+msgid "Verifying update data..."
+msgstr "正在验证更新数据..."
+
+msgid "Applying delta patch..."
+msgstr "正在应用增量补丁..."
+
+msgid "Installing..."
+msgstr "正在安装..."
+
+msgid "Do not turn off the system."
+msgstr "请勿关闭系统电源。"
+
+msgid "The system software update is complete.\nThe system will restart to apply the update."
+msgstr "系统软件更新已完成。\n系统将重新启动以应用更新。"
+
+msgid "Restart Now"
+msgstr "立即重启"
+
+msgid "Later"
+msgstr "稍后"
+
+msgid "A new system software update is available."
+msgstr "有新的系统软件更新可用。"
+
+msgid "An error occurred while checking for updates.\n(8002F14E)"
+msgstr "检查更新时发生错误。\n(8002F14E)"
+
+msgid "An error occurred during the update operation.\n(8002F157)"
+msgstr "更新操作过程中发生错误。\n(8002F157)"
+
+msgid "The update package has been downloaded to:"
+msgstr "更新包已下载至："
+
+msgid "Install this package to complete the update."
+msgstr "请安装此包以完成更新。"
+
+msgid "Screenshot saved"
+msgstr "已保存截图"
+
+msgid "Discord Chat & Voice"
+msgstr "Discord 聊天与语音"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "在 OpenXMB 中使用文字和语音频道"
+
+msgid "Steam Chat & Voice"
+msgstr "Steam 聊天与语音"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Steam 消息、群组和语音聊天"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "打开聊天与语音（网页）"
+
+msgid "Open in XMB Browser"
+msgstr "在 XMB 浏览器中打开"
+
+msgid "Open Desktop App"
+msgstr "打开桌面应用"
+
+msgid "Remote Play"
+msgstr "遥控游玩"
+
+msgid "Remote Play Together"
+msgstr "远程同乐"
+
+msgid "Sunshine Host"
+msgstr "Sunshine 主机"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "将 OpenXMB 添加到 Sunshine"
+
+msgid "Registered Devices"
+msgstr "已登录设备"
+
+msgid "Frame Rate"
+msgstr "帧率"
+
+msgid "Video Bitrate"
+msgstr "视频码率"
+
+msgid "Video Codec"
+msgstr "视频编解码器"
+
+msgid "Controller Passthrough"
+msgstr "手柄直通"
+
+msgid "Steam Remote Play"
+msgstr "Steam 远程畅玩"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "遥控游玩需要 Moonlight"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "要使用此功能，必须下载并安装 Moonlight。"
+
+msgid "Do you want to download it now?"
+msgstr "是否立即下载？"
+
+msgid "Downloading Moonlight..."
+msgstr "正在下载 Moonlight..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight 遥控游玩"
+
+msgid "Enter the following number on the host PC:"
+msgstr "请在主机电脑上输入以下数字："
+
+msgid "Waiting for host confirmation..."
+msgstr "正在等待主机确认..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "选择要通过 Moonlight 连接的主机电脑"
+
+msgid "Add Host PC"
+msgstr "添加主机电脑"
+
+msgid "Paired"
+msgstr "已配对"
+
+msgid "Not paired"
+msgstr "未配对"
+
+msgid "Pair Device"
+msgstr "配对设备"
+
+msgid "Stream via Moonlight"
+msgstr "通过 Moonlight 串流"
+
+msgid "Loading applications..."
+msgstr "正在加载应用..."
+
+msgid "Applications"
+msgstr "应用"
+
+msgid "Host IP Address or Hostname"
+msgstr "主机 IP 地址或主机名"

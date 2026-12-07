@@ -5071,3 +5071,731 @@ msgstr "Папка импорта"
 
 msgid "Preset:"
 msgstr "Предустановка:"
+
+# Initial setup prompts, navigation and save errors.
+
+msgid "Initial Setup"
+msgstr "Первоначальная настройка"
+
+msgid "Select a language."
+msgstr "Выберите язык."
+
+msgid "Select a time zone."
+msgstr "Выберите часовой пояс."
+
+msgid "Set the time and date."
+msgstr "Установите дату и время."
+
+msgid "Enter your user name."
+msgstr "Введите имя пользователя."
+
+msgid "Finish initial setup."
+msgstr "Завершите первоначальную настройку."
+
+msgid "Press Enter to finish initial setup."
+msgstr "Нажмите Enter, чтобы завершить первоначальную настройку."
+
+msgid "Automatically adjust for daylight saving time"
+msgstr "Автоматически переходить на летнее время"
+
+msgid "Use the system clock automatically"
+msgstr "Автоматически использовать системные часы"
+
+msgid "Use up and down to select. Press right to continue."
+msgstr "Выбирайте кнопками вверх и вниз. Нажмите вправо, чтобы продолжить."
+
+msgid "Select a time zone or adjust daylight saving. Press right to continue."
+msgstr "Выберите часовой пояс или настройте переход на летнее время. Нажмите вправо, чтобы продолжить."
+
+msgid "Use up and down to adjust values; left and right select fields."
+msgstr "Меняйте значения кнопками вверх и вниз; выбирайте поля кнопками влево и вправо."
+
+msgid "Edit the date and time or use the system clock. Press right to continue."
+msgstr "Измените дату и время или используйте системные часы. Нажмите вправо, чтобы продолжить."
+
+msgid "Edit the user name, or press right to continue."
+msgstr "Измените имя пользователя или нажмите вправо, чтобы продолжить."
+
+msgid "Finish initial setup?"
+msgstr "Завершить первоначальную настройку?"
+
+msgid "Your choices will be saved for OpenXMB."
+msgstr "Выбранные настройки будут сохранены для OpenXMB."
+
+msgid "Region"
+msgstr "Регион"
+
+msgid "Daylight saving"
+msgstr "Летнее время"
+
+msgid "Toggle"
+msgstr "Переключить"
+
+msgid "This time zone does not observe daylight saving time."
+msgstr "В этом часовом поясе нет перехода на летнее время."
+
+msgid "Daylight saving rules are unavailable."
+msgstr "Правила перехода на летнее время недоступны."
+
+msgid "No time zone is available."
+msgstr "Нет доступных часовых поясов."
+
+msgid "Could not save settings. Please try again."
+msgstr "Не удалось сохранить настройки. Попробуйте ещё раз."
+
+msgid "Could not save OpenXMB settings. Check that the profile folder is writable, then try again."
+msgstr "Не удалось сохранить настройки OpenXMB. Убедитесь, что папка профиля доступна для записи, и попробуйте ещё раз."
+
+msgid "This local time is skipped or repeated by daylight saving. Choose a different time or turn off automatic daylight saving."
+msgstr "При переходе на летнее или зимнее время это местное время пропускается или повторяется. Выберите другое время или отключите автоматический переход на летнее время."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {right} to continue."
+msgstr "Используйте {up} и {down} для выбора. Для продолжения нажмите {right}."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {extra} to adjust daylight saving time. Press {right} to continue."
+msgstr "Используйте {up} и {down} для выбора. Нажмите {extra}, чтобы настроить летнее время. Для продолжения нажмите {right}."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to adjust daylight saving time. Press {extra} to return to the time zone list."
+msgstr "Нажмите {ok}, чтобы настроить летнее время. Нажмите {extra}, чтобы вернуться к списку часовых поясов."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to adjust the setting value and use {left} and {right} to select setting items. Press {ok} to accept your selections."
+msgstr "Используйте {up} и {down} для изменения значения, а {left} и {right} — для выбора параметров. Нажмите {ok}, чтобы подтвердить выбор."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to set the date and time. Press {extra} to set automatically. Press {right} to continue."
+msgstr "Нажмите {ok}, чтобы установить дату и время. Нажмите {extra} для автоматической установки. Для продолжения нажмите {right}."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to enter a user name. Press {right} to continue."
+msgstr "Нажмите {ok}, чтобы ввести имя пользователя. Для продолжения нажмите {right}."
+
+
+msgid "Credits"
+msgstr "Авторы"
+
+msgid "Audio CD"
+msgstr "Аудио CD"
+
+msgid "Eject"
+msgstr "Извлечь"
+
+msgid "DVD Video"
+msgstr "DVD-видео"
+
+msgid "Blu-ray Disc"
+msgstr "Диск Blu-ray"
+
+msgid "AM"
+msgstr "ДП"
+
+msgid "PM"
+msgstr "ПП"
+
+msgid "Libretro Cores"
+msgstr "Ядра libretro"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "Загрузка с buildbot libretro"
+
+msgid "Preparing"
+msgstr "Подготовка"
+
+msgid "Downloading"
+msgstr "Загрузка"
+
+msgid "Verifying"
+msgstr "Проверка"
+
+msgid "Installing"
+msgstr "Установка"
+
+msgid "{} is ready."
+msgstr "{} готово."
+
+msgid "Choose the game again to start it."
+msgstr "Выберите игру ещё раз, чтобы запустить её."
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "Не удалось завершить загрузку. Установленные ядра сохранены."
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "На buildbot libretro нет ядра для этой игры в этой системе. Установите ядро в RetroArch или выберите его в настройках игры."
+
+msgid "Download Core"
+msgstr "Скачать ядро"
+
+msgid "Not Now"
+msgstr "Не сейчас"
+
+msgid "Download"
+msgstr "Скачать"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "Скачать {} с официального buildbot libretro в собственную папку ядер OpenXMB? Файлы buildbot не подписаны. Ядра, установленные через RetroArch, не изменятся."
+
+msgid "Update Cores"
+msgstr "Обновить ядра"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB ещё не скачал ни одного ядра. Выберите «Скачать ядро» для игры, которой оно нужно."
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "Обновить ранее скачанные OpenXMB ядра до последних сборок."
+
+msgid "No download is available for this core on this system."
+msgstr "Для этого ядра в этой системе нет доступной загрузки."
+
+msgid "The core download failed."
+msgstr "Не удалось скачать ядро."
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "Новая категория для одной из ваших папок."
+
+msgid "About Me"
+msgstr "Обо мне"
+
+msgid "Add Folder"
+msgstr "Добавить папку"
+
+msgid "Add Friend"
+msgstr "Добавить друга"
+
+msgid "Add Game"
+msgstr "Добавить игру"
+
+msgid "Add RPCS3 Folders"
+msgstr "Добавить папки RPCS3"
+
+msgid "Add Section"
+msgstr "Добавить раздел"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "Добавляет папки игр установленного RPCS3."
+
+msgid "Artwork"
+msgstr "Арт"
+
+msgid "Avatar Image"
+msgstr "Изображение аватара"
+
+msgid "Avatar image file"
+msgstr "Файл изображения аватара"
+
+msgid "Background Image"
+msgstr "Фоновое изображение"
+
+msgid "Background image file"
+msgstr "Файл фонового изображения"
+
+msgid "Category"
+msgstr "Категория"
+
+msgid "Category name"
+msgstr "Название категории"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "Выберите программу, её аргументы и арт."
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "Выберите существующий файл программы или оставьте поле пустым для автоматического поиска."
+
+msgid "Core"
+msgstr "Ядро"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "Файл или название ядра (оставьте пустым для выбора по типу файла)"
+
+msgid "Current User"
+msgstr "Текущий пользователь"
+
+msgid "Delete this friend?"
+msgstr "Удалить этого друга?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "Удалить этот раздел? Папка и её файлы сохранятся."
+
+msgid "Delete this user? Their data will be archived."
+msgstr "Удалить этого пользователя? Его данные будут архивированы."
+
+msgid "Emulators found on this computer."
+msgstr "Эмуляторы, найденные на этом компьютере."
+
+msgid "Enter a year from 0 to 9999."
+msgstr "Введите год от 0 до 9999."
+
+msgid "Error"
+msgstr "Ошибка"
+
+msgid "Executable file or command"
+msgstr "Исполняемый файл или команда"
+
+msgid "Favourite"
+msgstr "Избранное"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "Папки, в которых ищутся игры. Игры никогда не перемещаются."
+
+msgid "Friend's name"
+msgstr "Имя друга"
+
+msgid "Game Content"
+msgstr "Содержимое игры"
+
+msgid "Game Folders"
+msgstr "Папки игр"
+
+msgid "Game Runners"
+msgstr "Запускатели игр"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "Файл содержимого игры (оставьте пустым для ядер, которым он не нужен)"
+
+msgid "Game content file or Steam app ID"
+msgstr "Файл содержимого игры или ID приложения Steam"
+
+msgid "Game folder"
+msgstr "Папка игры"
+
+msgid "Icon Image"
+msgstr "Изображение значка"
+
+msgid "Icon image file"
+msgstr "Файл изображения значка"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "Изображения из игры, ваши файлы или SteamGridDB."
+
+msgid "Kept on this computer only."
+msgstr "Хранится только на этом компьютере."
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "Хранится только на этом компьютере. Ничего не отправляется."
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "Клавиатура: стрелки, Z X A S. F5 сохраняет, F8 загружает."
+
+msgid "Launch Arguments"
+msgstr "Аргументы запуска"
+
+msgid "Libretro Core"
+msgstr "Ядро Libretro"
+
+msgid "Look for discs again."
+msgstr "Повторно искать диски."
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "Просматривает папки игр. Ничего не запускается."
+
+msgid "Mounted disc folder or device"
+msgstr "Папка или устройство смонтированного диска"
+
+msgid "No Disc"
+msgstr "Нет диска"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "Папка данных RPCS3 не найдена. Добавьте папку игр вручную."
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "Аудио CD, DVD или Blu-ray не найдены."
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "Ядра libretro не найдены. Загрузите одно из настроек игры или установите ядра через RetroArch."
+
+msgid "No playable disc structure was found at that location."
+msgstr "В этом месте не найдена воспроизводимая структура диска."
+
+msgid "Not Selected"
+msgstr "Не выбрано"
+
+msgid "Offline"
+msgstr "Не в сети"
+
+msgid "Online"
+msgstr "В сети"
+
+msgid "Online ID"
+msgstr "Онлайн-ID"
+
+msgid "Open Disc Folder or Device"
+msgstr "Открыть папку или устройство диска"
+
+msgid "Presence"
+msgstr "Статус"
+
+msgid "Preview Music"
+msgstr "Предпросмотр музыки"
+
+msgid "Preview Video"
+msgstr "Предпросмотр видео"
+
+msgid "Preview music file"
+msgstr "Файл предпросмотра музыки"
+
+msgid "Preview video file"
+msgstr "Файл предпросмотра видео"
+
+msgid "Refresh Installed Cores"
+msgstr "Обновить установленные ядра"
+
+msgid "Release Year"
+msgstr "Год выпуска"
+
+msgid "Release year"
+msgstr "Год выпуска"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "Удалить эту игру из библиотеки? Её файлы сохранятся."
+
+msgid "Runner"
+msgstr "Запускатель"
+
+msgid "Saves a picture of the desktop."
+msgstr "Сохраняет снимок рабочего стола."
+
+msgid "Search for Games"
+msgstr "Поиск игр"
+
+msgid "Section Name"
+msgstr "Название раздела"
+
+msgid "Section folder"
+msgstr "Папка раздела"
+
+msgid "Section icon image file"
+msgstr "Файл изображения значка раздела"
+
+msgid "Start"
+msgstr "Старт"
+
+msgid "Start at Login"
+msgstr "Запускать при входе"
+
+msgid "Steam App ID"
+msgstr "ID приложения Steam"
+
+msgid "Stop searching this folder for games?"
+msgstr "Прекратить поиск игр в этой папке?"
+
+msgid "Switch to This User"
+msgstr "Переключиться на этого пользователя"
+
+msgid "Take Screenshot"
+msgstr "Сделать скриншот"
+
+msgid "The core is running in its own window."
+msgstr "Ядро работает в собственном окне."
+
+msgid "The folder and its files are kept."
+msgstr "Папка и её файлы сохранятся."
+
+msgid "The game's files are kept."
+msgstr "Файлы игры сохранятся."
+
+msgid "The setting could not be saved."
+msgstr "Не удалось сохранить настройку."
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "Данные пользователя архивируются. Один пользователь всегда остаётся."
+
+msgid "This item no longer exists."
+msgstr "Этот элемент больше не существует."
+
+msgid "Working Folder"
+msgstr "Рабочая папка"
+
+msgid "Working folder"
+msgstr "Рабочая папка"
+
+msgid "cores found"
+msgstr "ядер найдено"
+
+msgid "games were added."
+msgstr "игр добавлено."
+
+# Friends
+msgid "Join Game"
+msgstr "Присоединиться к игре"
+
+msgid "Loading your Steam friends..."
+msgstr "Загрузка друзей Steam..."
+
+msgid "Send Message"
+msgstr "Отправить сообщение"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "Задайте ключ Steam Web API, чтобы видеть друзей Steam."
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Друзья Steam"
+
+msgid "Steam must be installed to do this."
+msgstr "Для этого нужен установленный Steam."
+
+msgid "View Profile"
+msgstr "Открыть профиль"
+
+msgid "You have no Steam friends yet."
+msgstr "У вас пока нет друзей в Steam."
+
+msgid "Could not connect to Steam."
+msgstr "Не удалось подключиться к Steam."
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "Войдите в Steam на этом компьютере, чтобы видеть друзей Steam."
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "Ваш список друзей Steam скрыт. Сделайте его видимым в настройках приватности профиля Steam."
+
+msgid "Steam rejected the Web API key."
+msgstr "Steam отклонил ключ Web API."
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steam занят. OpenXMB скоро повторит попытку."
+
+msgid "In Game: {0}"
+msgstr "В игре: {0}"
+
+msgid "In Game"
+msgstr "В игре"
+
+msgid "Busy"
+msgstr "Не беспокоить"
+
+msgid "Away"
+msgstr "Нет на месте"
+
+msgid "Last online {0} min. ago"
+msgstr "Был(а) в сети {0} мин. назад"
+
+msgid "Last online {0} hr. ago"
+msgstr "Был(а) в сети {0} ч назад"
+
+msgid "Last online {0} days ago"
+msgstr "Был(а) в сети {0} дн. назад"
+
+msgid "{0} is now online."
+msgstr "{0} теперь в сети."
+
+msgid "{0} started {1}."
+msgstr "{0} запускает {1}."
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "Чтобы видеть друзей Steam, войдите в Steam на этом компьютере, задайте переменной среды {0} ваш ключ Steam Web API и перезапустите OpenXMB."
+
+msgid "Notifications"
+msgstr "Уведомления"
+
+msgid "Messages Only"
+msgstr "Только сообщения"
+
+msgid "Notifications During Games"
+msgstr "Уведомления в игре"
+
+msgid "Discord Status"
+msgstr "Статус в Discord"
+
+msgid "Steam API Key Variable"
+msgstr "Переменная ключа Steam API"
+
+msgid "Show a notice when a friend comes online or starts a game."
+msgstr "Показывать уведомление, когда друг входит в сеть или запускает игру."
+
+msgid "Show friend notices while you are playing a game."
+msgstr "Показывать уведомления о друзьях во время игры."
+
+msgid "Show the game you are playing on your Discord profile."
+msgstr "Показывать в профиле Discord игру, в которую вы играете."
+
+msgid "Environment variable containing your Steam Web API key."
+msgstr "Переменная среды с вашим ключом Steam Web API."
+
+msgid "Update Channel"
+msgstr "Канал обновлений"
+
+msgid "Prerelease"
+msgstr "Предварительная версия"
+
+msgid "Automatic Updates"
+msgstr "Автоматические обновления"
+
+msgid "Notify Only"
+msgstr "Только уведомлять"
+
+msgid "Check for system software updates over the Internet."
+msgstr "Проверить наличие обновлений системного программного обеспечения через Интернет."
+
+msgid "Choose stable releases (Default) or beta prerelease builds."
+msgstr "Выберите стабильные выпуски (По умолчанию) или бета-версии."
+
+msgid "Check for system software updates automatically in the background."
+msgstr "Автоматически проверять наличие обновлений системного ПО в фоновом режиме."
+
+msgid "Checking for updates..."
+msgstr "Проверка наличия обновлений..."
+
+msgid "The latest version of the system software is"
+msgstr "Последняя версия системного программного обеспечения:"
+
+msgid "Data size:"
+msgstr "Размер данных:"
+
+msgid "Delta update"
+msgstr "Дельта-обновление"
+
+msgid "Full package"
+msgstr "Полный пакет"
+
+msgid "Do you want to download and install this update?"
+msgstr "Загрузить и установить это обновление?"
+
+msgid "System Software Version"
+msgstr "Версия системного ПО"
+
+msgid "Downloading..."
+msgstr "Загрузка..."
+
+msgid "Verifying update data..."
+msgstr "Проверка данных обновления..."
+
+msgid "Applying delta patch..."
+msgstr "Применение дельта-патча..."
+
+msgid "Installing..."
+msgstr "Установка..."
+
+msgid "Do not turn off the system."
+msgstr "Не выключайте систему."
+
+msgid "The system software update is complete.\nThe system will restart to apply the update."
+msgstr "Обновление системного программного обеспечения завершено.\nСистема перезапустится для применения обновления."
+
+msgid "Restart Now"
+msgstr "Перезапустить сейчас"
+
+msgid "Later"
+msgstr "Позже"
+
+msgid "A new system software update is available."
+msgstr "Доступно новое обновление системного программного обеспечения."
+
+msgid "An error occurred while checking for updates.\n(8002F14E)"
+msgstr "Произошла ошибка при проверке обновлений.\n(8002F14E)"
+
+msgid "An error occurred during the update operation.\n(8002F157)"
+msgstr "Произошла ошибка во время обновления.\n(8002F157)"
+
+msgid "The update package has been downloaded to:"
+msgstr "Пакет обновления загружен в:"
+
+msgid "Install this package to complete the update."
+msgstr "Установите этот пакет для завершения обновления."
+
+msgid "Screenshot saved"
+msgstr "Снимок экрана сохранён"
+
+msgid "Discord Chat & Voice"
+msgstr "Чат и голос Discord"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "Текстовые и голосовые каналы в OpenXMB"
+
+msgid "Steam Chat & Voice"
+msgstr "Чат и голос Steam"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Сообщения, группы и голосовой чат Steam"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "Открыть чат и голос (веб)"
+
+msgid "Open in XMB Browser"
+msgstr "Открыть в браузере XMB"
+
+msgid "Open Desktop App"
+msgstr "Открыть приложение для ПК"
+
+msgid "Remote Play"
+msgstr "Дистанционное воспроизведение"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Хост Sunshine"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Добавить OpenXMB в Sunshine"
+
+msgid "Registered Devices"
+msgstr "Зарегистрированные устройства"
+
+msgid "Frame Rate"
+msgstr "Частота кадров"
+
+msgid "Video Bitrate"
+msgstr "Битрейт видео"
+
+msgid "Video Codec"
+msgstr "Видеокодек"
+
+msgid "Controller Passthrough"
+msgstr "Передача контроллера"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "Для дистанционного воспроизведения требуется Moonlight"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "Для использования этой функции необходимо загрузить и установить Moonlight."
+
+msgid "Do you want to download it now?"
+msgstr "Загрузить сейчас?"
+
+msgid "Downloading Moonlight..."
+msgstr "Загрузка Moonlight..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight Дистанционное воспроизведение"
+
+msgid "Enter the following number on the host PC:"
+msgstr "Введите следующий номер на хост-ПК:"
+
+msgid "Waiting for host confirmation..."
+msgstr "Ожидание подтверждения от хоста..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Выберите хост-ПК для подключения через Moonlight"
+
+msgid "Add Host PC"
+msgstr "Добавить хост-ПК"
+
+msgid "Paired"
+msgstr "Сопряжено"
+
+msgid "Not paired"
+msgstr "Не сопряжено"
+
+msgid "Pair Device"
+msgstr "Сопрячь устройство"
+
+msgid "Stream via Moonlight"
+msgstr "Транслировать через Moonlight"
+
+msgid "Loading applications..."
+msgstr "Загрузка приложений..."
+
+msgid "Applications"
+msgstr "Приложения"
+
+msgid "Host IP Address or Hostname"
+msgstr "IP-адрес или имя хоста"

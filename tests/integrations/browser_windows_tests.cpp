@@ -3,6 +3,7 @@
 #include <gdiplus.h>
 #include "openxmb/integrations/desktop.hpp"
 #include <nlohmann/json.hpp>
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -82,7 +83,7 @@ int main(int argc,char** argv) {
     };
     RECT actual_parent{},actual_child{};GetClientRect(parent,&actual_parent);GetWindowRect(child,&actual_child);
     std::cout<<"Parent client: "<<actual_parent.right<<"x"<<actual_parent.bottom<<"; child: "<<actual_child.right-actual_child.left<<"x"<<actual_child.bottom-actual_child.top<<std::endl;
-    wait([&] {return geometry(414,76,1094,928);},"shell viewport geometry");
+    wait([&] {return geometry(40,76,1840,928);},"shell viewport geometry");
     wait([&] {
       POINT point{300,300};ClientToScreen(child,&point);const auto dc=GetDC(nullptr);const auto color=GetPixel(dc,point.x,point.y);ReleaseDC(nullptr,dc);
       return abs(GetRValue(color)-42)<10&&abs(GetGValue(color)-199)<10&&abs(GetBValue(color)-143)<10;
@@ -96,6 +97,24 @@ int main(int argc,char** argv) {
     command("hide");command("return");
     wait([&] {return !IsWindowVisible(child);},"hide and queued shell return");
     command("show");wait([&] {return IsWindowVisible(child);},"show child again");
+    {
+      // The shell draws a still image of the page behind the on-screen keyboard
+      // because this native surface would otherwise cover it. The capture must
+      // leave the live page visible (the shell hides it once the image is up).
+      const auto before=browser_page(session).snapshot_token;
+      command("freeze");
+      wait([&] {const auto page=browser_page(session);return page.snapshot_token>before&&page.snapshot_ok;},"freeze captures the visible page");
+      require(IsWindowVisible(child),"freeze hid the page before the shell had drawn its still image");
+      std::ifstream image(browser_snapshot_path(session),std::ios::binary);
+      unsigned char header[24]{};image.read(reinterpret_cast<char*>(header),sizeof(header));
+      const unsigned char signature[8]{0x89,'P','N','G',0x0d,0x0a,0x1a,0x0a};
+      require(image&&std::equal(std::begin(signature),std::end(signature),header),"page snapshot is not a PNG");
+      const auto be32=[&](int at) {return (header[at]<<24)|(header[at+1]<<16)|(header[at+2]<<8)|header[at+3];};
+      RECT bounds{};GetWindowRect(child,&bounds);
+      require(be32(16)==bounds.right-bounds.left&&be32(20)==bounds.bottom-bounds.top,"page snapshot does not match the page area");
+      command("hide");wait([&] {return !IsWindowVisible(child);},"page hides after the still image is shown");
+      command("show");wait([&] {return IsWindowVisible(child);},"page shows again after the keyboard closes");
+    }
     command("text","Unicode \xe2\x9c\x93 \"quote\"");
     wait([&] {return browser_page(session).title=="Typed:Unicode \xe2\x9c\x93 \"quote\"";},"UTF-8 text reaches DOM");
     command("navigate",origin+"/second");wait([&] {return browser_page(session).title=="Second page"&&browser_page(session).back;},"navigation/title/history state");
@@ -107,7 +126,7 @@ int main(int argc,char** argv) {
     wait([&] {return GetAncestor(GetForegroundWindow(),GA_ROOT)==parent;},"owned test parent has keyboard focus");
     const double dpi_scale=GetDpiForWindow(child)/96.0;
     std::cout<<"Pointer fixture DPI scale: "<<dpi_scale<<"; foreground root matches: "<<(GetAncestor(GetForegroundWindow(),GA_ROOT)==parent)<<std::endl;
-    require(bool(browser_input(session,{BrowserControl::pointer,30.0*dpi_scale/1094,78.0*dpi_scale/928,{}})),"embedded pointer command failed");
+    require(bool(browser_input(session,{BrowserControl::pointer,30.0*dpi_scale/1840,78.0*dpi_scale/928,{}})),"embedded pointer command failed");
     wait([&] {POINT point{};GetCursorPos(&point);ScreenToClient(child,&point);return abs(point.x-30*dpi_scale)<3&&abs(point.y-78*dpi_scale)<3;},"controller pointer reaches link coordinates");
     wait([&] {return browser_page(session).hover.ends_with("/popup");},"native hover state and controller pointer");
     require(bool(browser_input(session,{BrowserControl::click})),"embedded click command failed");
@@ -170,12 +189,12 @@ int main(int argc,char** argv) {
     command("hide");command("edit",nlohmann::json{{"token",frame_token},{"accepted",true},{"text","Frame replacement"}}.dump());command("show");
     wait([&] {return browser_page(session).title=="Frame edited |leaks:0"&&!browser_page(session).edit_requested;},"iframe writeback targets original frame without parent-page payload leaks");
     if(const auto* output=std::getenv("OPENXMB_BROWSER_SMOKE_OUTPUT");output&&*output) {
-      std::ofstream(std::filesystem::path(output)/"metadata.json")<<nlohmann::json{{"checks",checks},{"captures",captures},{"parent_pid",GetCurrentProcessId()},{"helper_pid",pid},{"viewport",{{"width",1094},{"height",928}}},{"edit_request_tokens",{input_token,cancel_token,content_token,password_token}},
+      std::ofstream(std::filesystem::path(output)/"metadata.json")<<nlohmann::json{{"checks",checks},{"captures",captures},{"parent_pid",GetCurrentProcessId()},{"helper_pid",pid},{"viewport",{{"width",1840},{"height",928}}},{"edit_request_tokens",{input_token,cancel_token,content_token,password_token}},
         {"assertions",{{"one_request_per_focus",true},{"accept_reaches_target_and_fires_input",true},{"cancel_preserves_value",true},{"show_focus_does_not_reopen",true},{"password_value_not_serialized",true},{"osk_off_respected",true},{"readonly_excluded",true}}}}.dump(2);
     }
     outer={0,0,960,540};AdjustWindowRect(&outer,WS_OVERLAPPEDWINDOW,FALSE);
     SetWindowPos(parent,nullptr,0,0,outer.right-outer.left,outer.bottom-outer.top,SWP_NOMOVE|SWP_NOZORDER);
-    wait([&] {return geometry(207,38,547,464);},"parent resize follows shell geometry");
+    wait([&] {return geometry(20,38,920,464);},"parent resize follows shell geometry");
     const auto retained=session.native_process;
     const auto closed=close_browser(session);
     require(bool(closed)&&closed.message=="Browser session closed","graceful browser close failed: "+closed.message);

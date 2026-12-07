@@ -12,6 +12,7 @@
 #include <set>
 #include <system_error>
 #include <atomic>
+#include <thread>
 
 #if defined(_WIN32)
 #define NOMINMAX
@@ -94,116 +95,14 @@ std::wstring windows_quote(const std::wstring& value) {
 #endif
 Result wait_for_process(const ProcessResult& process) {
   if (!process) return {false, process.message};
-#ifdef _WIN32
-  const auto handle = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(process.process_id));
-  if (!handle) return {false, "Unable to inspect process"};
-  WaitForSingleObject(handle, INFINITE);
-  DWORD code{};
-  GetExitCodeProcess(handle, &code);
-  CloseHandle(handle);
-  return {code == 0, code == 0 ? "Completed" : "Program exited with status " + std::to_string(code)};
-#else
-  int status{};
-  pid_t waited{};
-  do { waited = waitpid(static_cast<pid_t>(process.process_id), &status, 0); } while (waited == -1 && errno == EINTR);
-  if (waited == -1) return {false, std::strerror(errno)};
-  return {WIFEXITED(status) && WEXITSTATUS(status) == 0,
-          WIFEXITED(status) ? "Program exited with status " + std::to_string(WEXITSTATUS(status)) : "Program was interrupted"};
-#endif
+  for (;;) {
+    if (const auto code = process_exit_status(process.process_id))
+      return {*code == 0, *code == 0 ? "Completed" : "Program exited with status " + std::to_string(*code)};
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
 }
 }
 
-ProcessResult launch_process(const std::vector<std::string>& arguments, const std::filesystem::path& working_directory) {
-  if (arguments.empty() || arguments.front().empty()) return {false, -1, "No program was selected"};
-  for (const auto& argument : arguments) {
-    if (argument.find('\0') != std::string::npos) return {false, -1, "An argument contains an invalid NUL character"};
-  }
-#ifdef _WIN32
-  std::wstring command;
-  for (const auto& argument : arguments) {
-    if (!command.empty()) command += L' ';
-    command += windows_quote(wide(argument));
-  }
-  STARTUPINFOW startup{};
-  startup.cb = sizeof(startup);
-  PROCESS_INFORMATION process{};
-  const auto cwd = working_directory.wstring();
-  if (!CreateProcessW(nullptr, command.data(), nullptr, nullptr, FALSE, CREATE_NEW_PROCESS_GROUP, nullptr, cwd.empty() ? nullptr : cwd.c_str(), &startup, &process))
-    return {false, -1, "Unable to launch program (Windows error " + std::to_string(GetLastError()) + ")"};
-  CloseHandle(process.hThread); CloseHandle(process.hProcess);
-  return {true, static_cast<std::int64_t>(process.dwProcessId), "Program started"};
-#else
-  int errors[2];
-  if (pipe(errors) != 0) return {false, -1, std::strerror(errno)};
-  fcntl(errors[1], F_SETFD, FD_CLOEXEC);
-  std::vector<char*> argv;
-  argv.reserve(arguments.size() + 1);
-  for (const auto& argument : arguments) argv.push_back(const_cast<char*>(argument.c_str()));
-  argv.push_back(nullptr);
-  const auto pid = fork();
-  if (pid < 0) { close(errors[0]); close(errors[1]); return {false, -1, std::strerror(errno)}; }
-  if (pid == 0) {
-    close(errors[0]);
-    setpgid(0, 0);
-    if (!working_directory.empty() && chdir(working_directory.c_str()) != 0) {
-      const int error = errno; static_cast<void>(write(errors[1], &error, sizeof(error))); _exit(127);
-    }
-    execvp(argv.front(), argv.data());
-    const int error = errno;
-    static_cast<void>(write(errors[1], &error, sizeof(error)));
-    _exit(127);
-  }
-  close(errors[1]);
-  int error{};
-  ssize_t bytes;
-  do { bytes = read(errors[0], &error, sizeof(error)); } while (bytes < 0 && errno == EINTR);
-  close(errors[0]);
-  if (bytes > 0) { int status{}; waitpid(pid, &status, 0); return {false, -1, std::strerror(error)}; }
-  return {true, static_cast<std::int64_t>(pid), "Program started"};
-#endif
-}
-
-Result stop_process(std::int64_t process_id) {
-  if (process_id <= 0) return {false, "There is no active session"};
-#ifdef _WIN32
-  const auto handle = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(process_id));
-  if (!handle) return {false, "The session has already ended"};
-  struct WindowSearch { DWORD pid; bool closed; } search{static_cast<DWORD>(process_id), false};
-  EnumWindows([](HWND window, LPARAM argument) -> BOOL {
-    auto& state = *reinterpret_cast<WindowSearch*>(argument);
-    DWORD pid{}; GetWindowThreadProcessId(window, &pid);
-    if (pid == state.pid && IsWindowVisible(window)) state.closed = PostMessageW(window, WM_CLOSE, 0, 0) != 0;
-    return TRUE;
-  }, reinterpret_cast<LPARAM>(&search));
-  const bool success = search.closed || TerminateProcess(handle, 0) != 0;
-  CloseHandle(handle);
-  return {success, success ? "Session closed" : "Unable to close session"};
-#else
-  const auto pid = static_cast<pid_t>(process_id);
-  const bool success = kill(-pid, SIGTERM) == 0 || kill(pid, SIGTERM) == 0;
-  if (success) { int status{}; static_cast<void>(waitpid(pid, &status, WNOHANG)); }
-  return {success, success ? "Session closed" : "The session has already ended"};
-#endif
-}
-std::optional<int> process_exit_status(std::int64_t process_id) {
-  if (process_id <= 0) return -1;
-#ifdef _WIN32
-  const auto handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(process_id));
-  if (!handle) return -1;
-  DWORD status{};
-  const bool okay = GetExitCodeProcess(handle, &status) != 0;
-  CloseHandle(handle);
-  if (!okay) return -1;
-  if (status == STILL_ACTIVE) return std::nullopt;
-  return static_cast<int>(status);
-#else
-  int status{};
-  const auto waited = waitpid(static_cast<pid_t>(process_id), &status, WNOHANG);
-  if (waited == 0) return std::nullopt;
-  if (waited == -1) return errno == ECHILD ? std::optional<int>{0} : std::optional<int>{-1};
-  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
-#endif
-}
 std::optional<std::filesystem::path> find_executable(std::string_view name) {
   const auto executable = [](const std::filesystem::path& path) {
     std::error_code error;
@@ -291,6 +190,23 @@ std::string browser_address_url(std::string_view text,std::string_view search_en
     engine=="bing"?"https://www.bing.com/search?q=":"https://duckduckgo.com/?q=";
   return base+encoded;
 }
+// Windows and macOS helpers share one command protocol: a queue of commands that
+// is acknowledged through the helper's published command_sequence.
+#if defined(_WIN32) || defined(__APPLE__)
+#define OPENXMB_BROWSER_COMMAND_QUEUE 1
+static nlohmann::json read_browser_ipc(const std::filesystem::path& path) {
+#ifdef _WIN32
+  return detail::read_browser_json(path);
+#else
+  std::error_code error;
+  const auto bytes=std::filesystem::file_size(path,error);
+  if(error||bytes>262144) return nullptr;
+  std::ifstream file(path,std::ios::binary);
+  if(!file) return nullptr;
+  return nlohmann::json::parse(file,nullptr,false);
+#endif
+}
+#endif
 Result open_browser(std::string_view url, BrowserSession& session, const std::filesystem::path& profile_directory) {
   if (const auto valid = validate_browser_url(url); !valid) return valid;
   if (session.process_id > 0 && session.dedicated_window && !process_exit_status(session.process_id))
@@ -328,7 +244,9 @@ Result open_browser(std::string_view url, BrowserSession& session, const std::fi
     return {true,"Opening embedded browser"};
   }
 #endif
-#if !defined(_WIN32) && !defined(__APPLE__)
+#ifndef _WIN32
+  // Linux: WebKitGTK child of the shell's X11 window. macOS: WKWebView panel
+  // that follows the shell window (return_window is the shell's process id).
   if(return_window&&!std::getenv("OPENXMB_BROWSER")) {
     if(auto helper=find_executable((executable_path().parent_path()/"openxmb-web").string())) {
       args={helper->string(),std::string(url),std::to_string(return_window),profile.string(),state_file.string()};
@@ -404,14 +322,18 @@ BrowserPage browser_page(const BrowserSession& session) {
     page.edit_password=state.value("edit_password",false);page.edit_multiline=state.value("edit_multiline",false);
     page.edit_label=state.value("edit_label",std::string{});
     if(!page.edit_password) page.edit_value=state.value("edit_value",std::string{});
+    page.snapshot_token=state.value("snapshot_token",std::uint64_t{});page.snapshot_ok=state.value("snapshot_ok",false);
   }catch(...) {}
   return page;
+}
+std::filesystem::path browser_snapshot_path(const BrowserSession& session) {
+  return session.state_file.empty()?std::filesystem::path{}:session.state_file.parent_path()/"page-snapshot.png";
 }
 Result browser_view_command(BrowserSession& session,std::string_view command,std::string_view value) {
   if(!session.embedded_view) return {false,"An embedded browser view is not available"};
   if(command=="navigate") {const auto result=validate_browser_url(value);if(!result) return result;}
-  else if(command!="hide"&&command!="show"&&command!="back"&&command!="forward"&&command!="reload"&&command!="text"
-#ifdef _WIN32
+  else if(command!="hide"&&command!="show"&&command!="freeze"&&command!="back"&&command!="forward"&&command!="reload"&&command!="text"
+#ifdef OPENXMB_BROWSER_COMMAND_QUEUE
     &&command!="close"&&command!="input"&&command!="address"&&command!="return"&&command!="configure"&&command!="clear_site_data"&&command!="menu"&&command!="edit"
 #endif
     ) return {false,"Unknown browser command"};
@@ -419,15 +341,15 @@ Result browser_view_command(BrowserSession& session,std::string_view command,std
   static std::atomic<std::int64_t> sequence{};
   nlohmann::json message{{"sequence",++sequence},{"command",command},{"value",value}};
   const auto destination=session.state_file.parent_path()/"page-command.json";auto temporary=destination;temporary+=".tmp";
-#ifdef _WIN32
+#ifdef OPENXMB_BROWSER_COMMAND_QUEUE
   // Preserve commands issued between helper timer ticks (e.g. hide then return,
   // or pointer then click). The latest envelope remains Linux-protocol compatible.
   nlohmann::json commands=nlohmann::json::array();
   try {
     std::int64_t acknowledged{};
-    const auto state=detail::read_browser_json(session.state_file);
+    const auto state=read_browser_ipc(session.state_file);
     if(state.is_object()) acknowledged=state.value("command_sequence",std::int64_t{});
-    const auto previous=detail::read_browser_json(destination);
+    const auto previous=read_browser_ipc(destination);
     if(previous.is_object()) {
       for(const auto& pending:previous.value("commands",nlohmann::json::array()))
         if(pending.value("sequence",std::int64_t{})>acknowledged) commands.push_back(pending);
@@ -588,19 +510,112 @@ Result save_preferences(const Preferences& preferences, const std::filesystem::p
   file.close();
   return {!file.fail(), file.fail() ? "Unable to save preferences" : "Preferences saved"};
 }
-std::vector<std::filesystem::path> discover_libretro_cores() {
-  std::vector<std::filesystem::path> roots{user_data_directory() / "cores", "/usr/lib/libretro", "/usr/lib/x86_64-linux-gnu/libretro", "/usr/local/lib/libretro", executable_path().parent_path() / "cores"};
-  if (const char* value = std::getenv("OPENXMB_CORE_DIR")) roots.insert(roots.begin(), value);
-  std::set<std::filesystem::path> found;
-  for (const auto& root : roots) {
-    std::error_code error;
-    for (std::filesystem::directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
-      if (!it->is_regular_file(error)) continue;
-      const auto extension = it->path().extension().string();
-      if (extension == ".so" || extension == ".dylib" || extension == ".dll") found.insert(it->path());
+namespace {
+std::filesystem::path environment_directory(const char* name) {
+#ifdef _WIN32
+  const std::string key(name);
+  const std::wstring wide_key(key.begin(), key.end());
+  const auto size = GetEnvironmentVariableW(wide_key.c_str(), nullptr, 0);
+  if (size <= 1) return {};
+  std::wstring value(size, L'\0');
+  const auto written = GetEnvironmentVariableW(wide_key.c_str(), value.data(), size);
+  value.resize(written);
+  return value;
+#else
+  const char* value = std::getenv(name);
+  return value && *value ? std::filesystem::path{value} : std::filesystem::path{};
+#endif
+}
+}
+std::vector<std::filesystem::path> libretro_core_directories(const std::filesystem::path& retroarch_executable) {
+  std::vector<std::filesystem::path> roots;
+  // OPENXMB_CORE_DIR may name several directories, separated like PATH.
+  if (const auto custom = environment_directory("OPENXMB_CORE_DIR"); !custom.empty()) {
+    const auto text = custom.string();
+#ifdef _WIN32
+    constexpr char separator = ';';
+#else
+    constexpr char separator = ':';
+#endif
+    std::size_t start = 0;
+    while (start <= text.size()) {
+      const auto end = text.find(separator, start);
+      const auto piece = text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+      if (!piece.empty()) roots.emplace_back(piece);
+      if (end == std::string::npos) break;
+      start = end + 1;
     }
   }
-  return {found.begin(), found.end()};
+  roots.push_back(user_data_directory() / "cores");
+  // The selected RetroArch's own bundle: portable Windows builds and AppImages
+  // keep cores beside the executable.
+  if (!retroarch_executable.empty()) roots.push_back(retroarch_executable.parent_path() / "cores");
+  const auto home = environment_directory(
+#ifdef _WIN32
+      "USERPROFILE"
+#else
+      "HOME"
+#endif
+  );
+#ifdef _WIN32
+  if (const auto appdata = environment_directory("APPDATA"); !appdata.empty()) roots.push_back(appdata / "RetroArch" / "cores");
+  for (const char* variable : {"ProgramFiles", "LOCALAPPDATA"})
+    if (const auto base = environment_directory(variable); !base.empty()) roots.push_back(base / "RetroArch" / "cores");
+  if (const auto drive = environment_directory("SystemDrive"); !drive.empty())
+    roots.push_back(drive / std::filesystem::path{"\\"} / "RetroArch-Win64" / "cores");
+#elif defined(__APPLE__)
+  if (!home.empty()) roots.push_back(home / "Library/Application Support/RetroArch/cores");
+  roots.push_back("/Applications/RetroArch.app/Contents/Resources/cores");
+  roots.push_back("/usr/local/lib/libretro");
+  roots.push_back("/opt/homebrew/lib/libretro");
+#else
+  const auto config = environment_directory("XDG_CONFIG_HOME");
+  if (!config.empty()) roots.push_back(config / "retroarch" / "cores");
+  if (!home.empty()) {
+    roots.push_back(home / ".config/retroarch/cores");
+    roots.push_back(home / ".var/app/org.libretro.RetroArch/config/retroarch/cores");
+  }
+  for (const char* directory : {"/usr/lib/libretro", "/usr/lib64/libretro", "/usr/lib/x86_64-linux-gnu/libretro",
+                                "/usr/lib/aarch64-linux-gnu/libretro", "/usr/local/lib/libretro"})
+    roots.emplace_back(directory);
+#endif
+  roots.push_back(executable_path().parent_path() / "cores");
+  // Keep order, drop duplicates (the same folder reached two ways).
+  std::vector<std::filesystem::path> unique;
+  for (auto& root : roots) {
+    const auto normal = root.lexically_normal();
+    if (std::ranges::none_of(unique, [&](const auto& existing) { return existing == normal; })) unique.push_back(normal);
+  }
+  return unique;
+}
+std::vector<std::filesystem::path> discover_libretro_cores(const std::filesystem::path& retroarch_executable) {
+  // Only libraries the current platform can load; a stray .dll on Linux or
+  // .so on Windows would be offered and then fail inside the host.
+#ifdef _WIN32
+  constexpr std::string_view loadable = ".dll";
+#elif defined(__APPLE__)
+  constexpr std::string_view loadable = ".dylib";
+#else
+  constexpr std::string_view loadable = ".so";
+#endif
+  std::vector<std::filesystem::path> found;
+  std::set<std::filesystem::path> seen;
+  for (const auto& root : libretro_core_directories(retroarch_executable)) {
+    std::error_code error;
+    std::vector<std::filesystem::path> directory_cores;
+    for (std::filesystem::directory_iterator it(root, error), end; !error && it != end; it.increment(error)) {
+      std::error_code entry_error;
+      if (!it->is_regular_file(entry_error)) continue;
+      auto extension = it->path().extension().string();
+      std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+      if (extension != loadable) continue;
+      auto canonical = std::filesystem::weakly_canonical(it->path(), entry_error);
+      if (!entry_error && seen.insert(canonical).second) directory_cores.push_back(it->path());
+    }
+    std::ranges::sort(directory_cores);
+    found.insert(found.end(), directory_cores.begin(), directory_cores.end());
+  }
+  return found;
 }
 ProcessResult launch_libretro(const std::filesystem::path& core, const std::filesystem::path& content) {
   if (!std::filesystem::is_regular_file(core)) return {false, -1, "Select an installed libretro core library"};
@@ -618,4 +633,24 @@ ProcessResult launch_libretro(const std::filesystem::path& core, const std::file
   if (!absolute_content.empty()) args.insert(args.end(), {"--content", absolute_content.string()});
   return launch_process(args, absolute_content.empty() ? absolute_core.parent_path() : absolute_content.parent_path());
 }
+Result open_client_link(std::string_view uri) {
+  const bool allowed = (uri.starts_with("steam://") || uri.starts_with("discord://")) && uri.size() < 512 &&
+                       std::none_of(uri.begin(), uri.end(), [](char c) { return static_cast<unsigned char>(c) < 0x21 || c == '"'; });
+  if (!allowed) return {false, "Unsupported link"};
+#ifdef _WIN32
+  const std::wstring wide(uri.begin(), uri.end());
+  const auto code = reinterpret_cast<std::intptr_t>(ShellExecuteW(nullptr, L"open", wide.c_str(), nullptr, nullptr, SW_SHOWNORMAL));
+  if (code <= 32) return {false, "No application is registered for this link"};
+  return {true, "Opened"};
+#else
+#ifdef __APPLE__
+  const auto launched = launch_process({"open", std::string{uri}}, {});
+#else
+  const auto launched = launch_process({"xdg-open", std::string{uri}}, {});
+#endif
+  if (!launched) return {false, launched.message};
+  return {true, "Opened"};
+#endif
+}
+
 } // namespace openxmb::integrations

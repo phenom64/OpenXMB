@@ -1,0 +1,23 @@
+# Embedded macOS browser: a WKWebView helper process (Objective-C++, ARC) that
+# follows the shell window. Uses the system WebKit; nothing to download.
+get_filename_component(_openxmb_browser_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
+if(NOT CMAKE_OBJCXX_COMPILER_LOADED)
+  enable_language(OBJCXX)
+endif()
+set(_openxmb_web_mac_source "${_openxmb_browser_root}/src/integrations/web_view_mac.mm")
+add_executable(openxmb-web "${_openxmb_web_mac_source}")
+set_source_files_properties("${_openxmb_web_mac_source}" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+set_target_properties(openxmb-web PROPERTIES OBJCXX_STANDARD 23 OBJCXX_STANDARD_REQUIRED ON CXX_SCAN_FOR_MODULES OFF)
+target_include_directories(openxmb-web PRIVATE "${_openxmb_browser_root}/include")
+target_link_libraries(openxmb-web PRIVATE OpenXMB::Integrations nlohmann_json::nlohmann_json
+  "-framework AppKit" "-framework WebKit" "-framework CoreGraphics" "-framework Foundation")
+install(TARGETS openxmb-web RUNTIME DESTINATION bin)
+if(TARGET XMS)
+  add_dependencies(XMS openxmb-web)
+endif()
+if(OPENXMB_BUILD_NATIVE_TESTS)
+  add_executable(openxmb_browser_protocol_tests "${_openxmb_browser_root}/tests/integrations/browser_protocol_tests.cpp")
+  target_link_libraries(openxmb_browser_protocol_tests PRIVATE OpenXMB::Integrations nlohmann_json::nlohmann_json)
+  set_target_properties(openxmb_browser_protocol_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  add_test(NAME openxmb_browser_protocol_tests COMMAND openxmb_browser_protocol_tests)
+endif()

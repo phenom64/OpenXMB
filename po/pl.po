@@ -5326,3 +5326,731 @@ msgstr "Skrzynka importu"
 
 msgid "Preset:"
 msgstr "Ustawienie wstępne:"
+
+# Initial setup prompts, navigation and save errors.
+
+msgid "Initial Setup"
+msgstr "Konfiguracja początkowa"
+
+msgid "Select a language."
+msgstr "Wybierz język."
+
+msgid "Select a time zone."
+msgstr "Wybierz strefę czasową."
+
+msgid "Set the time and date."
+msgstr "Ustaw datę i godzinę."
+
+msgid "Enter your user name."
+msgstr "Wprowadź nazwę użytkownika."
+
+msgid "Finish initial setup."
+msgstr "Zakończ konfigurację początkową."
+
+msgid "Press Enter to finish initial setup."
+msgstr "Naciśnij Enter, aby zakończyć konfigurację początkową."
+
+msgid "Automatically adjust for daylight saving time"
+msgstr "Automatycznie uwzględniaj czas letni"
+
+msgid "Use the system clock automatically"
+msgstr "Automatycznie używaj zegara systemowego"
+
+msgid "Use up and down to select. Press right to continue."
+msgstr "Wybieraj, naciskając w górę i w dół. Naciśnij w prawo, aby kontynuować."
+
+msgid "Select a time zone or adjust daylight saving. Press right to continue."
+msgstr "Wybierz strefę czasową lub dostosuj czas letni. Naciśnij w prawo, aby kontynuować."
+
+msgid "Use up and down to adjust values; left and right select fields."
+msgstr "Zmieniaj wartości, naciskając w górę i w dół; wybieraj pola, naciskając w lewo i w prawo."
+
+msgid "Edit the date and time or use the system clock. Press right to continue."
+msgstr "Edytuj datę i godzinę lub użyj zegara systemowego. Naciśnij w prawo, aby kontynuować."
+
+msgid "Edit the user name, or press right to continue."
+msgstr "Edytuj nazwę użytkownika lub naciśnij w prawo, aby kontynuować."
+
+msgid "Finish initial setup?"
+msgstr "Zakończyć konfigurację początkową?"
+
+msgid "Your choices will be saved for OpenXMB."
+msgstr "Twoje wybory zostaną zapisane dla OpenXMB."
+
+msgid "Region"
+msgstr "Region"
+
+msgid "Daylight saving"
+msgstr "Czas letni"
+
+msgid "Toggle"
+msgstr "Przełącz"
+
+msgid "This time zone does not observe daylight saving time."
+msgstr "W tej strefie czasowej nie obowiązuje czas letni."
+
+msgid "Daylight saving rules are unavailable."
+msgstr "Reguły czasu letniego są niedostępne."
+
+msgid "No time zone is available."
+msgstr "Żadna strefa czasowa nie jest dostępna."
+
+msgid "Could not save settings. Please try again."
+msgstr "Nie udało się zapisać ustawień. Spróbuj ponownie."
+
+msgid "Could not save OpenXMB settings. Check that the profile folder is writable, then try again."
+msgstr "Nie udało się zapisać ustawień OpenXMB. Sprawdź, czy można zapisywać w folderze profilu, i spróbuj ponownie."
+
+msgid "This local time is skipped or repeated by daylight saving. Choose a different time or turn off automatic daylight saving."
+msgstr "Ten czas lokalny jest pomijany lub powtarzany przy zmianie czasu. Wybierz inną godzinę lub wyłącz automatyczne uwzględnianie czasu letniego."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {right} to continue."
+msgstr "Użyj {up} i {down}, aby wybrać. Naciśnij {right}, aby kontynuować."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {extra} to adjust daylight saving time. Press {right} to continue."
+msgstr "Użyj {up} i {down}, aby wybrać. Naciśnij {extra}, aby ustawić czas letni. Naciśnij {right}, aby kontynuować."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to adjust daylight saving time. Press {extra} to return to the time zone list."
+msgstr "Naciśnij {ok}, aby ustawić czas letni. Naciśnij {extra}, aby wrócić do listy stref czasowych."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to adjust the setting value and use {left} and {right} to select setting items. Press {ok} to accept your selections."
+msgstr "Użyj {up} i {down}, aby zmienić wartość ustawienia, oraz {left} i {right}, aby wybrać opcję. Naciśnij {ok}, aby zatwierdzić wybór."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to set the date and time. Press {extra} to set automatically. Press {right} to continue."
+msgstr "Naciśnij {ok}, aby ustawić datę i godzinę. Naciśnij {extra}, aby ustawić je automatycznie. Naciśnij {right}, aby kontynuować."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to enter a user name. Press {right} to continue."
+msgstr "Naciśnij {ok}, aby wprowadzić nazwę użytkownika. Naciśnij {right}, aby kontynuować."
+
+
+msgid "Credits"
+msgstr "Twórcy"
+
+msgid "Audio CD"
+msgstr "Płyta audio CD"
+
+msgid "Eject"
+msgstr "Wysuń"
+
+msgid "DVD Video"
+msgstr "DVD-Video"
+
+msgid "Blu-ray Disc"
+msgstr "Płyta Blu-ray"
+
+msgid "AM"
+msgstr "AM"
+
+msgid "PM"
+msgstr "PM"
+
+msgid "Libretro Cores"
+msgstr "Rdzenie libretro"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "Pobieranie z buildbota libretro"
+
+msgid "Preparing"
+msgstr "Przygotowywanie"
+
+msgid "Downloading"
+msgstr "Pobieranie"
+
+msgid "Verifying"
+msgstr "Weryfikowanie"
+
+msgid "Installing"
+msgstr "Instalowanie"
+
+msgid "{} is ready."
+msgstr "{} jest gotowy."
+
+msgid "Choose the game again to start it."
+msgstr "Wybierz grę ponownie, aby ją uruchomić."
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "Nie udało się dokończyć pobierania. Zainstalowane rdzenie zostały zachowane."
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "Buildbot libretro nie ma rdzenia do pobrania dla tej gry w tym systemie. Zainstaluj rdzeń w RetroArch lub wybierz go w ustawieniach gry."
+
+msgid "Download Core"
+msgstr "Pobierz rdzeń"
+
+msgid "Not Now"
+msgstr "Nie teraz"
+
+msgid "Download"
+msgstr "Pobierz"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "Pobrać {} z oficjalnego buildbota libretro do własnego folderu rdzeni OpenXMB? Pliki z buildbota nie są podpisane. Rdzenie zainstalowane w RetroArch nie zostaną zmienione."
+
+msgid "Update Cores"
+msgstr "Aktualizuj rdzenie"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB nie pobrał jeszcze żadnych rdzeni. Wybierz „Pobierz rdzeń” przy grze, która go potrzebuje."
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "Odśwież rdzenie pobrane wcześniej przez OpenXMB do najnowszych wersji."
+
+msgid "No download is available for this core on this system."
+msgstr "Dla tego rdzenia nie ma pobrania w tym systemie."
+
+msgid "The core download failed."
+msgstr "Pobieranie rdzenia nie powiodło się."
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "Nowa kategoria dla jednego z Twoich folderów."
+
+msgid "About Me"
+msgstr "O mnie"
+
+msgid "Add Folder"
+msgstr "Dodaj folder"
+
+msgid "Add Friend"
+msgstr "Dodaj znajomego"
+
+msgid "Add Game"
+msgstr "Dodaj grę"
+
+msgid "Add RPCS3 Folders"
+msgstr "Dodaj foldery RPCS3"
+
+msgid "Add Section"
+msgstr "Dodaj sekcję"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "Dodaje foldery gier zainstalowanego RPCS3."
+
+msgid "Artwork"
+msgstr "Grafiki"
+
+msgid "Avatar Image"
+msgstr "Obraz awatara"
+
+msgid "Avatar image file"
+msgstr "Plik obrazu awatara"
+
+msgid "Background Image"
+msgstr "Obraz tła"
+
+msgid "Background image file"
+msgstr "Plik obrazu tła"
+
+msgid "Category"
+msgstr "Kategoria"
+
+msgid "Category name"
+msgstr "Nazwa kategorii"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "Wybierz program, jego argumenty i grafiki."
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "Wybierz istniejący plik programu lub zostaw pole puste, aby wyszukać go automatycznie."
+
+msgid "Core"
+msgstr "Rdzeń"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "Plik lub nazwa rdzenia (zostaw puste, aby wybrać według typu pliku)"
+
+msgid "Current User"
+msgstr "Bieżący użytkownik"
+
+msgid "Delete this friend?"
+msgstr "Usunąć tego znajomego?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "Usunąć tę sekcję? Folder i jego pliki zostaną zachowane."
+
+msgid "Delete this user? Their data will be archived."
+msgstr "Usunąć tego użytkownika? Jego dane zostaną zarchiwizowane."
+
+msgid "Emulators found on this computer."
+msgstr "Emulatory znalezione na tym komputerze."
+
+msgid "Enter a year from 0 to 9999."
+msgstr "Wpisz rok od 0 do 9999."
+
+msgid "Error"
+msgstr "Błąd"
+
+msgid "Executable file or command"
+msgstr "Plik wykonywalny lub polecenie"
+
+msgid "Favourite"
+msgstr "Ulubione"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "Foldery przeszukiwane w poszukiwaniu gier. Gry nigdy nie są przenoszone."
+
+msgid "Friend's name"
+msgstr "Nazwa znajomego"
+
+msgid "Game Content"
+msgstr "Zawartość gry"
+
+msgid "Game Folders"
+msgstr "Foldery gier"
+
+msgid "Game Runners"
+msgstr "Uruchamiacze gier"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "Plik zawartości gry (zostaw puste dla rdzeni, które jej nie wymagają)"
+
+msgid "Game content file or Steam app ID"
+msgstr "Plik zawartości gry lub identyfikator aplikacji Steam"
+
+msgid "Game folder"
+msgstr "Folder gry"
+
+msgid "Icon Image"
+msgstr "Obraz ikony"
+
+msgid "Icon image file"
+msgstr "Plik obrazu ikony"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "Obrazy z gry, własne pliki lub SteamGridDB."
+
+msgid "Kept on this computer only."
+msgstr "Przechowywane tylko na tym komputerze."
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "Przechowywane tylko na tym komputerze. Nic nie jest wysyłane."
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "Klawiatura: klawisze strzałek, Z X A S. F5 zapisuje, F8 wczytuje."
+
+msgid "Launch Arguments"
+msgstr "Argumenty uruchomienia"
+
+msgid "Libretro Core"
+msgstr "Rdzeń libretro"
+
+msgid "Look for discs again."
+msgstr "Szukaj ponownie płyt."
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "Przeszukuje foldery gier. Nic nie zostanie uruchomione."
+
+msgid "Mounted disc folder or device"
+msgstr "Podłączony folder lub urządzenie płyty"
+
+msgid "No Disc"
+msgstr "Brak płyty"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "Nie znaleziono folderu danych RPCS3. Dodaj folder gier ręcznie."
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "Nie znaleziono płyty audio CD, DVD ani Blu-ray."
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "Nie znaleziono rdzeni libretro. Pobierz jeden z opcji gry lub zainstaluj rdzenie w RetroArch."
+
+msgid "No playable disc structure was found at that location."
+msgstr "W tej lokalizacji nie znaleziono odtwarzalnej struktury płyty."
+
+msgid "Not Selected"
+msgstr "Nie wybrano"
+
+msgid "Offline"
+msgstr "Offline"
+
+msgid "Online"
+msgstr "Online"
+
+msgid "Online ID"
+msgstr "Identyfikator online"
+
+msgid "Open Disc Folder or Device"
+msgstr "Otwórz folder lub urządzenie płyty"
+
+msgid "Presence"
+msgstr "Status"
+
+msgid "Preview Music"
+msgstr "Podgląd muzyki"
+
+msgid "Preview Video"
+msgstr "Podgląd wideo"
+
+msgid "Preview music file"
+msgstr "Plik podglądu muzyki"
+
+msgid "Preview video file"
+msgstr "Plik podglądu wideo"
+
+msgid "Refresh Installed Cores"
+msgstr "Odśwież zainstalowane rdzenie"
+
+msgid "Release Year"
+msgstr "Rok premiery"
+
+msgid "Release year"
+msgstr "Rok premiery"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "Usunąć tę grę z biblioteki? Jej pliki zostaną zachowane."
+
+msgid "Runner"
+msgstr "Uruchamiacz"
+
+msgid "Saves a picture of the desktop."
+msgstr "Zapisuje zrzut ekranu pulpitu."
+
+msgid "Search for Games"
+msgstr "Szukaj gier"
+
+msgid "Section Name"
+msgstr "Nazwa sekcji"
+
+msgid "Section folder"
+msgstr "Folder sekcji"
+
+msgid "Section icon image file"
+msgstr "Plik obrazu ikony sekcji"
+
+msgid "Start"
+msgstr "Start"
+
+msgid "Start at Login"
+msgstr "Uruchamiaj przy logowaniu"
+
+msgid "Steam App ID"
+msgstr "Identyfikator aplikacji Steam"
+
+msgid "Stop searching this folder for games?"
+msgstr "Przestać szukać gier w tym folderze?"
+
+msgid "Switch to This User"
+msgstr "Przełącz na tego użytkownika"
+
+msgid "Take Screenshot"
+msgstr "Zrób zrzut ekranu"
+
+msgid "The core is running in its own window."
+msgstr "Rdzeń działa we własnym oknie."
+
+msgid "The folder and its files are kept."
+msgstr "Folder i jego pliki zostaną zachowane."
+
+msgid "The game's files are kept."
+msgstr "Pliki gry zostaną zachowane."
+
+msgid "The setting could not be saved."
+msgstr "Nie udało się zapisać ustawienia."
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "Dane użytkownika zostaną zarchiwizowane. Zawsze zachowywany jest jeden użytkownik."
+
+msgid "This item no longer exists."
+msgstr "Ten element już nie istnieje."
+
+msgid "Working Folder"
+msgstr "Folder roboczy"
+
+msgid "Working folder"
+msgstr "Folder roboczy"
+
+msgid "cores found"
+msgstr "znalezionych rdzeni"
+
+msgid "games were added."
+msgstr "gier dodanych."
+
+# Friends
+msgid "Join Game"
+msgstr "Dołącz do gry"
+
+msgid "Loading your Steam friends..."
+msgstr "Wczytywanie znajomych ze Steam..."
+
+msgid "Send Message"
+msgstr "Wyślij wiadomość"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "Ustaw klucz Steam Web API, aby zobaczyć znajomych ze Steam."
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Znajomi ze Steam"
+
+msgid "Steam must be installed to do this."
+msgstr "Do tego potrzebny jest zainstalowany Steam."
+
+msgid "View Profile"
+msgstr "Wyświetl profil"
+
+msgid "You have no Steam friends yet."
+msgstr "Nie masz jeszcze znajomych na Steam."
+
+msgid "Could not connect to Steam."
+msgstr "Nie można połączyć się ze Steam."
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "Zaloguj się do Steam na tym komputerze, aby zobaczyć znajomych ze Steam."
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "Twoja lista znajomych na Steam jest prywatna. Ustaw ją jako widoczną w ustawieniach prywatności profilu Steam."
+
+msgid "Steam rejected the Web API key."
+msgstr "Steam odrzucił klucz Web API."
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steam jest zajęty. OpenXMB wkrótce spróbuje ponownie."
+
+msgid "In Game: {0}"
+msgstr "W grze: {0}"
+
+msgid "In Game"
+msgstr "W grze"
+
+msgid "Busy"
+msgstr "Zajęty"
+
+msgid "Away"
+msgstr "Zaraz wracam"
+
+msgid "Last online {0} min. ago"
+msgstr "Ostatnio online {0} min temu"
+
+msgid "Last online {0} hr. ago"
+msgstr "Ostatnio online {0} godz. temu"
+
+msgid "Last online {0} days ago"
+msgstr "Ostatnio online {0} dni temu"
+
+msgid "{0} is now online."
+msgstr "{0} jest teraz online."
+
+msgid "{0} started {1}."
+msgstr "{0} uruchamia {1}."
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "Aby zobaczyć znajomych ze Steam, zaloguj się do Steam na tym komputerze, ustaw zmienną środowiskową {0} na swój klucz Steam Web API i uruchom ponownie OpenXMB."
+
+msgid "Notifications"
+msgstr "Powiadomienia"
+
+msgid "Messages Only"
+msgstr "Tylko wiadomości"
+
+msgid "Notifications During Games"
+msgstr "Powiadomienia podczas gry"
+
+msgid "Discord Status"
+msgstr "Status Discord"
+
+msgid "Steam API Key Variable"
+msgstr "Zmienna klucza Steam API"
+
+msgid "Show a notice when a friend comes online or starts a game."
+msgstr "Pokazuj powiadomienie, gdy znajomy połączy się lub uruchomi grę."
+
+msgid "Show friend notices while you are playing a game."
+msgstr "Pokazuj powiadomienia o znajomych podczas gry."
+
+msgid "Show the game you are playing on your Discord profile."
+msgstr "Pokazuj w profilu Discord grę, w którą grasz."
+
+msgid "Environment variable containing your Steam Web API key."
+msgstr "Zmienna środowiskowa z kluczem Steam Web API."
+
+msgid "Update Channel"
+msgstr "Kanał aktualizacji"
+
+msgid "Prerelease"
+msgstr "Wersja przedpremierowa"
+
+msgid "Automatic Updates"
+msgstr "Automatyczne aktualizacje"
+
+msgid "Notify Only"
+msgstr "Tylko powiadamiaj"
+
+msgid "Check for system software updates over the Internet."
+msgstr "Sprawdź aktualizacje oprogramowania systemu przez Internet."
+
+msgid "Choose stable releases (Default) or beta prerelease builds."
+msgstr "Wybierz wydania stabilne (Domyślne) lub wersje beta przedpremierowe."
+
+msgid "Check for system software updates automatically in the background."
+msgstr "Automatycznie sprawdzaj aktualizacje oprogramowania systemu w tle."
+
+msgid "Checking for updates..."
+msgstr "Sprawdzanie aktualizacji..."
+
+msgid "The latest version of the system software is"
+msgstr "Najnowsza wersja oprogramowania systemu to"
+
+msgid "Data size:"
+msgstr "Rozmiar danych:"
+
+msgid "Delta update"
+msgstr "Aktualizacja różnicowa"
+
+msgid "Full package"
+msgstr "Pełny pakiet"
+
+msgid "Do you want to download and install this update?"
+msgstr "Czy chcesz pobrać i zainstalować tę aktualizację?"
+
+msgid "System Software Version"
+msgstr "Wersja oprogramowania systemu"
+
+msgid "Downloading..."
+msgstr "Pobieranie..."
+
+msgid "Verifying update data..."
+msgstr "Weryfikowanie danych aktualizacji..."
+
+msgid "Applying delta patch..."
+msgstr "Stosowanie poprawki różnicowej..."
+
+msgid "Installing..."
+msgstr "Instalowanie..."
+
+msgid "Do not turn off the system."
+msgstr "Nie wyłączaj systemu."
+
+msgid "The system software update is complete.\nThe system will restart to apply the update."
+msgstr "Aktualizacja oprogramowania systemu została ukończona.\nSystem uruchomi się ponownie, aby zastosować aktualizację."
+
+msgid "Restart Now"
+msgstr "Uruchom ponownie teraz"
+
+msgid "Later"
+msgstr "Później"
+
+msgid "A new system software update is available."
+msgstr "Dostępna jest nowa aktualizacja oprogramowania systemu."
+
+msgid "An error occurred while checking for updates.\n(8002F14E)"
+msgstr "Wystąpił błąd podczas sprawdzania aktualizacji.\n(8002F14E)"
+
+msgid "An error occurred during the update operation.\n(8002F157)"
+msgstr "Wystąpił błąd podczas operacji aktualizacji.\n(8002F157)"
+
+msgid "The update package has been downloaded to:"
+msgstr "Pakiet aktualizacji został pobrany do:"
+
+msgid "Install this package to complete the update."
+msgstr "Zainstaluj ten pakiet, aby ukończyć aktualizację."
+
+msgid "Screenshot saved"
+msgstr "Zapisano zrzut ekranu"
+
+msgid "Discord Chat & Voice"
+msgstr "Czat i głos Discord"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "Kanały tekstowe i głosowe w OpenXMB"
+
+msgid "Steam Chat & Voice"
+msgstr "Czat i głos Steam"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Wiadomości, grupy i czat głosowy Steam"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "Otwórz czat i głos (Web)"
+
+msgid "Open in XMB Browser"
+msgstr "Otwórz w przeglądarce XMB"
+
+msgid "Open Desktop App"
+msgstr "Otwórz aplikację pulpitu"
+
+msgid "Remote Play"
+msgstr "Gra zdalna"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Host Sunshine"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Dodaj OpenXMB do Sunshine"
+
+msgid "Registered Devices"
+msgstr "Zarejestrowane urządzenia"
+
+msgid "Frame Rate"
+msgstr "Liczba klatek"
+
+msgid "Video Bitrate"
+msgstr "Przepływność wideo"
+
+msgid "Video Codec"
+msgstr "Kodek wideo"
+
+msgid "Controller Passthrough"
+msgstr "Przekazywanie kontrolera"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "Do gry zdalnej wymagany jest Moonlight"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "Aby korzystać z tej funkcji, musisz pobrać i zainstalować Moonlight."
+
+msgid "Do you want to download it now?"
+msgstr "Czy chcesz pobrać to teraz?"
+
+msgid "Downloading Moonlight..."
+msgstr "Pobieranie Moonlight..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight Gra zdalna"
+
+msgid "Enter the following number on the host PC:"
+msgstr "Wprowadź następujący numer na komputerze hoście:"
+
+msgid "Waiting for host confirmation..."
+msgstr "Oczekiwanie na potwierdzenie hosta..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Wybierz komputer hosta do połączenia przez Moonlight"
+
+msgid "Add Host PC"
+msgstr "Dodaj komputer hosta"
+
+msgid "Paired"
+msgstr "Sparowano"
+
+msgid "Not paired"
+msgstr "Niesparowano"
+
+msgid "Pair Device"
+msgstr "Sparuj urządzenie"
+
+msgid "Stream via Moonlight"
+msgstr "Strumieniuj przez Moonlight"
+
+msgid "Loading applications..."
+msgstr "Wczytywanie aplikacji..."
+
+msgid "Applications"
+msgstr "Aplikacje"
+
+msgid "Host IP Address or Hostname"
+msgstr "Adres IP lub nazwa hosta"

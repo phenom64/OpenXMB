@@ -6,7 +6,7 @@
 #include <mutex>
 #include <stdexcept>
 #include <vector>
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__APPLE__)
 #include <nlohmann/json.hpp>
 #endif
 
@@ -209,6 +209,18 @@ Result browser_input(BrowserSession& session, const BrowserInput& input) {
   if (!events.empty() && SendInput(static_cast<UINT>(events.size()), events.data(), sizeof(INPUT)) != events.size()) return {false, "Windows rejected browser input"};
   return {true, "Input sent"};
 #elif defined(__APPLE__)
+  if(session.embedded_view) {
+    // The WKWebView helper synthesizes the events inside its own process, so no
+    // Accessibility permission is needed (same protocol as the Windows helper).
+    switch(input.control) {
+    case BrowserControl::back: return browser_view_command(session,"back");
+    case BrowserControl::forward: return browser_view_command(session,"forward");
+    case BrowserControl::text: return browser_view_command(session,"text",input.text);
+    case BrowserControl::address_bar: return browser_view_command(session,"address");
+    case BrowserControl::return_to_shell: return browser_view_command(session,"return");
+    default: return browser_view_command(session,"input",nlohmann::json{{"control",static_cast<int>(input.control)},{"x",input.x},{"y",input.y}}.dump());
+    }
+  }
   if (!AXIsProcessTrusted()) return {false, "Enable OpenXMB in macOS Accessibility settings to use browser controller input"};
   const auto pid = static_cast<pid_t>(input.control == BrowserControl::return_to_shell ? session.return_window : static_cast<std::uintptr_t>(session.process_id));
   if (pid <= 0) return {false, "The browser window is not ready"};

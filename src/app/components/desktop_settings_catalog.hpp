@@ -1,7 +1,10 @@
 #pragma once
 #include "openxmb/xmb/catalog.hpp"
 #include "../../localization/language_options.hpp"
+#include <algorithm>
+#include <array>
 #include <initializer_list>
+#include <string_view>
 #include <functional>
 #include <string>
 #include <vector>
@@ -11,13 +14,28 @@ struct Entry {
     std::string group, key, label, description;
     std::vector<std::string> values{};
 };
+inline std::string trophy_sound_file_label(std::string_view path) {
+    if(path.empty())return "Not selected";
+    const auto slash=path.find_last_of("/\\");
+    const auto name=path.substr(slash==std::string_view::npos?0:slash+1);
+    if(name.empty())return "Not selected";
+    std::size_t end=0;unsigned points=0;
+    while(end<name.size()&&points<24) {
+        ++end;while(end<name.size()&&(static_cast<unsigned char>(name[end])&0xc0)==0x80)++end;
+        ++points;
+    }
+    std::string label(name.substr(0,end));
+    for(auto& c:label)if(static_cast<unsigned char>(c)<32||c==127)c='?';
+    if(end<name.size())label+="...";
+    return label;
+}
 inline const std::vector<Entry>& entries() {
     static const std::vector<Entry> data{
+        {"System Update","system.update.internet","Update via Internet","Check GitHub Releases and download the latest OpenXMB system software."},
+        {"System Update","update.channel","Update Channel","Choose Default (stable releases; follows betas while only prereleases exist) or Prerelease.",{"Default","Prerelease"}},
+        {"System Update","update.automatic","Automatic Updates","Check silently on startup and every 24 hours when idle.",{"Notify Only","On","Off"}},
         {"Theme","theme.install","Install Theme","Import a theme archive or theme folder."},
         {"Theme","theme.wallpaper","Background File","Choose a photo or video background."},
-        {"Theme","theme.waves","Wave","Show the animated background ribbon.",{"On","Off"}},
-        {"Theme","theme.particles","Sparkles","Show background particles.",{"On","Off"}},
-        {"Theme","theme.particle.color","Sparkle Colour","Use a hexadecimal colour such as #ffeefc."},
         {"Theme","theme.icon.style","Icon Style","Choose the icon material.",{"default","flat"}},
         {"Theme","theme.icon.color","Icon Colour","Use auto or a hexadecimal colour."},
         {"Theme","theme.text.color","Text Colour","Use a hexadecimal colour."},
@@ -29,11 +47,14 @@ inline const std::vector<Entry>& entries() {
         {"System","system.name","System Name","The name displayed by OpenXMB."},
         {"System","language","Language","Preferred interface language.",openxmb::localization::shell_locale::language_values()},
         {"System","startup.intro","Startup Intro","Play the startup sequence.",{"On","Off"}},
+        {"System","startup.coldboot.style","Coldboot Style","Choose Standard, Prototype 0.90, or a custom pack in boot/coldboot.",{"Standard","Prototype 0.90"}},
+        {"System","startup.gameboot.style","Gameboot Style","Choose Standard, Prototype 0.90, or a custom pack in boot/gameboot.",{"Standard","Prototype 0.90"}},
         {"System","startup.warning","Photosensitivity Warning","Show the dismissible startup warning.",{"On","Off"}},
         {"System","autostart","Launch at Login","Start OpenXMB when you sign in.",{"Off","On"}},
         {"System","pictures.folder","Pictures Folder","Choose the root folder for photos."},
         {"System","music.folder","Music Folder","Choose the root folder for music and playlists."},
         {"System","videos.folder","Videos Folder","Choose the root folder for videos."},
+        {"System","system.custom_sections","Custom XMB Sections","Manage custom folder categories on the crossbar."},
         {"System","about","System Information","OpenXMB version and information about this computer."},
         {"System","licenses","Licenses","Read the program and third-party license notices."},
         {"System","reset","Restore Default Settings","Restore this profile's shell settings; preserve media."},
@@ -49,6 +70,8 @@ inline const std::vector<Entry>& entries() {
         {"Sound","audio.device","Audio Output Device","Select an available playback device."},
         {"Sound","audio.master","Master Volume","Volume for all OpenXMB audio.",{"0","25","50","75","100"}},
         {"Sound","audio.effects","Interface Volume","Volume of navigation and confirmation sounds.",{"0","25","50","75","100"}},
+        {"Sound","audio.trophy.mode","Trophy Notification Sound","Play your own WAV with OpenXMB trophy notices. Leave Off if RPCS3 already plays a trophy sound.",{"Off","User-supplied"}},
+        {"Sound","audio.trophy.file","Trophy Sound File","Choose your own PCM WAV (up to 5 seconds and 2 MiB). No original PS3 sound is included."},
         {"Sound","audio.music","Music Volume","Default volume for music playback.",{"0","25","50","75","100"}},
         {"Sound","audio.video","Video Volume","Default volume for video playback.",{"0","25","50","75","100"}},
         {"Sound","audio.startup","Startup Sound","Play the startup cue in full.",{"On","Off"}},
@@ -60,8 +83,17 @@ inline const std::vector<Entry>& entries() {
         {"Music","music.background","Background Music","Continue music after closing the player.",{"On","Off"}},
         {"Music","music.repeat","Default Repeat","Repeat setting when opening the player.",{"Off","All","One"}},
         {"Music","music.shuffle","Default Shuffle","Shuffle tracks in the play queue.",{"Off","On"}},
-        {"Music","music.visualizer","Music Visualiser","Choose the full-screen music presentation.",{"Wave","Flow"}},
+        {"Music","music.visualizer","Visual Player","Choose the full-screen music visualiser.",{"Wave","Gaia","Canyon","Off"}},
+        {"Music","music.crossfade","Crossfade","Blend smoothly between consecutive tracks.",{"Off","2 seconds","4 seconds","6 seconds"}},
+        {"Music","music.frequency","Output Frequency","Preferred music playback sample rate.",{"44.1 kHz","48 kHz"}},
         {"Music","music.artwork","Album Artwork","Display available cover artwork.",{"On","Off"}},
+        {"Chat","chat.mic.device","Microphone Input Device","Select an available microphone for voice chat."},
+        {"Chat","chat.mic.volume","Microphone Volume","Input gain for voice chat.",{"0","25","50","75","100"}},
+        {"Chat","chat.ptt","Push-to-Talk","Require holding a button to transmit voice.",{"Off","On"}},
+        {"Chat","social.notifications","Notifications","Show a notice when a friend comes online or starts a game.",{"All","Messages Only","Off"}},
+        {"Chat","social.notifications.in_game","Notifications During Games","Show friend notices while you are playing a game.",{"On","Off"}},
+        {"Chat","social.discord.presence","Discord Status","Show the game you are playing on your Discord profile.",{"On","Off"}},
+        {"Chat","social.steam.key_env","Steam API Key Variable","Environment variable containing your Steam Web API key."},
         {"Video","video.hardware","Video Decoding","Automatically use hardware decoding when available.",{"auto","off","d3d11va","vaapi","vulkan"}},
         {"Video","video.audio.language","Audio Language","Preferred audio track language.",{"Default","eng","fra","deu","spa","jpn"}},
         {"Video","video.subtitle.language","Subtitle Language","Preferred subtitle track language.",{"Off","Default","eng","fra","deu","spa","jpn"}},
@@ -79,7 +111,22 @@ inline const std::vector<Entry>& entries() {
         {"Accessory","input.repeat","Navigation Repeat","Delay between held directional inputs in milliseconds.",{"150","180","220","300"}},
         {"Accessory","input.keyboard","Keyboard Bindings","Choose an action, then press its keyboard key."},
         {"Accessory","input.controller","Controller Bindings","Choose an action, then press its controller button."},
+        {"Accessory","accessory.bluetooth","Manage Bluetooth Devices","Open system Bluetooth settings to pair wireless controllers."},
         {"Accessory","input.osk","On-Screen Keyboard","Show the controller keyboard during text entry.",{"On","Off"}},
+        {"Printer","printer.default","Default Printer","Select an installed system printer for photo printing."},
+        {"Printer","printer.status","Printer Selection & Status","View installed printers, drivers and connection state."},
+        {"Security","security.pin","Change Passcode","Set or update a 4-digit OpenXMB passcode."},
+        {"Security","security.browser.lock","Internet Browser Start Control","Require passcode before opening the Internet Browser.",{"Off","On"}},
+        {"Remote Play","remoteplay.register","Register Device","Pair a remote Moonlight device with this PC's Sunshine host using a 4-digit PIN."},
+        {"Remote Play","remoteplay.sunshine.toggle","Sunshine Host","Start or stop the local Sunshine Remote Play host on this computer."},
+        {"Remote Play","remoteplay.sunshine.add_app","Add OpenXMB to Sunshine","Register OpenXMB in Sunshine so remote devices can stream the XMB directly."},
+        {"Remote Play","remoteplay.devices","Registered Devices","View or remove saved Remote Play host PCs."},
+        {"Remote Play","remoteplay.resolution","Resolution","Stream video resolution for Moonlight Remote Play.",{"720p","1080p","1440p","4K"}},
+        {"Remote Play","remoteplay.fps","Frame Rate","Target frame rate for Moonlight Remote Play.",{"30 fps","60 fps","120 fps"}},
+        {"Remote Play","remoteplay.bitrate","Video Bitrate","Maximum video bitrate for Moonlight Remote Play.",{"10 Mbps","20 Mbps","40 Mbps","80 Mbps","150 Mbps"}},
+        {"Remote Play","remoteplay.codec","Video Codec","Video encoder preference for Moonlight Remote Play.",{"Auto","H.264","HEVC","AV1"}},
+        {"Remote Play","remoteplay.controller","Controller Passthrough","Forward connected gamepads to the remote host PC.",{"On","Off"}},
+        {"Remote Play","remoteplay.steam","Steam Remote Play","Open Steam Remote Play settings and stream Steam titles."},
         {"Date and Time","date.format","Date Format","Order of year, month and day.",{"DD/MM/YYYY","MM/DD/YYYY","YYYY-MM-DD"}},
         {"Date and Time","time.format","Time Format","Choose a 12-hour or 24-hour clock.",{"24-hour","12-hour"}},
         {"Date and Time","time.seconds","Show Seconds","Show seconds in the clock.",{"Off","On"}},
@@ -88,15 +135,23 @@ inline const std::vector<Entry>& entries() {
         {"Power Save","power.background.fps","Background Frame Limit","Reduce rendering while unfocused.",{"15","30","60"}},
         {"Power Save","power.reduced.motion","Reduced Motion","Reduce background movement and sparkles.",{"Off","On"}},
         {"Power Save","power.keep.awake","Prevent Sleep During Playback","Keep this computer awake while media plays.",{"On","Off"}},
-        {"Browser","browser.homepage","Homepage","Page opened when launching the browser."},
-        {"Browser","browser.search","Search Engine","Search provider used for non-address text.",{"DuckDuckGo","Google","Bing"}},
-        {"Browser","browser.zoom","Page Zoom","Default browser page scale.",{"0.8","1.0","1.25","1.5","2.0"}},
-        {"Browser","browser.downloads","Downloads Folder","Directory for browser downloads."},
-        {"Browser","browser.clear","Clear Browsing Data","Remove browser cookies and cached site data."},
+        {"Network","network.status","Settings and Connection Status List","View this computer's network adapter and connectivity status."},
+        {"Network","network.test","Internet Connection Test","Check internet reachability and response latency."},
+        {"Network","browser.homepage","Homepage","Page opened when launching the browser."},
+        {"Network","browser.search","Search Engine","Search provider used for non-address text.",{"DuckDuckGo","Google","Bing"}},
+        {"Network","browser.zoom","Page Zoom","Default browser page scale.",{"0.8","1.0","1.25","1.5","2.0"}},
+        {"Network","browser.downloads","Downloads Folder","Directory for browser downloads."},
+        {"Network","browser.clear","Clear Browsing Data","Remove browser cookies and cached site data."},
+        {"Game","games.guide.takeover","Guide Button Takeover","Use the Guide / PS button for In-Game XMB in Steam games."},
+        {"Game","games.cores.download","Download Libretro Cores","Download and update RetroArch cores directly from OpenXMB."},
         {"Game","games.folder","Game Library Folder","Choose the folder scanned for games."},
         {"Game","games.rescan","Rescan Game Library","Refresh the configured game library."},
         {"Game","games.launch","After Launching a Game","Choose how the shell behaves while a game runs.",{"Keep Running","Minimise"}},
         {"Game","games.emulation","Emulation Configuration","Select an installed core and game content."},
+        {"Game","games.runners","Game Runners","Detect installed emulators and configure executable paths."},
+        {"Game","artwork.steamgriddb.automatic","Automatic Game Artwork","Fill missing icons and backgrounds after an exact title match.",{"On","Off"}},
+        {"Game","artwork.steamgriddb.key_env","Artwork API Key Variable","Environment variable containing your SteamGridDB API key."},
+        {"Game","session.hotkey","In-Game XMB Shortcut","Switch to OpenXMB during an owned session. Guide also works when the system allows it.",{"Ctrl+Shift+F1","Ctrl+Shift+F2","Ctrl+Shift+F3","Ctrl+Shift+F4","Home"}},
         {"Advanced","debug.fps","Show FPS","Display the shell frame rate.",{"Off","On"}},
         {"Advanced","debug.memory","Show GPU Memory","Display GPU memory use.",{"Off","On"}},
         {"Advanced","debug.logs","Open Log Folder","Open the location of diagnostic logs."},
@@ -110,17 +165,26 @@ inline void populate(openxmb::xmb::Catalog& catalog,
     using namespace openxmb::xmb;
     auto& root=catalog.nodes.at("category.settings");
     root.children={"category.settings.system.update","category.settings.theme.settings"};root.default_selection=1;
-    catalog.nodes.at("category.settings.system.update").action_id="desktop.system.update";
+    {
+        auto& upd=catalog.nodes.at("category.settings.system.update");
+        upd.kind=NodeKind::menu;
+        upd.action_id="navigate.children";
+        upd.children.clear();
+    }
     for(const auto& entry:entries()) {
-        const auto group=entry.group=="Theme"?std::string{"category.settings.theme.settings"}:"category.settings.desktop."+entry.group;
+        const auto group=entry.group=="Theme"?std::string{"category.settings.theme.settings"}
+            :(entry.group=="System Update"?std::string{"category.settings.system.update"}
+            :"category.settings.desktop."+entry.group);
         if(!catalog.nodes.contains(group)) {
             CatalogNode node;node.id=group;node.kind=NodeKind::menu;node.label_key=group+".label";
             const std::vector<std::pair<std::string,std::string>> icons{
                 {"System","category.settings.system.settings"},{"Display","category.settings.display.settings"},
                 {"Sound","category.settings.sound.settings"},{"Music","category.settings.music.settings"},
-                {"Video","category.settings.video.settings"},{"Accessory","category.settings.accessory.settings"},
+                {"Video","category.settings.video.settings"},{"Chat","category.settings.chat.settings"},
+                {"Accessory","category.settings.accessory.settings"},{"Printer","category.settings.printer.settings"},
                 {"Date and Time","category.settings.date.and.time.settings"},{"Power Save","category.settings.power.save.settings"},
-                {"Game","category.settings.game.settings"},{"Browser","category.settings.network.settings"}};
+                {"Security","category.settings.security.settings"},{"Remote Play","category.settings.remote.play.settings"},
+                {"Game","category.settings.game.settings"},{"Network","category.settings.network.settings"}};
             node.icon_ref="compat.icon.xmb.icon.001";
             for(const auto& [name,id]:icons)if(name==entry.group&&catalog.nodes.contains(id))node.icon_ref=catalog.nodes.at(id).icon_ref;
             node.action_id="navigate.children";
@@ -140,6 +204,18 @@ inline void populate(openxmb::xmb::Catalog& catalog,
         }
         catalog.nodes.at(group).children.push_back(node.id);catalog.nodes.emplace(node.id,std::move(node));
     }
+    // Full PS3 XMB Settings root order (System Update through Network Settings),
+    // with every category backed by real desktop controls.
+    constexpr std::array<std::string_view,16> ps3_order{
+        "category.settings.system.update","category.settings.desktop.Game","category.settings.desktop.Video",
+        "category.settings.desktop.Music","category.settings.desktop.Chat","category.settings.desktop.System",
+        "category.settings.theme.settings","category.settings.desktop.Date and Time","category.settings.desktop.Power Save",
+        "category.settings.desktop.Accessory","category.settings.desktop.Printer","category.settings.desktop.Display",
+        "category.settings.desktop.Sound","category.settings.desktop.Security","category.settings.desktop.Remote Play",
+        "category.settings.desktop.Network"};
+    std::ranges::stable_sort(root.children,{},[&](const std::string& id) {
+        return static_cast<std::size_t>(std::ranges::find(ps3_order,id)-ps3_order.begin());
+    });
     catalog.strings["category.settings.system.settings.description"]="Adjust settings for the OpenXMB system.";
     // Replace the legacy console language selector with actual shipped locales.
     for(auto& [id,node]:catalog.nodes) if(node.action_id=="simulate.system.language") {
@@ -150,5 +226,13 @@ inline void populate(openxmb::xmb::Catalog& catalog,
         }
     }
     for(auto& [key,text]:catalog.strings) text=translate(text);
+    for(const auto& [id,node]:catalog.nodes) if(node.action_id=="desktop.language") {
+        for(const auto& choice:node.choices) {
+            const auto native=std::ranges::find(openxmb::localization::shell_locale::languages,
+                choice.value,[](const auto& language){return language.first;});
+            if(native!=openxmb::localization::shell_locale::languages.end()&&native->first!="auto")
+                catalog.strings[choice.label_key]=native->second;
+        }
+    }
 }
 }

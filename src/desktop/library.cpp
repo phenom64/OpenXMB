@@ -17,6 +17,12 @@
  */
 
 #include "openxmb/desktop/library.hpp"
+#include "openxmb/desktop/discs.hpp"
+#include "openxmb/desktop/runners.hpp"
+#ifndef OPENXMB_VERSION_STRING
+#define OPENXMB_VERSION_STRING "development"
+#endif
+#include "openxmb/desktop/steam.hpp"
 
 #include <nlohmann/json.hpp>
 
@@ -28,8 +34,10 @@
 #include <cstring>
 #include <fstream>
 #include <map>
+#include <mutex>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 
 #ifdef OPENXMB_HAVE_CURL
@@ -52,7 +60,43 @@ namespace openxmb::desktop {
 namespace {
 namespace fs = std::filesystem;
 using json = nlohmann::json;
+std::string path_text(const fs::path &path) {
+  const auto value = path.u8string();
+  return {value.begin(), value.end()};
+}
+fs::path text_path(const std::string &value) { return fs::path(std::u8string(value.begin(), value.end())); }
+std::optional<fs::path> environment_path(const char *name) {
+#ifdef _WIN32
+  const std::wstring key(name, name + std::strlen(name));
+  if (const auto *value = _wgetenv(key.c_str()); value && *value) return fs::path(value);
+#else
+  if (const auto *value = std::getenv(name); value && *value) return text_path(value);
+#endif
+  return {};
+}
+std::string path_identity(const fs::path &path) {
+  std::error_code error;
+  auto normalized = fs::weakly_canonical(path, error);
+  if (error) normalized = fs::absolute(path).lexically_normal();
+#ifdef _WIN32
+  // Windows path identity is case-insensitive; keep non-ASCII code points
+  // intact instead of applying a byte-wise case conversion to UTF-8.
+  auto native = normalized.native();
+  std::wstring folded(native.size(), L'\0');
+  if (!native.empty() && LCMapStringEx(LOCALE_NAME_INVARIANT, LCMAP_LOWERCASE, native.data(), static_cast<int>(native.size()),
+      folded.data(), static_cast<int>(folded.size()), nullptr, nullptr, 0)) native = std::move(folded);
+  return path_text(fs::path(native));
+#else
+  return path_text(normalized);
+#endif
+}
 std::atomic<std::uint64_t> serial{};
+std::string game_identity(const Game& game) {
+  if(!game.game_directory.empty()) return "rpcs3\n"+path_identity(game.game_directory);
+  if(!game.runner.empty() && game.runner!="native" && !game.content.empty())
+    return game.runner+'\n'+(game.runner=="steam"?path_text(game.content):path_identity(game.content))+'\n'+(game.core.empty()?std::string{}:path_identity(game.core));
+  return path_text(game.executable)+'\n'+format_arguments(game.arguments);
+}
 std::uint64_t now() {
   return static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
 }
@@ -146,20 +190,42 @@ void erase(const fs::path &root, const char *key, const std::string &id) {
   save_library(root, state);
 }
 json game_json(const Game &g) {
+  json automatic=json::object();
+  for(const auto& [role,path]:g.automatic_artwork)automatic[role]=path_text(path);
   return {{"id", g.id}, {"title", g.title}, {"description", g.description}, {"genre", g.genre}, {"developer", g.developer}, {"category", g.category},
-    {"executable", g.executable.string()}, {"arguments", g.arguments}, {"working_directory", g.working_directory.string()}, {"icon", g.icon.string()},
-    {"background", g.background.string()}, {"preview", g.preview.string()}, {"music", g.music.string()}, {"year", g.year}, {"favorite", g.favorite},
-    {"play_count", g.play_count}, {"last_played", g.last_played}, {"platform", g.platform}, {"title_id", g.title_id}, {"game_directory", g.game_directory.string()}};
+    {"executable", path_text(g.executable)}, {"arguments", g.arguments}, {"working_directory", path_text(g.working_directory)}, {"icon", path_text(g.icon)},
+    {"background", path_text(g.background)}, {"preview", path_text(g.preview)}, {"music", path_text(g.music)}, {"cover",path_text(g.cover)}, {"logo",path_text(g.logo)}, {"year", g.year}, {"favorite", g.favorite},
+    {"play_count", g.play_count}, {"last_played", g.last_played}, {"platform", g.platform}, {"title_id", g.title_id}, {"game_directory", path_text(g.game_directory)}, {"runner",g.runner}, {"content",path_text(g.content)}, {"core",path_text(g.core)}, {"automatic_artwork",std::move(automatic)},
+    {"launch_override",{{"mode",g.launch_override.mode==GameLaunchMode::direct?"direct":"provider"},
+      {"executable",path_text(g.launch_override.executable)},{"arguments",g.launch_override.arguments},
+      {"working_directory",path_text(g.launch_override.working_directory)}}}};
 }
 Game game(const json &value) {
   Game g;
   g.id = value.value("id", ""); g.title = value.value("title", ""); g.description = value.value("description", "");
   g.genre = value.value("genre", ""); g.developer = value.value("developer", ""); g.category = value.value("category", "");
-  g.executable = value.value("executable", ""); g.arguments = value.value("arguments", std::vector<std::string>{});
-  g.working_directory = value.value("working_directory", ""); g.icon = value.value("icon", ""); g.background = value.value("background", "");
-  g.preview = value.value("preview", ""); g.music = value.value("music", ""); g.year = value.value("year", 0); g.favorite = value.value("favorite", false);
+  g.executable = text_path(value.value("executable", "")); g.arguments = value.value("arguments", std::vector<std::string>{});
+  g.working_directory = text_path(value.value("working_directory", "")); g.icon = text_path(value.value("icon", "")); g.background = text_path(value.value("background", ""));
+  g.preview = text_path(value.value("preview", "")); g.music = text_path(value.value("music", "")); g.year = value.value("year", 0); g.favorite = value.value("favorite", false);
   g.play_count = value.value("play_count", std::uint64_t{}); g.last_played = value.value("last_played", std::uint64_t{});
-  g.platform = value.value("platform", ""); g.title_id = value.value("title_id", ""); g.game_directory = value.value("game_directory", "");
+  g.runner=value.value("runner","");g.content=text_path(value.value("content",""));g.core=text_path(value.value("core",""));
+  if(value.contains("launch_override")) {
+    const auto& launch=value.at("launch_override");
+    if(!launch.is_object())throw std::runtime_error("Invalid game launch settings");
+    const auto mode=launch.value("mode","provider");
+    if(mode!="provider"&&mode!="direct")throw std::runtime_error("Unknown game launch mode");
+    g.launch_override.mode=mode=="direct"?GameLaunchMode::direct:GameLaunchMode::provider;
+    g.launch_override.executable=text_path(launch.value("executable",""));
+    g.launch_override.working_directory=text_path(launch.value("working_directory",""));
+    g.launch_override.arguments=launch.value("arguments",std::vector<std::string>{});
+  }
+  g.cover=text_path(value.value("cover",""));g.logo=text_path(value.value("logo",""));
+  if(value.contains("automatic_artwork")) {
+    const auto& automatic=value.at("automatic_artwork");
+    if(!automatic.is_object())throw std::runtime_error("Invalid automatic artwork metadata");
+    for(const auto* role:{"icon","background","preview","music","cover","logo"})if(automatic.contains(role))g.automatic_artwork[role]=text_path(automatic.at(role).get<std::string>());
+  }
+  g.platform = value.value("platform", ""); g.title_id = value.value("title_id", ""); g.game_directory = text_path(value.value("game_directory", ""));
   return g;
 }
 std::string lower(std::string value) {
@@ -197,6 +263,342 @@ Game desktop_file(const fs::path &path) {
   result.description = fields["Comment"]; result.working_directory = fields["Path"];
   if (fs::path(fields["Icon"]).is_absolute()) result.icon = fields["Icon"];
   return result;
+}
+std::vector<fs::path> rpcs3_data_directories(const fs::path& selected_executable = {}) {
+  std::vector<fs::path> candidates;
+  // RPCS3_DATA_DIR is OpenXMB's explicit data-root override. The remaining
+  // locations follow RPCS3's fs::get_config_dir(), plus its Flatpak sandbox.
+  if (const auto value = environment_path("RPCS3_DATA_DIR")) candidates.emplace_back(*value);
+  const auto executable = rpcs3_executable(selected_executable);
+  if (executable) candidates.emplace_back(executable->parent_path() / "portable");
+#ifdef _WIN32
+  if (const auto value = environment_path("RPCS3_CONFIG_DIR")) candidates.emplace_back(*value);
+  if (executable) candidates.emplace_back(executable->parent_path());
+  // Retain detection of older user installations without migrating any files.
+  if (const auto value = environment_path("APPDATA")) candidates.emplace_back(*value / "rpcs3");
+#elif defined(__APPLE__)
+  if (const auto value = environment_path("HOME")) candidates.emplace_back(*value / "Library/Application Support/rpcs3");
+#else
+  if (const auto value = environment_path("XDG_CONFIG_HOME")) candidates.emplace_back(*value / "rpcs3");
+  else if (const auto value = environment_path("HOME")) candidates.emplace_back(*value / ".config/rpcs3");
+  if (const auto value = environment_path("HOME")) candidates.emplace_back(*value / ".var/app/net.rpcs3.RPCS3/config/rpcs3");
+#endif
+  std::set<std::string> seen;
+  std::vector<fs::path> result;
+  for (const auto &candidate : candidates) {
+    std::error_code error;
+    if (fs::is_directory(candidate, error) && seen.insert(path_identity(candidate)).second)
+      result.push_back(fs::weakly_canonical(candidate));
+  }
+  return result;
+}
+std::string bounded_text(const fs::path &file, std::size_t limit) {
+  if (!fs::is_regular_file(file) || fs::file_size(file) > limit) throw std::runtime_error("RPCS3 metadata is missing or too large");
+  std::ifstream input(file, std::ios::binary);
+  std::string result(limit + 1, '\0');
+  input.read(result.data(), static_cast<std::streamsize>(result.size()));
+  const auto size = static_cast<std::size_t>(input.gcount());
+  if (input.bad() || size > limit) throw std::runtime_error("Cannot read bounded RPCS3 metadata");
+  result.resize(size);
+  return result;
+}
+void append_utf8(std::string &text, std::uint32_t codepoint) {
+  if (codepoint > 0x10ffff || (codepoint >= 0xd800 && codepoint <= 0xdfff)) throw std::runtime_error("Invalid YAML Unicode escape");
+  if (codepoint < 0x80) text += static_cast<char>(codepoint);
+  else if (codepoint < 0x800) { text += static_cast<char>(0xc0 | (codepoint >> 6)); text += static_cast<char>(0x80 | (codepoint & 63)); }
+  else if (codepoint < 0x10000) { text += static_cast<char>(0xe0 | (codepoint >> 12)); text += static_cast<char>(0x80 | ((codepoint >> 6) & 63)); text += static_cast<char>(0x80 | (codepoint & 63)); }
+  else { text += static_cast<char>(0xf0 | (codepoint >> 18)); text += static_cast<char>(0x80 | ((codepoint >> 12) & 63)); text += static_cast<char>(0x80 | ((codepoint >> 6) & 63)); text += static_cast<char>(0x80 | (codepoint & 63)); }
+}
+void valid_yaml_text(std::string_view text) {
+  for (std::size_t at = 0; at < text.size();) {
+    const auto lead = static_cast<unsigned char>(text[at++]);
+    if (lead < 0x20 || lead == 0x7f) throw std::runtime_error("Control characters are unsupported in RPCS3 paths");
+    if (lead < 0x80) continue;
+    const unsigned length = lead >= 0xc2 && lead <= 0xdf ? 2 : lead >= 0xe0 && lead <= 0xef ? 3 : lead >= 0xf0 && lead <= 0xf4 ? 4 : 0;
+    if (!length || text.size() - at < length - 1) throw std::runtime_error("Invalid YAML UTF-8");
+    std::uint32_t codepoint = lead & (0x7f >> length);
+    for (unsigned i = 1; i < length; ++i) {
+      const auto next = static_cast<unsigned char>(text[at++]);
+      if ((next & 0xc0) != 0x80) throw std::runtime_error("Invalid YAML UTF-8");
+      codepoint = (codepoint << 6) | (next & 63);
+    }
+    if ((length == 2 && codepoint < 0x80) || (length == 3 && codepoint < 0x800) || (length == 4 && codepoint < 0x10000) ||
+        codepoint > 0x10ffff || (codepoint >= 0xd800 && codepoint <= 0xdfff)) throw std::runtime_error("Invalid YAML UTF-8 codepoint");
+  }
+}
+bool yaml_space(char c) { return c == ' ' || c == '\t'; }
+void yaml_spaces(std::string_view line, std::size_t &at) { while (at < line.size() && yaml_space(line[at])) ++at; }
+std::string yaml_scalar(std::string_view line, std::size_t &at, bool key) {
+  if (at == line.size()) throw std::runtime_error("Missing RPCS3 registry scalar");
+  std::string result;
+  const auto quote = line[at] == '\'' || line[at] == '"' ? line[at++] : '\0';
+  if (quote) {
+    bool closed = false;
+    while (at < line.size()) {
+      char c = line[at++];
+      if (c == quote) {
+        if (quote == '\'' && at < line.size() && line[at] == '\'') { result += '\''; ++at; continue; }
+        closed = true; break;
+      }
+      if (quote != '"' || c != '\\') { result += c; continue; }
+      if (at == line.size()) throw std::runtime_error("Truncated YAML escape");
+      c = line[at++];
+      switch (c) {
+      case '"': case '\\': case '/': result += c; break;
+      case ' ': result += ' '; break;
+      case '0': result += '\0'; break; case 'a': result += '\a'; break;
+      case 'b': result += '\b'; break; case 't': result += '\t'; break;
+      case 'n': result += '\n'; break; case 'v': result += '\v'; break;
+      case 'f': result += '\f'; break; case 'r': result += '\r'; break;
+      case 'e': result += '\x1b'; break;
+      case 'N': append_utf8(result, 0x85); break; case '_': append_utf8(result, 0xa0); break;
+      case 'L': append_utf8(result, 0x2028); break; case 'P': append_utf8(result, 0x2029); break;
+      case 'x': case 'u': case 'U': {
+        const unsigned digits = c == 'x' ? 2 : c == 'u' ? 4 : 8;
+        if (line.size() - at < digits) throw std::runtime_error("Truncated YAML Unicode escape");
+        std::uint32_t codepoint = 0;
+        for (unsigned i = 0; i < digits; ++i) {
+          const auto hex = line[at++];
+          const int value = hex >= '0' && hex <= '9' ? hex - '0' : hex >= 'a' && hex <= 'f' ? hex - 'a' + 10 : hex >= 'A' && hex <= 'F' ? hex - 'A' + 10 : -1;
+          if (value < 0) throw std::runtime_error("Invalid YAML Unicode escape");
+          codepoint = (codepoint << 4) | static_cast<unsigned>(value);
+        }
+        append_utf8(result, codepoint); break;
+      }
+      default: throw std::runtime_error("Unsupported YAML escape");
+      }
+    }
+    if (!closed) throw std::runtime_error("Unterminated YAML scalar");
+  } else {
+    const auto first = line[at];
+    if (std::string_view("!&*{}[],#|>\"'%@`").find(first) != std::string_view::npos ||
+        ((first == '-' || first == '?' || first == ':') && (at + 1 == line.size() || yaml_space(line[at + 1]))))
+      throw std::runtime_error("Unsupported RPCS3 registry YAML construct");
+    const auto start = at;
+    while (at < line.size()) {
+      if (line[at] == ':' && (at + 1 == line.size() || yaml_space(line[at + 1]))) {
+        if (key) break;
+        throw std::runtime_error("Nested YAML mappings are unsupported");
+      }
+      if (line[at] == '#' && at > start && yaml_space(line[at - 1])) break;
+      ++at;
+    }
+    auto end = at;
+    while (end > start && yaml_space(line[end - 1])) --end;
+    result = line.substr(start, end - start);
+  }
+  if (result.empty() || result.size() > 32768) throw std::runtime_error("Invalid RPCS3 registry scalar length");
+  valid_yaml_text(result);
+  return result;
+}
+std::vector<fs::path> read_rpcs3_registry(const fs::path &file) {
+  // RPCS3's yaml-cpp emitter writes a block map<string,string>. Deliberately
+  // reject collections, aliases, tags, complex keys and multiline scalars;
+  // never reinterpret an arbitrary YAML document as a list of game paths.
+  const auto bytes = bounded_text(file, 4 * 1024 * 1024);
+  std::string_view input(bytes);
+  if (input.starts_with("\xef\xbb\xbf")) input.remove_prefix(3);
+  std::vector<fs::path> paths;
+  std::set<std::string> keys;
+  while (!input.empty()) {
+    const auto newline = input.find('\n');
+    auto line = input.substr(0, newline);
+    input = newline == std::string_view::npos ? std::string_view{} : input.substr(newline + 1);
+    if (line.ends_with('\r')) line.remove_suffix(1);
+    if (line.size() > 131072) throw std::runtime_error("RPCS3 registry line is too long");
+    std::size_t at = 0; yaml_spaces(line, at);
+    if (at == line.size() || line[at] == '#') continue;
+    if (at != 0) throw std::runtime_error("Indented RPCS3 registry mappings are unsupported");
+    if (line == "{}" && keys.empty() && input.empty()) return {};
+    const auto key = yaml_scalar(line, at, true);
+    yaml_spaces(line, at);
+    if (at == line.size() || line[at++] != ':' || (at < line.size() && !yaml_space(line[at]))) throw std::runtime_error("Invalid RPCS3 registry mapping");
+    yaml_spaces(line, at);
+    const auto value = yaml_scalar(line, at, false);
+    yaml_spaces(line, at);
+    if (at < line.size() && line[at] != '#') throw std::runtime_error("Unexpected RPCS3 registry trailing content");
+    if (keys.size() >= 10000 || !keys.insert(key).second) throw std::runtime_error("Too many or duplicate RPCS3 registry keys");
+    const auto path = text_path(value);
+    if (path.is_absolute()) paths.push_back(path);
+  }
+  return paths;
+}
+std::vector<fs::path> rpcs3_registered_paths(const fs::path& selected_executable = {}) {
+  std::vector<fs::path> result;
+  for (const auto &directory : rpcs3_data_directories(selected_executable)) {
+    std::vector<fs::path> registries;
+#ifdef _WIN32
+    registries.push_back(directory / "config/games.yml");
+#endif
+    registries.push_back(directory / "games.yml");
+    for (const auto &registry : registries) {
+      try {
+        const auto paths = read_rpcs3_registry(registry);
+        result.insert(result.end(), paths.begin(), paths.end());
+      } catch (const std::exception &) { /* An unreadable registry cannot hide other installations. */ }
+    }
+  }
+  return result;
+}
+std::optional<fs::path> emulator_executable_by_id(const std::string& id, const fs::path& selected_executable) {
+  if (!selected_executable.empty()) {
+    std::error_code error;
+    if (fs::is_regular_file(selected_executable, error)) return fs::weakly_canonical(selected_executable, error);
+    return std::nullopt;
+  }
+  for (const auto& runner : discover_runners())
+    if (runner.id == id && runner) return runner.executable;
+  return std::nullopt;
+}
+
+std::string trim_ascii(std::string value) {
+  const auto first = value.find_first_not_of(" \t\r\n");
+  if (first == std::string::npos) return {};
+  const auto last = value.find_last_not_of(" \t\r\n");
+  return value.substr(first, last - first + 1);
+}
+
+std::vector<fs::path> read_qt_gamelist_paths(const fs::path& ini_file) {
+  std::error_code error;
+  if (!fs::is_regular_file(ini_file, error) || fs::file_size(ini_file, error) > 4 * 1024 * 1024) return {};
+  std::ifstream input(ini_file);
+  if (!input) return {};
+  std::vector<fs::path> result;
+  std::string line;
+  bool in_gamelist = false;
+  while (std::getline(input, line)) {
+    if (!line.empty() && line.back() == '\r') line.pop_back();
+    const auto trimmed = trim_ascii(line);
+    if (trimmed.empty() || trimmed[0] == '#' || trimmed[0] == ';') continue;
+    if (trimmed.front() == '[' && trimmed.back() == ']') {
+      in_gamelist = lower(trimmed.substr(1, trimmed.size() - 2)) == "gamelist";
+      continue;
+    }
+    if (!in_gamelist) continue;
+    const auto eq = trimmed.find('=');
+    if (eq == std::string::npos) continue;
+    const auto key = lower(trim_ascii(trimmed.substr(0, eq)));
+    if (key != "paths" && key != "recursivepaths") continue;
+    auto val = trim_ascii(trimmed.substr(eq + 1));
+    if (val.empty()) continue;
+    if (val.size() >= 2 && val.front() == '"' && val.back() == '"') val = val.substr(1, val.size() - 2);
+    auto candidate = text_path(val);
+    if (candidate.is_relative()) candidate = ini_file.parent_path() / candidate;
+    if (fs::is_directory(candidate, error)) {
+      const auto norm = fs::weakly_canonical(candidate, error);
+      if (!error && std::ranges::find(result, norm) == result.end()) result.push_back(norm);
+    }
+  }
+  return result;
+}
+
+std::string strip_parenthetical_tags(std::string value) {
+  std::string out;
+  int depth = 0;
+  for (char c : value) {
+    if (c == '(' || c == '[') { ++depth; continue; }
+    if (c == ')' || c == ']') { if (depth > 0) --depth; continue; }
+    if (depth == 0) out += c;
+  }
+  return trim_ascii(std::move(out));
+}
+
+std::string clean_emulator_display_title(std::string raw) {
+  std::string s = strip_parenthetical_tags(std::move(raw));
+  // Strip common publisher prefixes that break SteamGridDB exact-title matching.
+  for (std::string_view prefix : {"Disney/Pixar ", "Disney-Pixar ", "Disney Pixar "}) {
+    if (s.size() > prefix.size() && lower(s.substr(0, prefix.size())) == lower(std::string(prefix))) {
+      s = trim_ascii(s.substr(prefix.size()));
+      break;
+    }
+  }
+  // Convert " - " to ": " for cleaner PS3-style subtitles (Burnout 3: Takedown, 24: The Game).
+  if (const auto dash = s.find(" - "); dash != std::string::npos) {
+    s.replace(dash, 3, ": ");
+  }
+  return trim_ascii(std::move(s));
+}
+
+// Parse PCSX2's official GameIndex.yaml (serial -> clean official title),
+// cached in memory by file path + mtime so rescans take 0 ms.
+std::optional<std::string> lookup_pcsx2_gameindex_title(
+    const std::string& title_id,
+    const fs::path& selected_executable,
+    const std::vector<fs::path>& data_dirs) {
+  if (title_id.empty()) return std::nullopt;
+  std::vector<fs::path> candidates;
+  if (const auto exe = emulator_executable_by_id("pcsx2", selected_executable)) {
+    candidates.push_back(exe->parent_path() / "resources/GameIndex.yaml");
+  }
+  for (const auto& dir : data_dirs) {
+    candidates.push_back(dir / "resources/GameIndex.yaml");
+  }
+  fs::path yaml_path;
+  std::error_code ec;
+  for (const auto& c : candidates) {
+    if (fs::is_regular_file(c, ec) && !ec) {
+      yaml_path = fs::weakly_canonical(c, ec);
+      break;
+    }
+  }
+  if (yaml_path.empty()) return std::nullopt;
+
+  static std::mutex cache_mutex;
+  static fs::path cached_path;
+  static std::map<std::string, std::string> cached_titles;
+  std::lock_guard lock(cache_mutex);
+  if (cached_path != yaml_path) {
+    cached_titles.clear();
+    cached_path = yaml_path;
+    std::ifstream in(yaml_path);
+    std::string line;
+    std::string current_serial;
+    while (std::getline(in, line)) {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (line.empty() || line[0] == '#') continue;
+      if (line[0] != ' ' && line[0] != '\t') {
+        const auto colon = line.find(':');
+        if (colon != std::string::npos && colon >= 4 && colon <= 20) {
+          current_serial = line.substr(0, colon);
+          std::ranges::transform(current_serial, current_serial.begin(),
+                                 [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        } else {
+          current_serial.clear();
+        }
+        continue;
+      }
+      if (!current_serial.empty()) {
+        const auto trimmed = trim_ascii(line);
+        if (trimmed.starts_with("name:")) {
+          auto val = trim_ascii(trimmed.substr(5));
+          if (val.size() >= 2 && ((val.front() == '"' && val.back() == '"') ||
+                                  (val.front() == '\'' && val.back() == '\''))) {
+            val = val.substr(1, val.size() - 2);
+          }
+          if (!val.empty()) cached_titles[current_serial] = std::move(val);
+          current_serial.clear();
+        }
+      }
+    }
+  }
+  std::string key = title_id;
+  std::ranges::transform(key, key.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+  if (const auto it = cached_titles.find(key); it != cached_titles.end()) {
+    return clean_emulator_display_title(it->second);
+  }
+  return std::nullopt;
+}
+
+Game fallback_emulator_disc_game(const fs::path& path, const std::string& runner, const std::string& platform, const std::string& category) {
+  Game g;
+  g.title = clean_emulator_display_title(path_text(path.stem()));
+  g.platform = platform;
+  g.category = category;
+  g.runner = runner;
+  g.content = path;
+  g.working_directory = path.parent_path();
+  g.description = platform;
+  return g;
 }
 } // namespace
 
@@ -243,6 +645,10 @@ std::map<std::string, std::string> read_param_sfo(const fs::path &path) {
     throw std::runtime_error("PARAM.SFO is missing, truncated, or too large");
   std::ifstream input(path, std::ios::binary);
   const std::vector<unsigned char> bytes((std::istreambuf_iterator<char>(input)), {});
+  return parse_param_sfo(bytes);
+}
+std::map<std::string, std::string> parse_param_sfo(std::span<const unsigned char> bytes) {
+  if (bytes.size() > 1024 * 1024) throw std::runtime_error("PARAM.SFO is missing, truncated, or too large");
   if (bytes.size() < 20 || std::memcmp(bytes.data(), "\0PSF", 4) != 0) throw std::runtime_error("PARAM.SFO has an invalid header");
   const auto bounds = [&](std::size_t offset, std::size_t size) {
     if (offset > bytes.size() || size > bytes.size() - offset) throw std::runtime_error("PARAM.SFO entry is outside the file");
@@ -275,7 +681,7 @@ std::map<std::string, std::string> read_param_sfo(const fs::path &path) {
   }
   return result;
 }
-std::optional<fs::path> rpcs3_executable() {
+std::optional<fs::path> rpcs3_executable(const fs::path& selected_executable) {
   const auto usable = [](const fs::path &path) {
     std::error_code error;
     if (!fs::is_regular_file(path, error)) return false;
@@ -285,37 +691,24 @@ std::optional<fs::path> rpcs3_executable() {
     return ::access(path.c_str(), X_OK) == 0;
 #endif
   };
-  if (const auto *configured = std::getenv("RPCS3_EXECUTABLE"); configured && *configured && usable(configured)) return fs::absolute(configured);
-  const auto *search = std::getenv("PATH");
-  if (!search) return {};
-#ifdef _WIN32
-  constexpr char separator = ';';
-  constexpr const char *names[]{"rpcs3.exe", "RPCS3.exe"};
-#else
-  constexpr char separator = ':';
-  constexpr const char *names[]{"rpcs3", "rpcs3.AppImage"};
-#endif
-  std::string value(search);
-  for (std::size_t start = 0; start <= value.size();) {
-    const auto end = value.find(separator, start);
-    const auto part = value.substr(start, end == std::string::npos ? end : end - start);
-    if (!part.empty()) for (const auto *name : names) if (const auto path = fs::path(part) / name; usable(path)) return fs::absolute(path);
-    if (end == std::string::npos) break;
-    start = end + 1;
+  if(!selected_executable.empty()) {
+    if(selected_executable.native().size()>32768||selected_executable.native().find(fs::path::value_type{})!=fs::path::string_type::npos||!usable(selected_executable))
+      throw std::runtime_error("The selected RPCS3 executable is unavailable; choose its installed executable in Game Settings");
+    return fs::absolute(selected_executable);
   }
+  // Keep metadata/portable-root discovery on the same bounded executable
+  // candidates and override precedence as launch planning. Runner discovery
+  // reads Game DTOs only and never calls back into this helper.
+  for(const auto& runner:discover_runners())if(runner.id=="rpcs3")
+    return runner?std::optional<fs::path>{runner.executable}:std::nullopt;
   return {};
 }
-std::vector<fs::path> rpcs3_game_roots() {
+std::vector<fs::path> rpcs3_game_roots(const fs::path& selected_executable) {
   std::vector<fs::path> candidates;
-  if (const auto *configured = std::getenv("RPCS3_DATA_DIR"); configured && *configured) candidates.emplace_back(fs::path(configured) / "dev_hdd0/game");
-  if (const auto *configured = std::getenv("XDG_CONFIG_HOME"); configured && *configured) candidates.emplace_back(fs::path(configured) / "rpcs3/dev_hdd0/game");
-  if (const auto *home = std::getenv("HOME"); home && *home) {
-    candidates.emplace_back(fs::path(home) / ".config/rpcs3/dev_hdd0/game");
-    candidates.emplace_back(fs::path(home) / "Library/Application Support/rpcs3/dev_hdd0/game");
-    candidates.emplace_back(fs::path(home) / ".var/app/net.rpcs3.RPCS3/config/rpcs3/dev_hdd0/game");
+  for (const auto &directory : rpcs3_data_directories(selected_executable)) {
+    candidates.emplace_back(directory / "dev_hdd0/game");
+    candidates.emplace_back(directory / "games");
   }
-  if (const auto *appdata = std::getenv("APPDATA"); appdata && *appdata) candidates.emplace_back(fs::path(appdata) / "rpcs3/dev_hdd0/game");
-  if (const auto executable = rpcs3_executable()) candidates.emplace_back(executable->parent_path() / "dev_hdd0/game");
   std::vector<fs::path> result;
   for (const auto &candidate : candidates) {
     std::error_code error;
@@ -325,31 +718,148 @@ std::vector<fs::path> rpcs3_game_roots() {
   }
   return result;
 }
-Game import_rpcs3_game(const fs::path &directory) {
+std::vector<fs::path> pcsx2_data_directories(const fs::path& selected_executable) {
+  std::vector<fs::path> candidates;
+  if (const auto value = environment_path("PCSX2_DATA_DIR")) candidates.emplace_back(*value);
+  if (const auto value = environment_path("PCSX2_CONFIG_DIR")) candidates.emplace_back(*value);
+  if (const auto exe = emulator_executable_by_id("pcsx2", selected_executable)) {
+    std::error_code error;
+    if (fs::is_regular_file(exe->parent_path() / "portable.ini", error)) candidates.emplace_back(exe->parent_path());
+    candidates.emplace_back(exe->parent_path() / "portable");
+  }
+#ifdef _WIN32
+  if (const auto value = environment_path("USERPROFILE")) candidates.emplace_back(*value / "Documents/PCSX2");
+  if (const auto value = environment_path("APPDATA")) candidates.emplace_back(*value / "PCSX2");
+#elif defined(__APPLE__)
+  if (const auto value = environment_path("HOME")) candidates.emplace_back(*value / "Library/Application Support/PCSX2");
+#else
+  if (const auto value = environment_path("XDG_CONFIG_HOME")) candidates.emplace_back(*value / "PCSX2");
+  else if (const auto value = environment_path("HOME")) candidates.emplace_back(*value / ".config/PCSX2");
+  if (const auto value = environment_path("HOME")) candidates.emplace_back(*value / ".var/app/net.pcsx2.PCSX2/config/PCSX2");
+#endif
+  std::set<std::string> seen;
+  std::vector<fs::path> result;
+  for (const auto& candidate : candidates) {
+    std::error_code error;
+    if (fs::is_directory(candidate, error) && seen.insert(path_identity(candidate)).second)
+      result.push_back(fs::weakly_canonical(candidate));
+  }
+  return result;
+}
+std::vector<fs::path> pcsx2_game_roots(const fs::path& selected_executable) {
+  std::vector<fs::path> result;
+  for (const auto& dir : pcsx2_data_directories(selected_executable)) {
+    for (const auto& path : read_qt_gamelist_paths(dir / "inis/PCSX2.ini")) {
+      if (std::ranges::find(result, path) == result.end()) result.push_back(path);
+    }
+  }
+  // Also check conventional portable Emulation/PS2/Games folder if PCSX2 is installed there.
+  if (const auto exe = emulator_executable_by_id("pcsx2", selected_executable)) {
+    std::error_code error;
+    const auto sibling = exe->parent_path().parent_path() / "Games";
+    if (fs::is_directory(sibling, error)) {
+      const auto norm = fs::weakly_canonical(sibling, error);
+      if (!error && std::ranges::find(result, norm) == result.end()) result.push_back(norm);
+    }
+  }
+  return result;
+}
+std::vector<fs::path> duckstation_data_directories(const fs::path& selected_executable) {
+  std::vector<fs::path> candidates;
+  if (const auto value = environment_path("DUCKSTATION_DATA_DIR")) candidates.emplace_back(*value);
+  if (const auto exe = emulator_executable_by_id("duckstation", selected_executable)) {
+    std::error_code error;
+    if (fs::is_regular_file(exe->parent_path() / "portable.txt", error)) candidates.emplace_back(exe->parent_path());
+    candidates.emplace_back(exe->parent_path() / "portable");
+  }
+#ifdef _WIN32
+  if (const auto value = environment_path("USERPROFILE")) candidates.emplace_back(*value / "Documents/DuckStation");
+  if (const auto value = environment_path("APPDATA")) candidates.emplace_back(*value / "DuckStation");
+#elif defined(__APPLE__)
+  if (const auto value = environment_path("HOME")) candidates.emplace_back(*value / "Library/Application Support/DuckStation");
+#else
+  if (const auto value = environment_path("XDG_DATA_HOME")) candidates.emplace_back(*value / "duckstation");
+  else if (const auto value = environment_path("HOME")) candidates.emplace_back(*value / ".local/share/duckstation");
+  if (const auto value = environment_path("HOME")) candidates.emplace_back(*value / ".var/app/org.duckstation.DuckStation/data/duckstation");
+#endif
+  std::set<std::string> seen;
+  std::vector<fs::path> result;
+  for (const auto& candidate : candidates) {
+    std::error_code error;
+    if (fs::is_directory(candidate, error) && seen.insert(path_identity(candidate)).second)
+      result.push_back(fs::weakly_canonical(candidate));
+  }
+  return result;
+}
+std::vector<fs::path> duckstation_game_roots(const fs::path& selected_executable) {
+  std::vector<fs::path> result;
+  for (const auto& dir : duckstation_data_directories(selected_executable)) {
+    for (const auto& path : read_qt_gamelist_paths(dir / "settings.ini")) {
+      if (std::ranges::find(result, path) == result.end()) result.push_back(path);
+    }
+  }
+  return result;
+}
+Game import_rpcs3_game(const fs::path &directory,const fs::path& selected_executable) {
   auto folder = fs::absolute(directory).lexically_normal();
   if (folder.filename() == "PARAM.SFO") folder = folder.parent_path();
+  else if (folder.filename() == "EBOOT.BIN" && folder.parent_path().filename() == "USRDIR") folder = folder.parent_path().parent_path();
   if (!fs::is_regular_file(folder / "PARAM.SFO") && fs::is_regular_file(folder / "PS3_GAME/PARAM.SFO")) folder /= "PS3_GAME";
+  folder = fs::weakly_canonical(folder);
   const auto metadata = read_param_sfo(folder / "PARAM.SFO");
   const auto value = [&](const char *key) { const auto found = metadata.find(key); return found == metadata.end() ? std::string{} : found->second; };
+  const auto boot = folder / "USRDIR/EBOOT.BIN";
+  if ((value("CATEGORY") != "DG" && value("CATEGORY") != "HG") || !fs::is_regular_file(boot))
+    throw std::runtime_error("RPCS3 import requires a bootable DG disc or HG HDD title with USRDIR/EBOOT.BIN");
   Game game;
-  game.platform = "PlayStation 3 (RPCS3)";
-  game.title = value("TITLE").empty() ? directory.filename().string() : value("TITLE");
+  game.platform = "PlayStation 3 (RPCS3)"; game.runner="rpcs3";game.content=boot;
+  game.title = value("TITLE").empty() ? path_text(folder.filename()) : value("TITLE");
   game.title_id = value("TITLE_ID");
   game.game_directory = folder;
   game.description = game.platform + "  " + game.title_id + (value("APP_VER").empty() ? "" : "  v" + value("APP_VER"));
   game.category = "PlayStation 3";
-  game.executable = rpcs3_executable().value_or(fs::path("rpcs3"));
-  const auto boot = folder / "USRDIR/EBOOT.BIN";
-  game.arguments = {"--no-gui", fs::is_regular_file(boot) ? boot.string() : folder.string()};
+  game.executable = rpcs3_executable(selected_executable).value_or(fs::path("rpcs3"));
+  game.arguments = {"--no-gui", path_text(boot)};
   game.working_directory = folder;
   for (const auto &[name, target] : std::initializer_list<std::pair<const char *, fs::path *>>{{"ICON0.PNG", &game.icon}, {"PIC1.PNG", &game.background}, {"ICON1.PAM", &game.preview}, {"SND0.AT3", &game.music}})
     if (fs::is_regular_file(folder / name)) *target = folder / name;
   if (game.background.empty() && fs::is_regular_file(folder / "PIC0.PNG")) game.background = folder / "PIC0.PNG";
   return game;
 }
-void launch_game(const Game &game) {
+Game launch_game_target(const Game &game) {
+  if(game.launch_override.mode==GameLaunchMode::provider)return game;
+  if(game.launch_override.mode!=GameLaunchMode::direct||game.runner!="steam")
+    throw std::runtime_error("Direct executable launch settings are supported for Steam games");
+  const auto& launch=game.launch_override;
+  for(const auto* path:{&launch.executable,&launch.working_directory})
+    if(path->native().find(fs::path::value_type{})!=fs::path::string_type::npos||path->native().size()>32768)
+      throw std::runtime_error("A direct launch path contains NUL or exceeds 32768 characters");
+  std::error_code error;
+  if(!launch.executable.is_absolute()||!fs::is_regular_file(launch.executable,error)||error)
+    throw std::runtime_error("Choose an existing game executable with a full file path");
+#ifdef _WIN32
+  if(lower(launch.executable.extension().string())!=".exe")throw std::runtime_error("Choose a Windows game executable (.exe)");
+#else
+  if(::access(launch.executable.c_str(),X_OK)!=0)throw std::runtime_error("The chosen game file is not executable");
+#endif
+  if(!launch.working_directory.empty()&&(!launch.working_directory.is_absolute()||!fs::is_directory(launch.working_directory,error)||error))
+    throw std::runtime_error("Choose an existing working folder with a full path, or leave it empty");
+  if(launch.arguments.size()>255)throw std::runtime_error("Use at most 255 direct launch arguments");
+  std::size_t bytes=0;
+  for(const auto& argument:launch.arguments) {
+    if(argument.find('\0')!=std::string::npos||argument.size()>32768)throw std::runtime_error("A direct launch argument contains NUL or exceeds 32768 bytes");
+    bytes+=argument.size();
+  }
+  if(bytes>256*1024)throw std::runtime_error("Direct launch arguments exceed 256 KiB");
+  Game target=game;target.runner="native";target.executable=launch.executable;target.arguments=launch.arguments;
+  target.working_directory=launch.working_directory.empty()?launch.executable.parent_path():launch.working_directory;
+  target.content.clear();target.core.clear();target.game_directory.clear();target.launch_override={};
+  return target;
+}
+void launch_game(const Game &entry) {
+  const auto game=launch_game_target(entry);
   if (game.executable.empty()) throw std::runtime_error("Set this game's executable before launching");
-  std::vector<std::string> arguments{game.executable.string()};
+  std::vector<std::string> arguments{path_text(game.executable)};
   arguments.insert(arguments.end(), game.arguments.begin(), game.arguments.end());
   for (const auto &argument : arguments) if (argument.find('\0') != std::string::npos) throw std::runtime_error("Launch arguments contain NUL");
 #ifdef _WIN32
@@ -446,12 +956,26 @@ fs::path Library::switch_profile(const std::string &id) {
   auto state = global(root_); state["active_profile"] = id; write(root_ / "profiles.json", state);
   return config_path(id);
 }
-std::vector<Game> Library::games() const { return items<Game>(library(root_), "games", game); }
+std::vector<Game> Library::games() const {
+  return games(active_id(root_));
+}
+std::vector<Game> Library::games(const std::string &profile_id) const {
+  valid_id(profile_id);
+  const auto entries=profiles();
+  if(std::ranges::none_of(entries,[&](const Profile& value){return value.id==profile_id;}))
+    throw std::runtime_error("Profile does not exist");
+  auto result=items<Game>(read(profile_directory(profile_id)/"library.json",{{"version",1}}),"games",game);
+  std::erase_if(result,[](const Game& value){return !steam_game_is_playable(value);});
+  return result;
+}
 Game Library::save_game(Game value) {
   valid_name(value.title);
   if (value.id.empty()) value.id = identifier("game");
   valid_id(value.id);
   if (value.arguments.size() > 256) throw std::runtime_error("Too many launch arguments");
+  if(value.launch_override.mode!=GameLaunchMode::provider&&value.launch_override.mode!=GameLaunchMode::direct)throw std::runtime_error("Unknown game launch mode");
+  if(value.launch_override.mode==GameLaunchMode::direct&&value.runner!="steam")throw std::runtime_error("Direct launch overrides require a Steam library entry");
+  if(value.launch_override.arguments.size()>255)throw std::runtime_error("Too many direct launch arguments");
   auto state = library(root_); upsert(state, "games", game_json(value)); save_library(root_, state); return value;
 }
 void Library::remove_game(const std::string &id) { erase(root_, "games", id); }
@@ -461,62 +985,211 @@ void Library::mark_played(const std::string &id) {
 }
 std::vector<fs::path> Library::game_roots() const {
   std::vector<fs::path> result;
-  for (const auto &path : library(root_).value("game_roots", std::vector<std::string>{})) result.emplace_back(path);
+  for (const auto &path : library(root_).value("game_roots", std::vector<std::string>{})) result.emplace_back(text_path(path));
   return result;
 }
 void Library::add_game_root(const fs::path &path) {
   if (!fs::is_directory(path)) throw std::runtime_error("Game root must be an existing directory");
   auto state = library(root_); auto roots = state.value("game_roots", std::vector<std::string>{});
-  const auto value = fs::weakly_canonical(path).string();
+  const auto value = path_text(fs::weakly_canonical(path));
   if (std::ranges::find(roots, value) == roots.end()) roots.push_back(value);
   state["game_roots"] = roots; save_library(root_, state);
 }
 void Library::remove_game_root(const fs::path &path) {
   auto state = library(root_); auto roots = state.value("game_roots", std::vector<std::string>{});
-  const auto value = fs::weakly_canonical(path).string(); std::erase(roots, value); state["game_roots"] = roots; save_library(root_, state);
+  const auto value = path_text(fs::weakly_canonical(path)); std::erase(roots, value); state["game_roots"] = roots; save_library(root_, state);
 }
-std::size_t Library::scan_games() {
-  auto existing = games();
-  std::set<std::string> paths;
-  for (const auto &g : existing) paths.insert(g.executable.string() + '\n' + format_arguments(g.arguments));
-  std::size_t count = 0, examined = 0;
-  for (const auto &root : game_roots()) {
+GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, GameDiscoveryOptions options) {
+  // Validate an explicit selection before scanning. It never falls back to a
+  // different installation when the chosen emulator has moved or disappeared.
+  if(!options.rpcs3_executable.empty())options.rpcs3_executable=*rpcs3_executable(options.rpcs3_executable);
+  GameDiscovery result;
+  std::size_t examined=0;
+  std::set<std::string> seen;
+  // Directory order is file-system defined (APFS differs from NTFS/ext4): a
+  // manifest describing the same game always replaces an earlier bare entry.
+  std::map<std::string,std::size_t> positions;
+  const auto accept=[&](Game value,bool manifest=false) {
+    const auto identity=game_identity(value);
+    if(seen.insert(identity).second){positions[identity]=result.size();result.push_back({std::move(value),manifest});return;}
+    if(const auto at=positions.find(identity);manifest&&at!=positions.end()&&!result[at->second].refresh_metadata)
+      result[at->second]={std::move(value),true};
+  };
+  if(options.registered_rpcs3) for (const auto &path : rpcs3_registered_paths(options.rpcs3_executable)) {
+    if (++examined > 10000) throw std::runtime_error("Game scan exceeded 10000 entries; choose narrower roots");
+    Game found;
+    try { found = import_rpcs3_game(path,options.rpcs3_executable); } catch (const std::exception &) { continue; }
+    accept(std::move(found));
+  }
+  auto roots = configured_roots;
+  if(options.registered_rpcs3) {
+    const auto detected = rpcs3_game_roots(options.rpcs3_executable); roots.insert(roots.end(), detected.begin(), detected.end());
+  }
+  const bool scan_pcsx2 = (options.registered_rpcs3 && options.registered_pcsx2) || !options.pcsx2_executable.empty();
+  const bool scan_duckstation = (options.registered_rpcs3 && options.registered_duckstation) || !options.duckstation_executable.empty();
+  const auto pcsx2_dirs = scan_pcsx2 ? pcsx2_data_directories(options.pcsx2_executable) : std::vector<fs::path>{};
+  const auto duckstation_dirs = scan_duckstation ? duckstation_data_directories(options.duckstation_executable) : std::vector<fs::path>{};
+  std::set<std::string> pcsx2_root_keys, duckstation_root_keys;
+  if(scan_pcsx2) {
+    for (const auto& detected : pcsx2_game_roots(options.pcsx2_executable)) {
+      pcsx2_root_keys.insert(path_identity(detected));
+      roots.push_back(detected);
+    }
+  }
+  if(scan_duckstation) {
+    for (const auto& detected : duckstation_game_roots(options.duckstation_executable)) {
+      duckstation_root_keys.insert(path_identity(detected));
+      roots.push_back(detected);
+    }
+  }
+  if(options.installed_steam)for(auto& candidate:discover_steam_games())accept(std::move(candidate.game),candidate.refresh_metadata);
+  std::set<std::string> visited;
+  for (const auto &root : roots) {
+    const auto root_key = path_identity(root);
+    if (!visited.insert(root_key).second) continue;
+    const bool is_pcsx2_root = pcsx2_root_keys.contains(root_key);
+    const bool is_duckstation_root = duckstation_root_keys.contains(root_key);
+    if (fs::is_regular_file(root / "PARAM.SFO") || fs::is_regular_file(root / "PS3_GAME/PARAM.SFO")) {
+      Game found;
+      try { found = import_rpcs3_game(root,options.rpcs3_executable); } catch (const std::exception &) { continue; }
+      accept(std::move(found));
+      continue;
+    }
     std::error_code error;
     for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, error), end; !error && it != end; it.increment(error)) {
       if (++examined > 10000) throw std::runtime_error("Game scan exceeded 10000 entries; choose narrower roots");
       if (it.depth() > 5) { it.disable_recursion_pending(); continue; }
       if (it->is_symlink()) { it.disable_recursion_pending(); continue; }
       Game found;
+      bool refresh_meta = false;
       const auto path = it->path();
       try {
         if (it->is_directory() && (fs::is_regular_file(path / "PARAM.SFO") || fs::is_regular_file(path / "PS3_GAME/PARAM.SFO"))) {
-          found = import_rpcs3_game(path);
           it.disable_recursion_pending();
-        } else if (path.filename() == "PARAM.SFO") found = import_rpcs3_game(path.parent_path());
+          found = import_rpcs3_game(path,options.rpcs3_executable);
+        } else if (path.filename() == "PARAM.SFO") found = import_rpcs3_game(path.parent_path(),options.rpcs3_executable);
         else if (path.filename() == "openxmb-game.json" || path.filename().string().ends_with(".openxmb-game.json")) {
           found = game(read(path));
-          if (found.executable.is_relative()) found.executable = path.parent_path() / found.executable;
-          for (auto *media : {&found.icon, &found.background, &found.preview, &found.music, &found.working_directory})
+          refresh_meta = true;
+          if (!found.executable.empty() && found.executable.is_relative()) found.executable = path.parent_path() / found.executable;
+          for (auto *media : {&found.icon, &found.background, &found.preview, &found.music, &found.cover, &found.logo, &found.working_directory, &found.core})
             if (!media->empty() && media->is_relative()) *media = path.parent_path() / *media;
+          if(found.runner!="steam" && !found.content.empty() && found.content.is_relative()) found.content=path.parent_path()/found.content;
+        } else if (const auto extension = lower(path.extension().string()); (extension == ".iso" || extension == ".cue") && it->is_regular_file()) {
+          // PS1/PS2/PS3/PSP disc images become runner entries, identified from
+          // their own SYSTEM.CNF or PARAM.SFO rather than from the file name.
+          const auto identity = identify_disc_image(path);
+          if (identity) {
+            found = disc_image_game(path, *identity, default_data_root() / "disc-media");
+          } else if (is_pcsx2_root) {
+            found = fallback_emulator_disc_game(path, "pcsx2", "PlayStation 2 (PCSX2)", "PlayStation 2");
+          } else if (is_duckstation_root) {
+            found = fallback_emulator_disc_game(path, "duckstation", "PlayStation (DuckStation)", "PlayStation");
+          } else {
+            continue;
+          }
+          if (found.runner == "pcsx2") {
+            if (scan_pcsx2) {
+              if (const auto official = lookup_pcsx2_gameindex_title(found.title_id, options.pcsx2_executable, pcsx2_dirs)) {
+                found.title = *official;
+              } else {
+                found.title = clean_emulator_display_title(found.title);
+              }
+            } else {
+              found.title = clean_emulator_display_title(found.title);
+            }
+            // Leave icon/cover/background empty so SteamGridDB fetches proper
+            // wide XMB game icons and hero backgrounds (not portrait covers).
+            refresh_meta = true;
+          } else if (found.runner == "duckstation") {
+            found.title = clean_emulator_display_title(found.title);
+            refresh_meta = true;
+          }
+        } else if (const auto extension = lower(path.extension().string()); is_pcsx2_root && it->is_regular_file() && (extension == ".chd" || extension == ".cso" || extension == ".gz")) {
+          found = fallback_emulator_disc_game(path, "pcsx2", "PlayStation 2 (PCSX2)", "PlayStation 2");
+          refresh_meta = true;
+        } else if (const auto extension = lower(path.extension().string()); is_duckstation_root && it->is_regular_file() && (extension == ".chd" || extension == ".pbp" || extension == ".m3u")) {
+          found = fallback_emulator_disc_game(path, "duckstation", "PlayStation (DuckStation)", "PlayStation");
+          refresh_meta = true;
         } else if (path.extension() == ".desktop") found = desktop_file(path);
         else if (executable_file(*it)) { found.title = path.stem().string(); found.executable = path; found.working_directory = path.parent_path(); }
         else continue;
       } catch (const std::exception &) { continue; }
-      if (found.title.empty() || found.executable.empty()) continue;
-      const auto identity = found.executable.string() + '\n' + format_arguments(found.arguments);
-      if (paths.insert(identity).second) { found.id.clear(); save_game(std::move(found)); ++count; }
-      else if (path.filename() == "openxmb-game.json" || path.filename().string().ends_with(".openxmb-game.json")) {
-        // A manifest carries richer metadata than the executable discovered in
-        // the same directory. Retain play history and favorites when refreshing.
-        for (const auto &saved : games()) if (saved.executable.string() + '\n' + format_arguments(saved.arguments) == identity) {
-          found.id = saved.id; found.play_count = saved.play_count;
-          found.last_played = saved.last_played; found.favorite = saved.favorite;
-          save_game(std::move(found)); break;
-        }
-      }
+      accept(std::move(found), refresh_meta);
     }
   }
+  return result;
+}
+
+std::size_t Library::import_games(const GameDiscovery& discovered) {
+  // Persistence merges use every stored entry, including provider support
+  // products hidden from the games view. Never serialize a filtered view.
+  auto existing = items<Game>(library(root_),"games",game);
+  const auto native = [](const Game &game) { return game.platform == "PlayStation 3 (RPCS3)" && !game.game_directory.empty(); };
+  const auto identity = [&](const Game &game) {
+    // The installed emulator executable and launch options can change. A
+    // canonical native metadata directory remains the same library title.
+    return game_identity(game);
+  };
+  std::map<std::string, std::size_t> paths;
+  for (std::size_t i = 0; i < existing.size(); ++i) paths.emplace(identity(existing[i]), i);
+  std::size_t count = 0;
+  const auto accept = [&](Game found, bool manifest = false) {
+    if(!steam_game_is_playable(found))return;
+    if (found.title.empty() || (found.executable.empty() && (found.runner.empty() || found.content.empty()))) return;
+    const std::array<std::pair<const char*,fs::path Game::*>,6> roles{{{"icon",&Game::icon},{"background",&Game::background},{"preview",&Game::preview},{"music",&Game::music},{"cover",&Game::cover},{"logo",&Game::logo}}};
+    for(const auto& [role,member]:roles)found.automatic_artwork[role]=found.*member;
+    const auto key = identity(found);
+    if (const auto match = paths.find(key); match != paths.end()) {
+      if (!native(found) && !manifest) return;
+      const auto &saved = existing[match->second];
+      found.id = saved.id; found.play_count = saved.play_count;
+      found.last_played = saved.last_played; found.favorite = saved.favorite;
+      found.launch_override = saved.launch_override;
+      if (native(found)) {
+        const auto preserve = [&](fs::path Game::*member, const char* role, std::initializer_list<const char *> filenames) {
+          const auto &selected = saved.*member;
+          if (selected.empty()) return;
+          const auto chosen = path_identity(selected);
+          if(const auto automatic=saved.automatic_artwork.find(role);automatic!=saved.automatic_artwork.end()) {
+            if(automatic->second.empty() || chosen!=path_identity(automatic->second))found.*member=selected;
+            return;
+          }
+          // Native role paths identify prior automatic choices even when the
+          // asset was removed. Any other saved path is a user-selected asset.
+          if (std::ranges::none_of(filenames, [&](const auto *name) { return chosen == path_identity(saved.game_directory / name); })) found.*member = selected;
+        };
+        preserve(&Game::icon, "icon", {"ICON0.PNG"}); preserve(&Game::background, "background", {"PIC1.PNG", "PIC0.PNG"});
+        preserve(&Game::preview, "preview", {"ICON1.PAM"}); preserve(&Game::music, "music", {"SND0.AT3"});
+      } else for(const auto& [role,member]:roles) {
+        const auto& selected=saved.*member;
+        const auto automatic=saved.automatic_artwork.find(role);
+        if(!selected.empty() && (automatic==saved.automatic_artwork.end() || automatic->second.empty() || path_identity(selected)!=path_identity(automatic->second)))found.*member=selected;
+      }
+      for(const auto& [role,member]:roles)if((found.*member).empty() && !(saved.*member).empty()) {
+        // Missing native PS3 media is a source update, not a stale provider
+        // cache. Manual choices for these roles were retained above.
+        if(native(found)&&member!=&Game::cover&&member!=&Game::logo)continue;
+        // Clear any previously auto-attached emulator portrait cover so
+        // SteamGridDB can supply proper wide XMB game icons & hero backgrounds.
+        if((found.runner=="pcsx2"||found.runner=="duckstation") &&
+           lower(path_text((saved.*member).parent_path().filename()))=="covers") continue;
+        found.*member=saved.*member;
+        if(const auto previous=saved.automatic_artwork.find(role);previous!=saved.automatic_artwork.end())found.automatic_artwork[role]=previous->second;
+      }
+      existing[match->second] = save_game(std::move(found));
+      return;
+    }
+    found.id.clear();
+    auto saved = save_game(std::move(found));
+    paths.emplace(key, existing.size()); existing.push_back(std::move(saved)); ++count;
+  };
+  for (const auto& candidate:discovered) accept(candidate.game,candidate.refresh_metadata);
   return count;
+}
+
+std::size_t Library::scan_games(GameDiscoveryOptions options) {
+  return import_games(discover_games(game_roots(),options));
 }
 
 std::vector<CustomSection> Library::custom_sections() const {
@@ -590,7 +1263,7 @@ std::vector<unsigned char> https(const std::string &url, std::size_t limit) {
   if(const auto* certificates=std::getenv("CURL_CA_BUNDLE");certificates&&*certificates)
     curl_easy_setopt(handle,CURLOPT_CAINFO,certificates);
   curl_easy_setopt(handle, CURLOPT_TIMEOUT, 15L); curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
-  curl_easy_setopt(handle, CURLOPT_USERAGENT, "OpenXMB/1.0"); curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, receive); curl_easy_setopt(handle, CURLOPT_WRITEDATA, &download);
+  curl_easy_setopt(handle, CURLOPT_USERAGENT, "OpenXMB/" OPENXMB_VERSION_STRING); curl_easy_setopt(handle, CURLOPT_WRITEFUNCTION, receive); curl_easy_setopt(handle, CURLOPT_WRITEDATA, &download);
   const auto status = curl_easy_perform(handle); long http{}; curl_easy_getinfo(handle, CURLINFO_RESPONSE_CODE, &http); curl_easy_cleanup(handle);
   if (status != CURLE_OK || http != 200) throw std::runtime_error("Artwork provider request failed; check configured key and network access");
   return download.bytes;

@@ -15,6 +15,7 @@ export module openxmb.xmb.settings_scene_renderer;
 
 import auroreengine;
 import openxmb.utils;
+import openxmb.xmb.firmware_glass_icon_renderer;
 import glm;
 
 export namespace openxmb::xmb {
@@ -112,7 +113,7 @@ void draw_icon(auroreengine::gui_renderer &renderer,
   const auto tint =
       glm::vec4(utils::xmb_icon_colour(openxmb::xmb::wall_clock_now()), static_cast<float>(glass ? glass_alpha : row.alpha));
   if (glass && icon.glass_texture != nullptr && icon.glass_texture->loaded)
-    renderer.draw_image_glass(*icon.glass_texture, x, y, extent, extent, tint);
+    draw_firmware_glass_icon(renderer, *icon.glass_texture, x, y, extent, extent, tint);
   else if (icon.texture != nullptr)
     renderer.draw_image_a(*icon.texture, x, y, extent, extent, tint);
 }
@@ -120,7 +121,7 @@ void draw_icon(auroreengine::gui_renderer &renderer,
 void draw_focused_label(auroreengine::gui_renderer &renderer,
                         const ContainedLayout &layout,
                         const SettingsRowVisual &row) {
-  const float pulse=0.8F+0.4F*std::sin(static_cast<float>(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count())*1.848F);
+  const float pulse=0.8F+0.4F*std::sin(static_cast<float>(openxmb::xmb::animation_clock_seconds())*1.848F);
   renderer.draw_text_pixels(row.label,layout.offset_x+row.label_x*layout.scale,
       layout.offset_y+(row.center_y+3.0)*layout.scale,row.label_size*layout.scale,
       {1,1,1,static_cast<float>(row.alpha)},0.72F,pulse);
@@ -210,13 +211,41 @@ void SettingsSceneRenderer::render(auroreengine::gui_renderer &renderer,
     if (!options.suppress_value_labels && row.has_value &&
         row.value_alpha > 0.001) {
       const auto size = static_cast<float>(row.value_size)*layout.scale;
-      const auto measured = renderer.text_width_pixels(row.value,size);
+      const auto label_size = static_cast<float>(row.label_size)*layout.scale;
+      const auto label_right =
+          layout.offset_x + row.label_x * layout.scale +
+          renderer.text_width_pixels(row.label, label_size) + 36.0F * layout.scale;
+      const auto right_edge = layout.offset_x + row.value_right_x * layout.scale;
+      const auto max_width = std::max(120.0F * layout.scale, static_cast<float>(right_edge - label_right));
+      std::string shown(row.value);
+      auto measured = renderer.text_width_pixels(shown, size);
+      if (measured > max_width && shown.size() > 6) {
+        const bool is_path = shown.find('\\') != std::string::npos || shown.find('/') != std::string::npos;
+        if (is_path) {
+          // Left-elide long filesystem paths ("...\OpenXMB\Games") so the leaf folder stays visible
+          std::size_t cut = 1;
+          while (cut + 4 < shown.size()) {
+            const std::string candidate = "..." + shown.substr(cut);
+            const auto w = renderer.text_width_pixels(candidate, size);
+            if (w <= max_width) { shown = candidate; measured = w; break; }
+            ++cut;
+          }
+        } else {
+          while (shown.size() > 4) {
+            shown.pop_back();
+            while (!shown.empty() && (static_cast<unsigned char>(shown.back()) & 0xc0u) == 0x80u) shown.pop_back();
+            const std::string candidate = shown + "...";
+            const auto w = renderer.text_width_pixels(candidate, size);
+            if (w <= max_width) { shown = candidate; measured = w; break; }
+          }
+        }
+      }
       const auto color =
           row.focused
               ? glm::vec3(245.0F / 255.0F, 240.0F / 255.0F, 250.0F / 255.0F)
               : glm::vec3(235.0F / 255.0F);
-      renderer.draw_text_pixels(row.value,
-          layout.offset_x+row.value_right_x*layout.scale-measured,
+      renderer.draw_text_pixels(shown,
+          right_edge - measured,
           layout.offset_y+(row.center_y+(row.focused?3.0:11.0))*layout.scale,size,
           glm::vec4(color, static_cast<float>(row.value_alpha)),0.7F);
     }

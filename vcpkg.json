@@ -1,6 +1,6 @@
 {
   "name": "openxmb",
-  "version-string": "0.3.0-beta.3",
+  "version-string": "0.4.0-beta.4",
   "dependencies": [
     {
       "name": "sdl2",
@@ -8,7 +8,10 @@
         "vulkan"
       ]
     },
-    "sdl2-image",
+    {
+      "name": "sdl2-image",
+      "features": ["libjpeg-turbo", "libwebp", "tiff"]
+    },
     "libxmp",
     {
       "name": "sdl2-mixer",

@@ -24,9 +24,11 @@ module;
 #include "openxmb/xmb/settings_controller.hpp"
 
 #include <chrono>
+#include <array>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -46,18 +48,28 @@ class main_menu : public action_receiver {
     public:
         main_menu(class shell* xmb);
         void preload(vk::Device device, vma::Allocator allocator, auroreengine::resource_loader& loader);
+        void prepare_icons();
         void render(auroreengine::gui_renderer& renderer);
         [[nodiscard]] float background_blur_px() const;
+        // 0..1 presence of the Users-style options panel (hides the clock).
+        [[nodiscard]] float options_visibility() { return static_cast<float>(options_panel_amount(std::chrono::steady_clock::now())); }
         [[nodiscard]] float background_dim_alpha() const;
 
         result on_action(action action) override;
         void show_settings();
+        // Closes the nested list on screen, as Circle does.
+        void leave_submenu() { finish_media_transition(); back(); }
+        // Opens a tool's nested list (Emulation, Game Library...) from anywhere.
+        bool open_tool(const std::string& id);
+        void show_session(bool application);
+        void refresh_session_entries(bool active,bool application,std::string_view title);
     private:
         using time_point = std::chrono::time_point<std::chrono::steady_clock>;
 
         class shell* xmb;
 
-        void render_crossbar(auroreengine::gui_renderer& renderer, time_point now);
+            void render_options_hint(auroreengine::gui_renderer& renderer, time_point now);
+            void render_crossbar(auroreengine::gui_renderer& renderer, time_point now);
         void render_submenu(auroreengine::gui_renderer& renderer, time_point now);
         struct parent_icon {const auroreengine::texture* icon;const auroreengine::texture* glass;double x,y,alpha;};
         struct media_scene_state {
@@ -102,19 +114,30 @@ class main_menu : public action_receiver {
         void render_settings_scene(auroreengine::gui_renderer& renderer, time_point now);
 
         std::vector<std::unique_ptr<menu::menu>> menus;
+        // Non-owning pointers into menus; full preload clears them before
+        // replacing categories. Session refresh only changes visibility/text.
+        std::array<menu::prefixed_menu*,3> session_menus{};
+        std::array<menu::action_menu_entry*,3> session_rows{};
         int selected = 0;
 
         int last_selected = 0;
         time_point last_selected_transition;
+        // Drawn category position when the current move began; a retarget
+        // mid-move continues from there.
+        double category_from = 0.0;
         constexpr static auto transition_duration = std::chrono::milliseconds(250);
 
         int last_selected_menu_item = 0;
         time_point last_selected_menu_item_transition;
+        // Drawn row centres of item_from_menu when its current move began.
+        std::vector<double> item_from_y;
+        const void* item_from_menu = nullptr;
         constexpr static auto transition_menu_item_duration = std::chrono::milliseconds(200);
 
         bool in_submenu = false;
         menu::menu* current_submenu = nullptr;
         std::vector<menu::menu*> submenu_stack;
+        std::vector<std::pair<std::string, const menu::menu_entry*>> tool_rows;
         time_point last_submenu_transition;
         constexpr static auto transition_submenu_activate_duration = std::chrono::milliseconds(250);
 
@@ -139,6 +162,12 @@ class main_menu : public action_receiver {
         time_point settings_route_changed;
         bool settings_returning = false;
         bool settings_choice_panel_open = false;
+        // Triangle options panel over the crossbar: dims other categories and
+        // lays a dark band behind the focused row while it is open.
+        bool options_panel_open = false;
+        time_point options_panel_changed{};
+        double options_panel_amount(time_point now);
+        double category_position(time_point now);
 };
 
 }

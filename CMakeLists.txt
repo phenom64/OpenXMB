@@ -23,6 +23,10 @@ string(STRIP "${OPENXMB_RELEASE_VERSION}" OPENXMB_RELEASE_VERSION)
 string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" OPENXMB_NUMERIC_VERSION "${OPENXMB_RELEASE_VERSION}")
 project(OpenXMB VERSION ${OPENXMB_NUMERIC_VERSION} LANGUAGES CXX)
 add_compile_definitions(OPENXMB_VERSION_STRING="${OPENXMB_RELEASE_VERSION}")
+# The Discord application whose name Rich Presence shows ("Playing OpenXMB").
+# Public, not a secret; overridable per user with social.discord.client_id.
+set(OPENXMB_DISCORD_CLIENT_ID "" CACHE STRING "Discord application ID used for Rich Presence")
+add_compile_definitions(OPENXMB_DISCORD_CLIENT_ID="${OPENXMB_DISCORD_CLIENT_ID}")
 if(WIN32)
   add_compile_definitions(NOMINMAX)
 endif()
@@ -137,6 +141,7 @@ option(ENABLE_VIDEO_PLAYER "Enable FFmpeg video player" ON)
 option(ENABLE_DISC_MEDIA "Enable DVD/Blu-ray support" OFF)
 option(ENABLE_LIBRETRO "Enable libretro core host" OFF)
 option(OPENXMB_BUILD_NATIVE_TESTS "Build deterministic native OpenXMB contract tests" ON)
+option(OPENXMB_BUILD_GPU_TESTS "Build real Vulkan rendering validation" OFF)
 option(OPENXMB_IMPORT_XMB_WEB_COMPAT "Import the local-only xmb-web compatibility asset pack" OFF)
 option(OPENXMB_VISUAL_REGRESSION "Enable optional visual regression CTest targets (requires reference frames)" OFF)
 set(OPENXMB_XMB_WEB_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../xmb-web" CACHE PATH
@@ -289,7 +294,7 @@ if(AUROREENGINE_LOCAL)
 else()
   FetchContent_Declare(auroreengine
     GIT_REPOSITORY https://github.com/phenom64/AuroreEngine.git
-    GIT_TAG        52c724e316c4154637da317a400a7c15928eaef4
+    GIT_TAG        80de156ec807b8d0314862231903f0852cd4840d
     OVERRIDE_FIND_PACKAGE
   )
   FetchContent_GetProperties(auroreengine)
@@ -323,6 +328,13 @@ FetchContent_Declare(fast_float
   GIT_TAG 50a80a73ab2ab256ba1c3bf86923ddd8b4202bc7
   EXCLUDE_FROM_ALL
 )
+set(PUGIXML_BUILD_TESTS OFF CACHE BOOL "Disable dependency tests" FORCE)
+set(PUGIXML_BUILD_SHARED_AND_STATIC_LIBS OFF CACHE BOOL "Build one XML parser library" FORCE)
+FetchContent_Declare(pugixml
+  GIT_REPOSITORY https://github.com/zeux/pugixml.git
+  GIT_TAG c8033ce9d039e7f9d134877c363397b3cfe20816
+  EXCLUDE_FROM_ALL
+)
 set(FASTFLOAT_INSTALL OFF CACHE BOOL "Do not install number-parser development files" FORCE)
 set(FASTFLOAT_TEST OFF CACHE BOOL "Disable dependency tests" FORCE)
 
@@ -336,7 +348,7 @@ set(BUILD_TESTING OFF CACHE BOOL "Disable i18n++ tests" FORCE)
 
 # make both dependencies available. CMake will use the options we just set
 # when it configures i18n++.
-FetchContent_MakeAvailable(i18n++ argparse nlohmann_json fast_float)
+FetchContent_MakeAvailable(i18n++ argparse nlohmann_json fast_float pugixml)
 
 add_library(i18nModule STATIC)
 target_sources(i18nModule PUBLIC FILE_SET CXX_MODULES FILES third_party/i18n.cppm)
@@ -354,20 +366,28 @@ if(NOT WIN32)
   target_compile_options(argparseModule PRIVATE -pthread)
 endif()
 
+find_package(ZLIB REQUIRED)
+
 # Backend-neutral OpenXMB model and presentation substrate. Keeping this out of
 # the module/Vulkan graph makes the asset parser, clocks, and layout testable by
 # Clang, GCC, and MSVC in isolation.
 add_library(openxmb_shell_core STATIC
+  src/xmb/model/firmware_palettes.cpp
+  src/xmb/model/firmware_wave.cpp
   src/xmb/model/procedural_wave.cpp
   src/xmb/model/wave_data.cpp
   src/xmb/presentation/background.cpp
+  src/xmb/presentation/boot_pack.cpp
   src/xmb/presentation/boot_timeline.cpp
+  src/xmb/presentation/gameboot_logo.cpp
   src/xmb/presentation/layout.cpp
+  src/xmb/presentation/ps2_logo_intro.cpp
+  src/xmb/presentation/ps2_logo_sound.cpp
   src/xmb/presentation/status_bar.cpp
 )
 add_library(OpenXMB::ShellCore ALIAS openxmb_shell_core)
 target_compile_features(openxmb_shell_core PUBLIC cxx_std_23)
-target_link_libraries(openxmb_shell_core PUBLIC FastFloat::fast_float)
+target_link_libraries(openxmb_shell_core PUBLIC FastFloat::fast_float PRIVATE ZLIB::ZLIB)
 target_include_directories(openxmb_shell_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
   $<INSTALL_INTERFACE:include>
@@ -549,6 +569,11 @@ set(XMS_MODULE_SOURCES
   src/render/components/procedural_wave_renderer.cppm
   src/xmb/presentation/root_scene.cppm
   src/xmb/renderer/captured_wave_renderer.cppm
+  src/xmb/renderer/canyon_visualizer.cppm
+  src/xmb/renderer/firmware_dialog_blur.cppm
+  src/xmb/renderer/firmware_glass_icon_renderer.cppm
+  src/xmb/renderer/firmware_wave_renderer.cppm
+  src/xmb/renderer/gaia_visualizer.cppm
   src/xmb/renderer/monthly_background_renderer.cppm
   src/xmb/renderer/settings_scene_renderer.cppm
   src/xmb/renderer/status_bar_renderer.cppm
@@ -599,11 +624,46 @@ set(XMS_SHADERS
   shaders/captured_wave.frag
   shaders/monthly_background.vert
   shaders/monthly_background.frag
+  shaders/firmware_fullscreen.vert
+  shaders/firmware_bg.frag
+  shaders/firmware_ribbon.vert
+  shaders/firmware_ribbon.frag
+  shaders/firmware_composite.frag
+  shaders/firmware_glare_pre.frag
+  shaders/firmware_glare_blur.frag
+  shaders/firmware_glare_acc.frag
+  shaders/firmware_present.frag
+  shaders/firmware_particles.vert
+  shaders/firmware_particles.frag
+  shaders/firmware_screen_copy.frag
+  shaders/firmware_cone_filter.frag
+  shaders/firmware_blur_output.frag
+  shaders/firmware_glass_icon.vert
+  shaders/firmware_glass_icon.frag
+  shaders/gaia_earth.frag
+  shaders/canyon.frag
   shaders/yuv420p_decode.comp
 )
 
 add_executable(XMS ${XMS_SOURCES})
 target_sources(XMS PRIVATE src/localization/font_selection.cpp)
+target_sources(XMS PRIVATE src/setup/model.cpp)
+target_sources(XMS PUBLIC FILE_SET CXX_MODULES BASE_DIRS src FILES
+  src/app/components/game_presentation.cppm
+  src/app/components/trophy_collection.cppm
+  src/app/components/youtube_setup.cppm
+  src/app/components/system_update.cppm
+  src/app/components/remote_play.cppm
+  src/app/components/core_download.cppm
+  src/app/components/gameboot_overlay.cppm
+  src/app/components/session_return_overlay.cppm
+  src/app/components/game_artwork.cppm
+  src/app/components/session_xmb.cppm
+  src/app/components/game_launch_settings.cppm
+  src/menu/games_menu.cppm
+  src/menu/friends_menu.cppm
+  src/app/components/setup_controls.cppm
+  src/app/components/initial_setup.cppm)
 if(TARGET openxmb_compat_assets)
   add_dependencies(XMS openxmb_compat_assets)
 endif()
@@ -686,13 +746,25 @@ include(cmake/Integrations.cmake)
 if(ENABLE_BROWSER AND WIN32)
   include(cmake/OpenXMBBrowserWindows.cmake)
 endif()
+if(ENABLE_BROWSER AND APPLE)
+  include(cmake/OpenXMBBrowserMac.cmake)
+endif()
+if(ENABLE_BROWSER AND OPENXMB_BUILD_NATIVE_TESTS)
+  # Pure logic shared by every embedded-browser backend (header only).
+  add_executable(openxmb_browser_freeze_tests tests/integrations/browser_freeze_tests.cpp)
+  target_compile_features(openxmb_browser_freeze_tests PRIVATE cxx_std_23)
+  set_target_properties(openxmb_browser_freeze_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  add_test(NAME openxmb_browser_freeze_tests COMMAND openxmb_browser_freeze_tests)
+endif()
 target_link_libraries(XMS PRIVATE OpenXMB::MusicCore OpenXMB::Integrations OpenXMB::DesktopCore)
-target_sources(XMS PRIVATE src/programs/library_manager.cpp)
 target_sources(XMS PUBLIC FILE_SET CXX_MODULES FILES
   src/app/xmb_presentation.cppm
+  src/app/components/dialog_chrome.cppm
+  src/app/components/user_information.cppm
   src/programs/music_player.cppm
   src/programs/integration_center.cppm
-  src/programs/library_manager.cppm
+  src/menu/live_menu.cppm
+  src/menu/tool_menus.cppm
   )
 
 if(ENABLE_VIDEO_PLAYER)
@@ -762,6 +834,18 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
       -DOPENXMB_SOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}
       -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckSourceInvariants.cmake)
 
+  add_executable(openxmb_setup_tests tests/setup/model_tests.cpp src/setup/model.cpp)
+  target_include_directories(openxmb_setup_tests PRIVATE include)
+  set_target_properties(openxmb_setup_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  target_compile_definitions(openxmb_setup_tests PRIVATE _CRT_SECURE_NO_WARNINGS)
+  openxmb_configure_native_test(openxmb_setup_tests)
+  add_test(NAME openxmb_setup_tests COMMAND openxmb_setup_tests)
+  add_executable(openxmb_input_prompt_tests tests/localization/input_prompt_tests.cpp)
+  target_include_directories(openxmb_input_prompt_tests PRIVATE include)
+  set_target_properties(openxmb_input_prompt_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  openxmb_configure_native_test(openxmb_input_prompt_tests)
+  add_test(NAME openxmb_input_prompt_tests COMMAND openxmb_input_prompt_tests)
+
   add_executable(openxmb_layout_timeline_tests
     tests/xmb/layout_timeline_tests.cpp
   )
@@ -780,6 +864,12 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   set_target_properties(openxmb_procedural_wave_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   openxmb_configure_native_test(openxmb_procedural_wave_tests)
   add_test(NAME openxmb_procedural_wave_tests COMMAND openxmb_procedural_wave_tests)
+
+  add_executable(openxmb_firmware_wave_tests tests/xmb/firmware_wave_tests.cpp)
+  target_link_libraries(openxmb_firmware_wave_tests PRIVATE OpenXMB::ShellCore)
+  set_target_properties(openxmb_firmware_wave_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  openxmb_configure_native_test(openxmb_firmware_wave_tests)
+  add_test(NAME openxmb_firmware_wave_tests COMMAND openxmb_firmware_wave_tests)
 
   add_executable(openxmb_wave_data_tests
     tests/xmb/wave_data_tests.cpp
@@ -809,6 +899,15 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   openxmb_configure_native_test(openxmb_background_tests)
   add_test(NAME openxmb_background_tests
     COMMAND openxmb_background_tests)
+
+  add_executable(openxmb_animation_clock_tests
+    tests/xmb/animation_clock_tests.cpp
+  )
+  target_link_libraries(openxmb_animation_clock_tests PRIVATE OpenXMB::ShellCore)
+  set_target_properties(openxmb_animation_clock_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  openxmb_configure_native_test(openxmb_animation_clock_tests)
+  add_test(NAME openxmb_animation_clock_tests
+    COMMAND openxmb_animation_clock_tests)
 
   add_executable(openxmb_status_bar_tests
     tests/xmb/status_bar_tests.cpp
@@ -1048,6 +1147,7 @@ set(OPENXMB_ICON_ASSET_MAP
 set(OPENXMB_SOUND_ASSETS
   NSE.questionMark.wav
   NSE.questionMark.ogg
+  NSE.startup.GameBoot.wav
   NSE.ui.Confirm.wav
   NSE.ui.Confirm.ogg
   NSE.ui.Cancel.wav
@@ -1115,6 +1215,12 @@ if(UNIX)
         FILES ${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/catalog/en.json
         DESTINATION "${OPENXMB_SHELL_INSTALL_DIR}/catalog"
     )
+    if(IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/visualizers/gaia")
+      install(
+          DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/visualizers/gaia"
+          DESTINATION "${OPENXMB_SHELL_INSTALL_DIR}/visualizers"
+      )
+    endif()
 
     # Install assets from interfaceFX (icons, sounds, fonts) into share/shell
     install(CODE "
@@ -1126,6 +1232,16 @@ if(UNIX)
         "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/Play-Regular.ttf"
         "${OPENXMB_SHELL_INSTALL_DIR}"
         RENAME Play-Regular.ttf
+    )
+    openxmb_install_file_if_exists(
+        "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/ConsoleSquare-Regular.otf"
+        "${OPENXMB_SHELL_INSTALL_DIR}"
+        RENAME ConsoleSquare-Regular.otf
+    )
+    openxmb_install_file_if_exists(
+        "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/PreludeWGL-Medium.ttf"
+        "${OPENXMB_SHELL_INSTALL_DIR}"
+        RENAME PreludeWGL-Medium.ttf
     )
     # Sounds
     # Use clicker sound for tick/OK feedback
@@ -1200,6 +1316,14 @@ if(UNIX)
       "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/Play-Regular.ttf"
       "${_dev_shell_dir}/Play-Regular.ttf"
     )
+    openxmb_configure_copy_if_exists(
+      "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/ConsoleSquare-Regular.otf"
+      "${_dev_shell_dir}/ConsoleSquare-Regular.otf"
+    )
+    openxmb_configure_copy_if_exists(
+      "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/PreludeWGL-Medium.ttf"
+      "${_dev_shell_dir}/PreludeWGL-Medium.ttf"
+    )
     # Sounds
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/AudioServer/NSE.clicker.Opt.wav")
       openxmb_configure_copy_if_exists("${_snd_dir}/NSE.clicker.Opt.wav" "${_dev_shell_dir}/sounds/ok.wav")
@@ -1241,13 +1365,27 @@ if(WIN32)
     file(MAKE_DIRECTORY "${_win_dev_shell_dir}/icons")
     file(MAKE_DIRECTORY "${_win_dev_shell_dir}/sounds")
     file(MAKE_DIRECTORY "${_win_dev_shell_dir}/catalog")
+    file(MAKE_DIRECTORY "${_win_dev_shell_dir}/visualizers/gaia")
     openxmb_configure_copy_if_exists(
       "${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/catalog/en.json"
       "${_win_dev_shell_dir}/catalog/en.json"
     )
+    file(GLOB _win_gaia_assets "${CMAKE_CURRENT_SOURCE_DIR}/assets/xmb/visualizers/gaia/*.jpg")
+    foreach(_gaia_file IN LISTS _win_gaia_assets)
+      get_filename_component(_gaia_name "${_gaia_file}" NAME)
+      openxmb_configure_copy_if_exists("${_gaia_file}" "${_win_dev_shell_dir}/visualizers/gaia/${_gaia_name}")
+    endforeach()
     openxmb_configure_copy_if_exists(
       "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/Play-Regular.ttf"
       "${_win_dev_shell_dir}/Play-Regular.ttf"
+    )
+    openxmb_configure_copy_if_exists(
+      "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/ConsoleSquare-Regular.otf"
+      "${_win_dev_shell_dir}/ConsoleSquare-Regular.otf"
+    )
+    openxmb_configure_copy_if_exists(
+      "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/PreludeWGL-Medium.ttf"
+      "${_win_dev_shell_dir}/PreludeWGL-Medium.ttf"
     )
     openxmb_configure_copy_if_exists(
       "${CMAKE_CURRENT_SOURCE_DIR}/config.json"
@@ -1424,10 +1562,13 @@ if(OPENXMB_BUILD_NATIVE_TESTS AND ENABLE_VIDEO_PLAYER)
   target_include_directories(openxmb_video_texture_tests PRIVATE include)
   set_target_properties(openxmb_video_texture_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   add_test(NAME openxmb_video_texture_tests COMMAND openxmb_video_texture_tests)
-  option(OPENXMB_BUILD_GPU_TESTS "Build real Vulkan video upload validation" OFF)
   if(OPENXMB_BUILD_GPU_TESTS)
+    if(NOT TARGET Vulkan::Vulkan)
+      find_package(Vulkan REQUIRED)
+    endif()
+    FetchContent_GetProperties(VulkanMemoryAllocator-Hpp SOURCE_DIR _openxmb_vma_hpp_source)
     add_executable(openxmb_video_texture_gpu_tests tests/video/video_texture_gpu_tests.cpp)
-    target_include_directories(openxmb_video_texture_gpu_tests PRIVATE include "${vulkanmemoryallocator-hpp_SOURCE_DIR}/include" "${vulkanmemoryallocator-hpp_SOURCE_DIR}/VulkanMemoryAllocator/include")
+    target_include_directories(openxmb_video_texture_gpu_tests PRIVATE include "${_openxmb_vma_hpp_source}/include" "${_openxmb_vma_hpp_source}/VulkanMemoryAllocator/include")
     target_link_libraries(openxmb_video_texture_gpu_tests PRIVATE Vulkan::Vulkan)
     set_target_properties(openxmb_video_texture_gpu_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
     add_test(NAME openxmb_video_texture_gpu COMMAND openxmb_video_texture_gpu_tests "${CMAKE_CURRENT_BINARY_DIR}/shaders/yuv420p_decode.comp.spv")
@@ -1438,6 +1579,32 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   add_executable(openxmb_input_timing_tests tests/xmb/input_timing_tests.cpp)
   set_target_properties(openxmb_input_timing_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   add_test(NAME openxmb_input_timing_tests COMMAND openxmb_input_timing_tests)
+  add_executable(openxmb_column_memory_tests tests/xmb/column_memory_tests.cpp)
+  set_target_properties(openxmb_column_memory_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  add_test(NAME openxmb_column_memory_tests COMMAND openxmb_column_memory_tests)
+  add_executable(openxmb_overlay_keys_tests tests/xmb/overlay_keys_tests.cpp)
+  target_link_libraries(openxmb_overlay_keys_tests PRIVATE SDL2::SDL2)
+  target_compile_definitions(openxmb_overlay_keys_tests PRIVATE SDL_MAIN_HANDLED)
+  set_target_properties(openxmb_overlay_keys_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  add_test(NAME openxmb_overlay_keys_tests COMMAND openxmb_overlay_keys_tests)
+  add_executable(openxmb_trophy_notice_tests tests/xmb/trophy_notice_tests.cpp)
+  target_include_directories(openxmb_trophy_notice_tests PRIVATE include)
+  set_target_properties(openxmb_trophy_notice_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  openxmb_configure_native_test(openxmb_trophy_notice_tests)
+  add_test(NAME openxmb_trophy_notice_tests COMMAND openxmb_trophy_notice_tests)
+  if(OPENXMB_BUILD_GPU_TESTS)
+    add_executable(openxmb_trophy_notice_render_tests tests/xmb/trophy_notice_render_tests.cpp)
+    target_link_libraries(openxmb_trophy_notice_render_tests PRIVATE auroreengine::auroreengine)
+    set_target_properties(openxmb_trophy_notice_render_tests PROPERTIES CXX_SCAN_FOR_MODULES ON)
+    openxmb_configure_native_test(openxmb_trophy_notice_render_tests)
+    add_test(NAME openxmb_trophy_notice_render COMMAND openxmb_trophy_notice_render_tests
+      "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/TypefaceServer/Play-Regular.ttf")
+    set_tests_properties(openxmb_trophy_notice_render PROPERTIES TIMEOUT 60 LABELS "gpu")
+    if(WIN32 AND DEFINED _VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+      set_tests_properties(openxmb_trophy_notice_render PROPERTIES ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/$<IF:$<CONFIG:Debug>,debug/bin,bin>")
+    endif()
+  endif()
 endif()
 
 if(OPENXMB_BUILD_NATIVE_TESTS)
@@ -1494,4 +1661,12 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
     set(_openxmb_font_test_assets "${CMAKE_CURRENT_BINARY_DIR}/share/shell")
   endif()
   add_test(NAME openxmb_language_font_tests COMMAND openxmb_language_font_tests "${_openxmb_font_test_assets}" "${CMAKE_CURRENT_BINARY_DIR}/locales")
+endif()
+
+if(OPENXMB_BUILD_NATIVE_TESTS)
+  add_executable(openxmb_artwork_decode_tests tests/media/artwork_decode_tests.cpp)
+  target_link_libraries(openxmb_artwork_decode_tests PRIVATE SDL2::SDL2 SDL2_image::SDL2_image)
+  set_target_properties(openxmb_artwork_decode_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  add_test(NAME openxmb_artwork_decode_tests COMMAND openxmb_artwork_decode_tests "${PROJECT_SOURCE_DIR}/tests/media/artwork-fixtures")
+  add_test(NAME openxmb_keyboard_svg_tests COMMAND openxmb_artwork_decode_tests --keyboard "${PROJECT_SOURCE_DIR}/assets/shell/icons/keyboard")
 endif()

@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <memory>
+#include <map>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,7 +24,51 @@ struct ProcessResult {
   explicit operator bool() const noexcept { return success; }
 };
 
+enum class ProcessStopMode { request_close, force_stop };
+enum class ProcessState { running, exited, unknown };
+struct ProcessObservation {
+  ProcessState state{ProcessState::unknown};
+  std::optional<int> exit_code;
+  std::string message;
+  // Windows creation identity or Linux /proc start ticks for the owned child.
+  // Zero means unavailable; never substitute a query against a bare PID.
+  std::uint64_t process_creation{};
+};
+struct OwnedProcessLaunch;
+// A capability for one process actually launched by OpenXMB. Copies share the
+// same native identity and cached exit observation; there is no PID adoption.
+class OwnedProcess {
+public:
+  struct State;
+  [[nodiscard]] std::int64_t id() const noexcept;
+  [[nodiscard]] ProcessObservation observe() const;
+  [[nodiscard]] Result stop(ProcessStopMode mode = ProcessStopMode::request_close) const;
+private:
+  explicit OwnedProcess(std::shared_ptr<State> state);
+  std::shared_ptr<State> state_;
+  friend OwnedProcessLaunch launch_owned_process(const std::vector<std::string>&, const std::filesystem::path&, const std::map<std::string,std::string>&, const std::vector<std::uintptr_t>&);
+};
+struct OwnedProcessLaunch {
+  std::shared_ptr<OwnedProcess> process;
+  std::string message;
+  explicit operator bool() const noexcept { return bool(process); }
+};
+// Overrides affect only this child; an empty map inherits the environment
+// unchanged. Empty values set an empty variable. Names are ASCII identifiers
+// (128 bytes), values UTF-8 without NUL (32768 bytes); max 64 entries/256 KiB.
+// Windows names merge case-insensitively; conflicting case variants fail.
+// Windows may pass up to 16 explicitly selected file handles. They are duplicated
+// for this child only; unrelated inheritable handles are excluded. Other
+// platforms reject a nonempty handle list. Caller handles remain caller-owned.
+[[nodiscard]] OwnedProcessLaunch launch_owned_process(const std::vector<std::string>& arguments,
+                                                       const std::filesystem::path& working_directory = {},
+                                                       const std::map<std::string,std::string>& environment_overrides = {},
+                                                       const std::vector<std::uintptr_t>& inherited_handles = {});
+
 // Arguments are passed directly to the program; no command shell is involved.
+// Hands a steam:// or discord:// link to its registered handler (the
+// service's own client). Other schemes are refused.
+[[nodiscard]] Result open_client_link(std::string_view uri);
 [[nodiscard]] ProcessResult launch_process(const std::vector<std::string>& arguments,
                                            const std::filesystem::path& working_directory = {});
 [[nodiscard]] Result stop_process(std::int64_t process_id);
@@ -54,7 +99,12 @@ struct BrowserPage {
   std::uint64_t edit_token{};
   bool edit_requested{},edit_password{},edit_multiline{};
   std::string edit_value,edit_label;
+  // The "freeze" command captures the page to browser_snapshot_path(). The
+  // token changes after every attempt; snapshot_ok says whether it succeeded.
+  std::uint64_t snapshot_token{};
+  bool snapshot_ok{};
 };
+[[nodiscard]] std::filesystem::path browser_snapshot_path(const BrowserSession& session);
 [[nodiscard]] BrowserPage browser_page(const BrowserSession& session);
 [[nodiscard]] Result browser_view_command(BrowserSession& session,std::string_view command,std::string_view value={});
 enum class BrowserControl {
@@ -85,7 +135,14 @@ struct Preferences {
 [[nodiscard]] Preferences load_preferences(const std::filesystem::path& directory = {});
 [[nodiscard]] Result save_preferences(const Preferences& preferences,
                                       const std::filesystem::path& directory = {});
-[[nodiscard]] std::vector<std::filesystem::path> discover_libretro_cores();
+// Directories searched for libretro cores, in priority order: OPENXMB_CORE_DIR
+// (PATH-style list), OpenXMB's own data, the selected RetroArch's cores folder
+// and each platform's usual RetroArch/distribution locations.
+[[nodiscard]] std::vector<std::filesystem::path> libretro_core_directories(
+    const std::filesystem::path& retroarch_executable = {});
+// Loadable cores for this platform only, de-duplicated across directories.
+[[nodiscard]] std::vector<std::filesystem::path> discover_libretro_cores(
+    const std::filesystem::path& retroarch_executable = {});
 [[nodiscard]] ProcessResult launch_libretro(const std::filesystem::path& core,
                                            const std::filesystem::path& content = {});
 

@@ -5335,3 +5335,731 @@ msgstr "Import inbox"
 
 msgid "Preset:"
 msgstr "Preset:"
+
+# Initial setup prompts, navigation and save errors.
+
+msgid "Initial Setup"
+msgstr "Initial Setup"
+
+msgid "Select a language."
+msgstr "Select a language."
+
+msgid "Select a time zone."
+msgstr "Select a time zone."
+
+msgid "Set the time and date."
+msgstr "Set the time and date."
+
+msgid "Enter your user name."
+msgstr "Enter your user name."
+
+msgid "Finish initial setup."
+msgstr "Finish initial setup."
+
+msgid "Press Enter to finish initial setup."
+msgstr "Press Enter to finish initial setup."
+
+msgid "Automatically adjust for daylight saving time"
+msgstr "Automatically adjust for daylight saving time"
+
+msgid "Use the system clock automatically"
+msgstr "Use the system clock automatically"
+
+msgid "Use up and down to select. Press right to continue."
+msgstr "Use up and down to select. Press right to continue."
+
+msgid "Select a time zone or adjust daylight saving. Press right to continue."
+msgstr "Select a time zone or adjust daylight saving. Press right to continue."
+
+msgid "Use up and down to adjust values; left and right select fields."
+msgstr "Use up and down to adjust values; left and right select fields."
+
+msgid "Edit the date and time or use the system clock. Press right to continue."
+msgstr "Edit the date and time or use the system clock. Press right to continue."
+
+msgid "Edit the user name, or press right to continue."
+msgstr "Edit the user name, or press right to continue."
+
+msgid "Finish initial setup?"
+msgstr "Finish initial setup?"
+
+msgid "Your choices will be saved for OpenXMB."
+msgstr "Your choices will be saved for OpenXMB."
+
+msgid "Region"
+msgstr "Region"
+
+msgid "Daylight saving"
+msgstr "Daylight saving"
+
+msgid "Toggle"
+msgstr "Toggle"
+
+msgid "This time zone does not observe daylight saving time."
+msgstr "This time zone does not observe daylight saving time."
+
+msgid "Daylight saving rules are unavailable."
+msgstr "Daylight saving rules are unavailable."
+
+msgid "No time zone is available."
+msgstr "No time zone is available."
+
+msgid "Could not save settings. Please try again."
+msgstr "Could not save settings. Please try again."
+
+msgid "Could not save OpenXMB settings. Check that the profile folder is writable, then try again."
+msgstr "Could not save OpenXMB settings. Check that the profile folder is writable, then try again."
+
+msgid "This local time is skipped or repeated by daylight saving. Choose a different time or turn off automatic daylight saving."
+msgstr "This local time is skipped or repeated by daylight saving. Choose a different time or turn off automatic daylight saving."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {right} to continue."
+msgstr "Use {up} and {down} to select. Press {right} to continue."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {extra} to adjust daylight saving time. Press {right} to continue."
+msgstr "Use {up} and {down} to select. Press {extra} to adjust daylight saving time. Press {right} to continue."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to adjust daylight saving time. Press {extra} to return to the time zone list."
+msgstr "Press {ok} to adjust daylight saving time. Press {extra} to return to the time zone list."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to adjust the setting value and use {left} and {right} to select setting items. Press {ok} to accept your selections."
+msgstr "Use {up} and {down} to adjust the setting value and use {left} and {right} to select setting items. Press {ok} to accept your selections."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to set the date and time. Press {extra} to set automatically. Press {right} to continue."
+msgstr "Press {ok} to set the date and time. Press {extra} to set automatically. Press {right} to continue."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to enter a user name. Press {right} to continue."
+msgstr "Press {ok} to enter a user name. Press {right} to continue."
+
+
+msgid "Credits"
+msgstr "Credits"
+
+msgid "Audio CD"
+msgstr "Audio CD"
+
+msgid "Eject"
+msgstr "Eject"
+
+msgid "DVD Video"
+msgstr "DVD Video"
+
+msgid "Blu-ray Disc"
+msgstr "Blu-ray Disc"
+
+msgid "AM"
+msgstr "AM"
+
+msgid "PM"
+msgstr "PM"
+
+msgid "Libretro Cores"
+msgstr "Libretro Cores"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "Downloading from the libretro buildbot"
+
+msgid "Preparing"
+msgstr "Preparing"
+
+msgid "Downloading"
+msgstr "Downloading"
+
+msgid "Verifying"
+msgstr "Verifying"
+
+msgid "Installing"
+msgstr "Installing"
+
+msgid "{} is ready."
+msgstr "{} is ready."
+
+msgid "Choose the game again to start it."
+msgstr "Choose the game again to start it."
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "The download could not finish. Installed cores have been preserved."
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+
+msgid "Download Core"
+msgstr "Download Core"
+
+msgid "Not Now"
+msgstr "Not Now"
+
+msgid "Download"
+msgstr "Download"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+
+msgid "Update Cores"
+msgstr "Update Cores"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+
+msgid "No download is available for this core on this system."
+msgstr "No download is available for this core on this system."
+
+msgid "The core download failed."
+msgstr "The core download failed."
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "A new category for one of your folders."
+
+msgid "About Me"
+msgstr "About Me"
+
+msgid "Add Folder"
+msgstr "Add Folder"
+
+msgid "Add Friend"
+msgstr "Add Friend"
+
+msgid "Add Game"
+msgstr "Add Game"
+
+msgid "Add RPCS3 Folders"
+msgstr "Add RPCS3 Folders"
+
+msgid "Add Section"
+msgstr "Add Section"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "Adds the game folders of the installed RPCS3."
+
+msgid "Artwork"
+msgstr "Artwork"
+
+msgid "Avatar Image"
+msgstr "Avatar Image"
+
+msgid "Avatar image file"
+msgstr "Avatar image file"
+
+msgid "Background Image"
+msgstr "Background Image"
+
+msgid "Background image file"
+msgstr "Background image file"
+
+msgid "Category"
+msgstr "Category"
+
+msgid "Category name"
+msgstr "Category name"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "Choose a program, its arguments and its artwork."
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "Choose an existing program file, or leave it empty to find it automatically."
+
+msgid "Core"
+msgstr "Core"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "Core file or name (leave empty to choose by file type)"
+
+msgid "Current User"
+msgstr "Current User"
+
+msgid "Delete this friend?"
+msgstr "Delete this friend?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "Delete this section? The folder and its files are kept."
+
+msgid "Delete this user? Their data will be archived."
+msgstr "Delete this user? Their data will be archived."
+
+msgid "Emulators found on this computer."
+msgstr "Emulators found on this computer."
+
+msgid "Enter a year from 0 to 9999."
+msgstr "Enter a year from 0 to 9999."
+
+msgid "Error"
+msgstr "Error"
+
+msgid "Executable file or command"
+msgstr "Executable file or command"
+
+msgid "Favourite"
+msgstr "Favourite"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "Folders searched for games. Games are never moved."
+
+msgid "Friend's name"
+msgstr "Friend's name"
+
+msgid "Game Content"
+msgstr "Game Content"
+
+msgid "Game Folders"
+msgstr "Game Folders"
+
+msgid "Game Runners"
+msgstr "Game Runners"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "Game content file (leave empty for cores that need none)"
+
+msgid "Game content file or Steam app ID"
+msgstr "Game content file or Steam app ID"
+
+msgid "Game folder"
+msgstr "Game folder"
+
+msgid "Icon Image"
+msgstr "Icon Image"
+
+msgid "Icon image file"
+msgstr "Icon image file"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "Images from the game, your own files or SteamGridDB."
+
+msgid "Kept on this computer only."
+msgstr "Kept on this computer only."
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "Kept on this computer only. Nothing is sent."
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+
+msgid "Launch Arguments"
+msgstr "Launch Arguments"
+
+msgid "Libretro Core"
+msgstr "Libretro Core"
+
+msgid "Look for discs again."
+msgstr "Look for discs again."
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "Looks through your game folders. Nothing is started."
+
+msgid "Mounted disc folder or device"
+msgstr "Mounted disc folder or device"
+
+msgid "No Disc"
+msgstr "No Disc"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "No RPCS3 data folder was found. Add your game folder yourself."
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "No audio CD, DVD or Blu-ray was found."
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+
+msgid "No playable disc structure was found at that location."
+msgstr "No playable disc structure was found at that location."
+
+msgid "Not Selected"
+msgstr "Not Selected"
+
+msgid "Offline"
+msgstr "Offline"
+
+msgid "Online"
+msgstr "Online"
+
+msgid "Online ID"
+msgstr "Online ID"
+
+msgid "Open Disc Folder or Device"
+msgstr "Open Disc Folder or Device"
+
+msgid "Presence"
+msgstr "Presence"
+
+msgid "Preview Music"
+msgstr "Preview Music"
+
+msgid "Preview Video"
+msgstr "Preview Video"
+
+msgid "Preview music file"
+msgstr "Preview music file"
+
+msgid "Preview video file"
+msgstr "Preview video file"
+
+msgid "Refresh Installed Cores"
+msgstr "Refresh Installed Cores"
+
+msgid "Release Year"
+msgstr "Release Year"
+
+msgid "Release year"
+msgstr "Release year"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "Remove this game from the library? Its files are kept."
+
+msgid "Runner"
+msgstr "Runner"
+
+msgid "Saves a picture of the desktop."
+msgstr "Saves a picture of the desktop."
+
+msgid "Search for Games"
+msgstr "Search for Games"
+
+msgid "Section Name"
+msgstr "Section Name"
+
+msgid "Section folder"
+msgstr "Section folder"
+
+msgid "Section icon image file"
+msgstr "Section icon image file"
+
+msgid "Start"
+msgstr "Start"
+
+msgid "Start at Login"
+msgstr "Start at Login"
+
+msgid "Steam App ID"
+msgstr "Steam App ID"
+
+msgid "Stop searching this folder for games?"
+msgstr "Stop searching this folder for games?"
+
+msgid "Switch to This User"
+msgstr "Switch to This User"
+
+msgid "Take Screenshot"
+msgstr "Take Screenshot"
+
+msgid "The core is running in its own window."
+msgstr "The core is running in its own window."
+
+msgid "The folder and its files are kept."
+msgstr "The folder and its files are kept."
+
+msgid "The game's files are kept."
+msgstr "The game's files are kept."
+
+msgid "The setting could not be saved."
+msgstr "The setting could not be saved."
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "The user's data is archived. One user is always kept."
+
+msgid "This item no longer exists."
+msgstr "This item no longer exists."
+
+msgid "Working Folder"
+msgstr "Working Folder"
+
+msgid "Working folder"
+msgstr "Working folder"
+
+msgid "cores found"
+msgstr "cores found"
+
+msgid "games were added."
+msgstr "games were added."
+
+# Friends
+msgid "Join Game"
+msgstr "Join Game"
+
+msgid "Loading your Steam friends..."
+msgstr "Loading your Steam friends..."
+
+msgid "Send Message"
+msgstr "Send Message"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "Set a Steam Web API key to see your Steam friends."
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Steam Friends"
+
+msgid "Steam must be installed to do this."
+msgstr "Steam must be installed to do this."
+
+msgid "View Profile"
+msgstr "View Profile"
+
+msgid "You have no Steam friends yet."
+msgstr "You have no Steam friends yet."
+
+msgid "Could not connect to Steam."
+msgstr "Could not connect to Steam."
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "Sign in to Steam on this computer to see your Steam friends."
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+
+msgid "Steam rejected the Web API key."
+msgstr "Steam rejected the Web API key."
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steam is busy. OpenXMB will try again shortly."
+
+msgid "In Game: {0}"
+msgstr "In Game: {0}"
+
+msgid "In Game"
+msgstr "In Game"
+
+msgid "Busy"
+msgstr "Busy"
+
+msgid "Away"
+msgstr "Away"
+
+msgid "Last online {0} min. ago"
+msgstr "Last online {0} min. ago"
+
+msgid "Last online {0} hr. ago"
+msgstr "Last online {0} hr. ago"
+
+msgid "Last online {0} days ago"
+msgstr "Last online {0} days ago"
+
+msgid "{0} is now online."
+msgstr "{0} is now online."
+
+msgid "{0} started {1}."
+msgstr "{0} started {1}."
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+
+msgid "Notifications"
+msgstr "Notifications"
+
+msgid "Messages Only"
+msgstr "Messages Only"
+
+msgid "Notifications During Games"
+msgstr "Notifications During Games"
+
+msgid "Discord Status"
+msgstr "Discord Status"
+
+msgid "Steam API Key Variable"
+msgstr "Steam API Key Variable"
+
+msgid "Show a notice when a friend comes online or starts a game."
+msgstr "Show a notice when a friend comes online or starts a game."
+
+msgid "Show friend notices while you are playing a game."
+msgstr "Show friend notices while you are playing a game."
+
+msgid "Show the game you are playing on your Discord profile."
+msgstr "Show the game you are playing on your Discord profile."
+
+msgid "Environment variable containing your Steam Web API key."
+msgstr "Environment variable containing your Steam Web API key."
+
+msgid "Update Channel"
+msgstr "Update Channel"
+
+msgid "Prerelease"
+msgstr "Prerelease"
+
+msgid "Automatic Updates"
+msgstr "Automatic Updates"
+
+msgid "Notify Only"
+msgstr "Notify Only"
+
+msgid "Check for system software updates over the Internet."
+msgstr "Check for system software updates over the Internet."
+
+msgid "Choose stable releases (Default) or beta prerelease builds."
+msgstr "Choose stable releases (Default) or beta prerelease builds."
+
+msgid "Check for system software updates automatically in the background."
+msgstr "Check for system software updates automatically in the background."
+
+msgid "Checking for updates..."
+msgstr "Checking for updates..."
+
+msgid "The latest version of the system software is"
+msgstr "The latest version of the system software is"
+
+msgid "Data size:"
+msgstr "Data size:"
+
+msgid "Delta update"
+msgstr "Delta update"
+
+msgid "Full package"
+msgstr "Full package"
+
+msgid "Do you want to download and install this update?"
+msgstr "Do you want to download and install this update?"
+
+msgid "System Software Version"
+msgstr "System Software Version"
+
+msgid "Downloading..."
+msgstr "Downloading..."
+
+msgid "Verifying update data..."
+msgstr "Verifying update data..."
+
+msgid "Applying delta patch..."
+msgstr "Applying delta patch..."
+
+msgid "Installing..."
+msgstr "Installing..."
+
+msgid "Do not turn off the system."
+msgstr "Do not turn off the system."
+
+msgid "The system software update is complete.\nThe system will restart to apply the update."
+msgstr "The system software update is complete.\nThe system will restart to apply the update."
+
+msgid "Restart Now"
+msgstr "Restart Now"
+
+msgid "Later"
+msgstr "Later"
+
+msgid "A new system software update is available."
+msgstr "A new system software update is available."
+
+msgid "An error occurred while checking for updates.\n(8002F14E)"
+msgstr "An error occurred while checking for updates.\n(8002F14E)"
+
+msgid "An error occurred during the update operation.\n(8002F157)"
+msgstr "An error occurred during the update operation.\n(8002F157)"
+
+msgid "The update package has been downloaded to:"
+msgstr "The update package has been downloaded to:"
+
+msgid "Install this package to complete the update."
+msgstr "Install this package to complete the update."
+
+msgid "Screenshot saved"
+msgstr "Screenshot saved"
+
+msgid "Discord Chat & Voice"
+msgstr "Discord Chat & Voice"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "Text and voice channels in OpenXMB"
+
+msgid "Steam Chat & Voice"
+msgstr "Steam Chat & Voice"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Steam messages, groups and voice chat"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "Open Chat & Voice (Web)"
+
+msgid "Open in XMB Browser"
+msgstr "Open in XMB Browser"
+
+msgid "Open Desktop App"
+msgstr "Open Desktop App"
+
+msgid "Remote Play"
+msgstr "Remote Play"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Sunshine Host"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Add OpenXMB to Sunshine"
+
+msgid "Registered Devices"
+msgstr "Registered Devices"
+
+msgid "Frame Rate"
+msgstr "Frame Rate"
+
+msgid "Video Bitrate"
+msgstr "Video Bitrate"
+
+msgid "Video Codec"
+msgstr "Video Codec"
+
+msgid "Controller Passthrough"
+msgstr "Controller Passthrough"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "Moonlight is required for Remote Play"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "To use this feature, you must download and install Moonlight."
+
+msgid "Do you want to download it now?"
+msgstr "Do you want to download it now?"
+
+msgid "Downloading Moonlight..."
+msgstr "Downloading Moonlight..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight Remote Play"
+
+msgid "Enter the following number on the host PC:"
+msgstr "Enter the following number on the host PC:"
+
+msgid "Waiting for host confirmation..."
+msgstr "Waiting for host confirmation..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Select a host PC to connect via Moonlight"
+
+msgid "Add Host PC"
+msgstr "Add Host PC"
+
+msgid "Paired"
+msgstr "Paired"
+
+msgid "Not paired"
+msgstr "Not paired"
+
+msgid "Pair Device"
+msgstr "Pair Device"
+
+msgid "Stream via Moonlight"
+msgstr "Stream via Moonlight"
+
+msgid "Loading applications..."
+msgstr "Loading applications..."
+
+msgid "Applications"
+msgstr "Applications"
+
+msgid "Host IP Address or Hostname"
+msgstr "Host IP Address or Hostname"

@@ -45,6 +45,44 @@ int main() {
   require(format({31, 12, 23, 59, 60}, text) == "31/12 23:59",
           "maximum display fields fit the fixed stack buffer");
 
+  using openxmb::xmb::StatusBarDateOrder;
+  using openxmb::xmb::StatusBarFormat;
+  using openxmb::xmb::status_bar_date_order;
+  std::array<char, 32> wide{};
+  const auto with = [&](StatusBarTime time, StatusBarFormat options) {
+    const auto size = openxmb::xmb::format_status_bar_time(time, wide, options);
+    return std::string_view{wide.data(), size};
+  };
+  require(status_bar_date_order("DD/MM/YYYY") == StatusBarDateOrder::day_month &&
+              status_bar_date_order("MM/DD/YYYY") ==
+                  StatusBarDateOrder::month_day &&
+              status_bar_date_order("YYYY-MM-DD") ==
+                  StatusBarDateOrder::month_day &&
+              status_bar_date_order("unknown") == StatusBarDateOrder::day_month,
+          "Date Format selects only the day/month order");
+  require(with({15, 6, 13, 0, 0}, {.order = StatusBarDateOrder::month_day}) ==
+              "6/15 13:00",
+          "month-first formats put the month before the day, without a year");
+  require(with({15, 6, 13, 5, 0}, {.twelve_hour = true}) == "15/6 1:05 PM",
+          "12-hour clock uses an unpadded hour and PM suffix");
+  require(with({1, 2, 0, 7, 0}, {.twelve_hour = true}) == "1/2 12:07 AM",
+          "midnight is 12 AM on the 12-hour clock");
+  require(with({1, 2, 12, 0, 0}, {.twelve_hour = true}) == "1/2 12:00 PM",
+          "noon is 12 PM on the 12-hour clock");
+  require(with({15, 6, 13, 5, 0}, {.twelve_hour = true, .am = "a. m.", .pm = "p. m."}) ==
+              "15/6 1:05 p. m.",
+          "12-hour suffixes come from the localised pair");
+  require(with({15, 6, 9, 5, 0}, {.twelve_hour = true, .am = "åå", .pm = "pm"}) ==
+              "15/6 9:05 åå",
+          "multi-byte day-period suffixes are appended whole");
+  require(with({1, 2, 3, 4, 5}, {.seconds = true}) == "1/2 3:04:05",
+          "Show Seconds appends two-digit seconds");
+  require(with({31, 12, 23, 59, 59},
+               {.order = StatusBarDateOrder::month_day,
+                .twelve_hour = true,
+                .seconds = true}) == "12/31 11:59:59 PM",
+          "longest form fits the renderer's buffer");
+
   std::array<char, 11> short_buffer{};
   require(openxmb::xmb::format_status_bar_time({31, 12, 23, 59, 0},
                                                short_buffer) == 0,

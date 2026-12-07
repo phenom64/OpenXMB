@@ -10,7 +10,7 @@ window.__openxmbOSKEnabled=oskEnabled;
 if(window.__openxmbDocumentInstalled){postMessage(config,'*');return;}
 window.__openxmbDocumentInstalled=true;
 const frameId=crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2);
-let serial=0,lastTarget=null,waitingId=null,restoring=false;
+let serial=0,lastTarget=null,waitingId=null,restoring=false,hadUserGesture=false;
 const requests=new Map();
 function relay(message){for(let i=0;i<frames.length;i++)frames[i].postMessage(message,'*');}
 function editable(node){
@@ -72,10 +72,11 @@ addEventListener('message',e=>{
 });
 chrome.webview.addEventListener('message',e=>message(e.data));
 addEventListener('keydown',e=>{
+  hadUserGesture=true;
   if(e.code===window.__openxmbOptionsCode){e.preventDefault();e.stopImmediatePropagation();chrome.webview.postMessage('openxmb-options');}
 },true);
-addEventListener('focusin',e=>request(editable(e.composedPath()[0]),false),true);
-addEventListener('pointerdown',e=>request(editable(e.composedPath()[0]),true),true);
+addEventListener('focusin',e=>{if(!hadUserGesture)return;request(editable(e.composedPath()[0]),false);},true);
+addEventListener('pointerdown',e=>{hadUserGesture=true;request(editable(e.composedPath()[0]),true);},true);
 message(config);
 })();)JS";
 }

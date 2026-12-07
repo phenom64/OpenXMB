@@ -175,7 +175,7 @@ int main(int argc, char *argv[]) try {
     initialize_windows_logging();
     SetUnhandledExceptionFilter(log_windows_exception);
 #endif
-    spdlog::flush_on(spdlog::level::err);
+    spdlog::flush_on(spdlog::level::warn);
     spdlog::cfg::load_env_levels();
     spdlog::cfg::load_argv_levels(argc, argv);
     startup_trace("logging initialized");
@@ -191,6 +191,11 @@ int main(int argc, char *argv[]) try {
         .metavar("HEIGHT")
         .scan<'i', int>()
         .default_value(800);
+    program.add_argument("--display")
+        .help("Display (monitor) index to open on, starting at 0")
+        .metavar("INDEX")
+        .scan<'i', int>()
+        .default_value(0);
     program.add_argument("--no-fullscreen").flag()
         .help("Do not start in fullscreen mode");
     program.add_argument("--background-only").flag()
@@ -256,6 +261,9 @@ int main(int argc, char *argv[]) try {
     spdlog::debug("Config loaded");
 
     SDL_SetMainReady();
+    // Allow SDL to keep receiving controller Guide/Home button events while a game or
+    // YouTube app owns foreground focus (cross-platform: Windows, Linux, macOS).
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
 
     auroreengine::window_config window_config;
     window_config.name = "OpenXMB";
@@ -266,6 +274,10 @@ int main(int argc, char *argv[]) try {
     window_config.width = program.get<int>("--width");
     window_config.height = program.get<int>("--height");
     window_config.fullscreen = !program.get<bool>("--no-fullscreen");
+    window_config.display_index = static_cast<unsigned int>(program.get<int>("--display") < 0 ? 0 : program.get<int>("--display"));
+    if(!window_config.fullscreen) {
+        window_config.x = window_config.y = SDL_WINDOWPOS_CENTERED_DISPLAY(window_config.display_index);
+    }
 
     auroreengine::window window{window_config};
     window.init();

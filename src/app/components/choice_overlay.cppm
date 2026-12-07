@@ -50,10 +50,18 @@ export class choice_overlay : public component, public action_receiver {
         );
         // Optional colour swatches to display next to each choice (same length as choices or empty)
         void set_colour_swatches(const std::vector<glm::vec3>& cols) { swatches = cols; }
+        // Baseline of the first option row in 1080p design units: 518 matches
+        // Settings > Colour; the Users options list sat lower, at 559.
+        void set_first_baseline(float y) { first_baseline = y; }
         void set_top_action(std::string label, float y = 390.0F / 1080.0F) {
             top_action = std::move(label);
             top_action_y = y;
         }
+        // An options menu opened with Triangle is closed by Triangle again on
+        // the PS3, exactly as Circle closes it. Value lists opened by Cross
+        // keep Triangle inert.
+        void set_close_on_options(bool enabled) { close_on_options = enabled; }
+        [[nodiscard]] bool closes_on_options() const { return close_on_options; }
         void render(auroreengine::gui_renderer& renderer, class shell* xmb) override;
         result on_action(action action) override;
 
@@ -87,6 +95,8 @@ export class choice_overlay : public component, public action_receiver {
         std::vector<glm::vec3> swatches;
         std::string top_action;
         float top_action_y = 390.0F / 1080.0F;
+        float first_baseline = 518.0F;
+        bool close_on_options = false;
 };
 
 }

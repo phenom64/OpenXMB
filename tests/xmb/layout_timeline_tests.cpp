@@ -1,16 +1,26 @@
 #include "openxmb/xmb/boot_timeline.hpp"
+#include "openxmb/xmb/gameboot_logo.hpp"
+#include "openxmb/xmb/gameboot_timeline.hpp"
 #include "openxmb/xmb/identity.hpp"
 #include "openxmb/xmb/layout.hpp"
+#include "openxmb/xmb/ps2_logo_intro.hpp"
+#include "openxmb/xmb/ps2_logo_sound.hpp"
 #include "openxmb/xmb/boot_layout.hpp"
 
 #include <array>
+#include <cstdlib>
+#include <span>
+#include <algorithm>
+#include <cstring>
 #include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <vector>
 
 import openxmb.xmb.root_scene;
 
@@ -73,7 +83,7 @@ void test_boot_timeline() {
   static_assert(kStartupIdentity == "Syndromatic Limited Bharat Britannia");
   static_assert(kStartupIdentity.find("PS3") == std::string_view::npos);
 
-  const auto wave_start = sample_boot_timeline(0.8);
+  const auto wave_start = sample_boot_timeline(BootMilestones::wave_emerge_seconds);
   require_near(wave_start.wave_boot_time_seconds, 0.0, 1e-12,
                "wave start time");
   require_near(wave_start.wave_gain, 0.0, 1e-12, "wave start gain");
@@ -82,43 +92,55 @@ void test_boot_timeline() {
     return (sample_boot_timeline(time + step).wave_boot_time_seconds -
             sample_boot_timeline(time - step).wave_boot_time_seconds) / (2 * step);
   };
-  require(wave_speed(0.81) < 0.2, "startup wave begins slowly");
-  require(wave_speed(3.8) > 1.7, "startup wave accelerates before settling");
+  require(wave_speed(0.31) > 1.9 && wave_speed(0.31) < 2.1,
+          "startup wave emerges already flowing at about twice the regular speed");
+  require(wave_speed(2.2) > 3.1, "startup wave peaks as the identity arrives");
+  require(wave_speed(3.8) > 1.7, "startup wave eases before settling");
   require_near(wave_speed(8.0), 1.0, 1e-8,
                "startup wave settles to the regular speed");
-  for (const double boundary : {0.8, 3.8, 7.665, 16.9}) {
+  for (const double boundary : {0.3, 2.2, 4.3, 7.665, 16.9}) {
     const auto before = sample_boot_timeline(boundary - 0.00001);
     const auto after = sample_boot_timeline(boundary + 0.00001);
     require(after.wave_boot_time_seconds >= before.wave_boot_time_seconds &&
-                after.wave_boot_time_seconds - before.wave_boot_time_seconds < 0.00004,
+                after.wave_boot_time_seconds - before.wave_boot_time_seconds < 0.0001,
             "wave phase stays continuous across startup milestones");
   }
-  require_near(sample_boot_timeline(2.5).background_exposure_top, 0.0, 1e-12,
-               "boot gradient reveal starts black");
-  require(sample_boot_timeline(3.1).background_exposure_bottom >
-              sample_boot_timeline(3.1).background_exposure_top,
-          "boot gradient bottom leads top like xmb-web");
-  require_near(sample_boot_timeline(8.5).background_exposure_top, 1.0, 1e-12,
-               "boot gradient reaches steady top exposure");
-  require(sample_boot_timeline(3.5).background_sweep > 0.0 &&
-              sample_boot_timeline(3.5).background_sweep < 1.0,
-          "boot gradient uses xmb-web left-to-right sweep");
+  require_near(sample_boot_timeline(2.2).background_exposure_top, 0.0, 1e-12,
+               "boot background stays black until the identity arrives");
+  require(sample_boot_timeline(3.6).background_exposure_top >
+              sample_boot_timeline(3.6).background_exposure_bottom,
+          "boot background top leads the bottom like the firmware");
+  require(sample_boot_timeline(6.0).background_exposure_top > 1.0,
+          "boot background top briefly overshoots");
+  require_near(sample_boot_timeline(7.2).background_exposure_top, 1.0, 1e-12,
+               "boot background reaches steady exposure");
+  require_near(sample_boot_timeline(7.2).customise, 0.0, 1e-12,
+               "boot shows the month's standard colour");
+  require(sample_boot_timeline(17.0).customise > 0.0 &&
+              sample_boot_timeline(17.0).customise < 1.0,
+          "user colour blends in while the menu reveals");
+  require_near(sample_boot_timeline(18.5).customise, 1.0, 1e-12,
+               "user colour and time of day fully applied after the reveal");
 
-  require_near(sample_boot_timeline(1.92).identity_opacity, 0.0, 1e-12,
-               "identity starts at 1.92s");
-  const auto partial_identity=sample_boot_timeline(2.26);
-  require_near(partial_identity.identity_gradient[0],0.31,1e-12,"left identity coverage at 2.26s");
-  require_near(partial_identity.identity_gradient[1],0.13,1e-12,"middle identity coverage at 2.26s");
-  require_near(partial_identity.identity_gradient[2],0.05+(0.06-0.05)*(2.26-2.22)/(2.29-2.22),1e-12,"right identity coverage at 2.26s");
-  const auto identity_full = sample_boot_timeline(4.0);
+  require_near(sample_boot_timeline(BootMilestones::identity_in_seconds).identity_opacity, 0.0, 1e-12,
+               "identity starts at identity_in_seconds");
+  const auto partial_identity = sample_boot_timeline(2.05);
+  require(partial_identity.identity_gradient[0] > partial_identity.identity_gradient[1] + 0.15 &&
+              partial_identity.identity_gradient[1] > partial_identity.identity_gradient[2] + 0.15,
+          "identity sweeps left-to-right during reveal");
+  const auto identity_full = sample_boot_timeline(3.5);
   require_near(identity_full.identity_opacity, 1.0, 1e-12,
-               "identity full at 4.0s");
+               "identity full at 3.5s");
   require_near(identity_full.identity_blur_px, 0.0, 1e-12,
-               "identity sharp at 4.0s");
+               "identity sharp at 3.5s");
   require_near(sample_boot_timeline(4.05).identity_opacity, 1.0, 1e-12,
                "identity fade starts at 4.05s");
-  require_near(sample_boot_timeline(5.41).identity_opacity, 0.0, 1e-12,
-               "identity gone at 5.41s");
+  const auto partial_exit = sample_boot_timeline(4.75);
+  require(partial_exit.identity_gradient[0] < partial_exit.identity_gradient[1] - 0.15 &&
+              partial_exit.identity_gradient[1] < partial_exit.identity_gradient[2] - 0.15,
+          "identity dissolves left-to-right during fade-out");
+  require_near(sample_boot_timeline(BootMilestones::identity_out_seconds).identity_opacity, 0.0, 1e-12,
+               "identity gone at identity_out_seconds");
 
   require_near(sample_boot_timeline(7.665).warning_opacity, 1.0, 1e-12,
                "warning hard cut in");
@@ -155,6 +177,7 @@ void test_boot_timeline() {
   require_near(skipped.identity_opacity, 0.0, 1e-12, "skip hides identity");
   require_near(skipped.warning_opacity, 0.0, 1e-12, "skip hides warning");
   require_near(skipped.ui_reveal, 1.0, 1e-12, "skip reveals UI");
+  require_near(skipped.customise, 1.0, 1e-12, "skip lands on the user's colour");
 
   BootTimeline warning;
   require(!warning.dismiss_warning(3.0), "confirm cannot skip the identity intro");
@@ -261,10 +284,11 @@ void test_root_scene() {
   const auto halfway = sample_root_scene(state, 10.1);
   require_near(halfway.item_transition_progress, 0.5, 1e-9,
                "item transition linear progress");
-  // easeOutCubic(0.5) == 0.875: old focused Y 515 -> new above-slot Y 120.
-  require_near(halfway.users_items[0].icon_center.y, 169.375, 1e-6,
+  // crossbar_settle(0.5, 0.2 s) == 0.8392816: old focused Y 515 -> new
+  // above-slot Y 120.
+  require_near(halfway.users_items[0].icon_center.y, 183.4837659, 1e-6,
                "old item eased anchor");
-  require_near(halfway.users_items[1].icon_center.y, 535.875, 1e-6,
+  require_near(halfway.users_items[1].icon_center.y, 541.8399719, 1e-6,
                "new item eased anchor");
   const auto settled = sample_root_scene(state, 10.2);
   require_near(settled.users_items[0].icon_center.y, 120.0, 1e-9,
@@ -334,6 +358,191 @@ void test_shader_interface() {
           "startup warning blur is wired into the native background blur pass");
 }
 
+void test_ps2_gameboot_logo_and_timeline() {
+  const auto encode_ps2_logo = [](int w, int h, std::uint8_t key) {
+    std::vector<std::uint8_t> plain(static_cast<std::size_t>(w) * static_cast<std::size_t>(h), 0);
+    // Draw clean vertical bars + letter strokes so vertical autocorrelation clearly selects (w, h)
+    for (int y = h / 4; y < (h * 3) / 4; ++y) {
+      for (int x = w / 8; x < (w * 7) / 8; ++x) {
+        if ((x % 24) < 10) {
+          plain[static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x)] = 0xFF;
+        }
+      }
+    }
+    plain[0] = 0; // ensures raw[0] == key
+    std::vector<std::uint8_t> enc(14u * 2048u, 0);
+    for (std::size_t i = 0; i < plain.size(); ++i) {
+      const std::uint8_t b = plain[i];
+      const std::uint8_t rot = static_cast<std::uint8_t>(((b << 3) | (b >> 5)) & 0xFFu);
+      enc[i] = static_cast<std::uint8_t>(rot ^ key);
+    }
+    return enc;
+  };
+
+  const auto ntsc_raw = encode_ps2_logo(384, 64, 0x5Au);
+  const auto ntsc = decode_ps2_gameboot_logo_sectors(ntsc_raw);
+  require(ntsc.has_value(), "NTSC PS2 logo sectors should decode");
+  require(ntsc->width == 1536 && ntsc->height == 256, "NTSC PS2 logo should 4x upscale to 1536x256");
+  require(ntsc->rgba.size() == 1536u * 256u * 4u, "NTSC PS2 RGBA byte count mismatch");
+
+  const auto pal_raw = encode_ps2_logo(344, 71, 0xA3u);
+  const auto pal = decode_ps2_gameboot_logo_sectors(pal_raw);
+  require(pal.has_value(), "PAL PS2 logo sectors should decode");
+  require(pal->width == 1376 && pal->height == 284, "PAL PS2 logo should 4x upscale to 1376x284");
+
+  // PS2 disc-logo timeline: black first, logo from the onset, hard cut 2.80 s later
+  using T = openxmb::xmb::GamebootTimeline;
+  const auto t_pre = sample_gameboot(T::ps2_logo_onset - 0.01, true, false, true);
+  require(t_pre.black_alpha >= 0.99 && t_pre.logo_alpha == 0.0, "PS2 disc logo waits on black for its onset");
+  const auto t_mid = sample_gameboot(1.5, true, false, true);
+  require(t_mid.black_alpha >= 0.99, "PS2 disc logo must sit on pure black by 1.5s");
+  require(t_mid.logo_alpha >= 0.99, "PS2 disc logo must be fully visible at 1.5s");
+  require(!sample_gameboot(T::ps2_logo_cut - 0.01, true, false, true).finished,
+          "PS2 disc logo must hold until its cut");
+  const auto t_end = sample_gameboot(T::ps2_logo_cut, true, false, true);
+  require(t_end.finished && t_end.logo_alpha == 0.0 && t_end.black_alpha >= 0.99,
+          "PS2 disc logo must cut straight to black 2.80s after it appears");
+}
+
+
+// A synthetic BIOS: ROMDIR {RESET, ROMDIR, PS2LOGO}, PS2LOGO holding a stored
+// gzip of a one-voice SShd bank. No Sony data is involved.
+void test_ps2_logo_sound_from_synthetic_bios() {
+  std::vector<std::uint8_t> program(0x200, 0);
+  const auto put16 = [](std::vector<std::uint8_t>& b, std::size_t o, std::uint16_t v) { b[o] = static_cast<std::uint8_t>(v & 0xFFU); b[o + 1] = static_cast<std::uint8_t>(v >> 8); };
+  const auto put32 = [](std::vector<std::uint8_t>& b, std::size_t o, std::uint32_t v) {
+    for(int i = 0; i < 4; ++i) b[o + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (8 * i));
+  };
+  constexpr std::size_t kBlocks = 8;
+  put32(program, 0, 0xFFFFFFFFU);
+  put32(program, 4, (kBlocks + 1) * 16);
+  put32(program, 8, 0xFFFFFFFFU);
+  std::memcpy(program.data() + 12, "SShd", 4);
+  for(int i = 0; i < 28; ++i) put32(program, 0x10 + 4 * i, i == 7 ? 0x80U : 0xFFFFFFFFU);
+  put16(program, 0x80, 100);                   // master volume; one entry (count-1 = 0)
+  put16(program, 0xA0, 0x6000); put16(program, 0xA2, 0x6000);
+  put16(program, 0xA4, 0x1000);                // pitch 1.0
+  put16(program, 0xA8, 0x82FF); put16(program, 0xAA, 0x5FCF);
+  for(std::size_t b = 0; b < kBlocks; ++b) {    // ADPCM after a silent lead-in block at 0xE0
+    const std::size_t o = 0xF0 + b * 16;
+    program[o] = 0x00;
+    program[o + 1] = static_cast<std::uint8_t>(b + 1 == kBlocks ? 1 : 0);
+    for(std::size_t j = 2; j < 16; ++j) program[o + j] = static_cast<std::uint8_t>((b & 1) ? 0x99 : 0x77);
+  }
+  std::uint32_t crc = 0xFFFFFFFFU;
+  for(auto byte : program) {
+    crc ^= byte;
+    for(int k = 0; k < 8; ++k) crc = (crc >> 1) ^ (0xEDB88320U & (0U - (crc & 1U)));
+  }
+  crc ^= 0xFFFFFFFFU;
+  std::vector<std::uint8_t> gz{0x1F, 0x8B, 0x08, 0, 0, 0, 0, 0, 0, 0xFF, 0x01};
+  const auto len = static_cast<std::uint16_t>(program.size());
+  gz.insert(gz.end(), {static_cast<std::uint8_t>(len), static_cast<std::uint8_t>(len >> 8),
+                       static_cast<std::uint8_t>(~len & 0xFF), static_cast<std::uint8_t>((~len >> 8) & 0xFF)});
+  gz.insert(gz.end(), program.begin(), program.end());
+  for(unsigned i = 0; i < 4; ++i) gz.push_back(static_cast<std::uint8_t>(crc >> (8U * i)));
+  for(unsigned i = 0; i < 4; ++i) gz.push_back(static_cast<std::uint8_t>(program.size() >> (8U * i)));
+  std::vector<std::uint8_t> module(0x40, 0xEE);  // ELF-ish preamble before the stream
+  module.insert(module.end(), gz.begin(), gz.end());
+
+  std::vector<std::uint8_t> bios(0x140 + ((module.size() + 15) & ~std::size_t{15}), 0);
+  const auto entry = [&](std::size_t at, const char* name, std::uint32_t size) {
+    std::memcpy(bios.data() + at, name, std::strlen(name));
+    put32(bios, at + 12, size);
+  };
+  entry(0x10, "RESET", 0x100);
+  entry(0x20, "ROMDIR", 0x40);
+  entry(0x30, "PS2LOGO", static_cast<std::uint32_t>(module.size()));
+  std::memcpy(bios.data() + 0x140, module.data(), module.size());
+
+  const auto extracted = openxmb::xmb::extract_ps2_logo_program(bios);
+  require(extracted.has_value() && *extracted == program, "PS2LOGO program should gunzip out of the ROMDIR image");
+  require(!openxmb::xmb::extract_ps2_logo_program(std::span(bios).first(0x100)).has_value(),
+          "an image without PS2LOGO is not a PS2 BIOS");
+  const auto wav = openxmb::xmb::render_ps2_logo_sound_wav(*extracted);
+  require(wav.has_value() && wav->size() > 44 && std::memcmp(wav->data(), "RIFF", 4) == 0 &&
+              std::memcmp(wav->data() + 8, "WAVEfmt ", 8) == 0,
+          "PS2 logo chime should render as a RIFF/WAVE file");
+  std::uint32_t rate = 0;
+  std::memcpy(&rate, wav->data() + 24, 4);
+  int peak = 0;
+  for(std::size_t i = 44; i + 1 < wav->size(); i += 2)
+    peak = std::max(peak, std::abs(static_cast<int>(static_cast<std::int16_t>(static_cast<std::uint16_t>((*wav)[i] | ((*wav)[i + 1] << 8))))));
+  require(rate == 48000 && peak > 16000, "PS2 logo chime should be 48 kHz and audible");
+}
+
+// A synthetic PS2LOGO program image (loaded at 0x100000): three smoke groups
+// keyed at ticks 0 and 9, and an outline group growing from a point at tick 0
+// to a 100x20 box at tick 24. No Sony data is involved.
+void test_ps2_logo_intro_from_synthetic_keyframes() {
+  constexpr std::uint32_t base = 0x100000;
+  std::vector<std::uint8_t> image(0x2000, 0);
+  const auto put32 = [&](std::size_t o, std::uint32_t v) {
+    for(std::size_t i = 0; i < 4; ++i) image[o + i] = static_cast<std::uint8_t>((v >> (8 * i)) & 0xFFU);
+  };
+  const auto putf = [&](std::size_t o, float f) {
+    std::uint32_t v = 0;
+    std::memcpy(&v, &f, sizeof v);
+    put32(o, v);
+  };
+  std::size_t cursor = 0x400;
+  // One closed box path (move + 4 straight cubic segments + end), behind a
+  // one-entry pointer list; returns the list's address.
+  const auto box = [&](float l, float b, float r, float t) {
+    const std::size_t path = cursor;
+    const float pts[5][2] = {{l, b}, {r, b}, {r, t}, {l, t}, {l, b}};
+    for(int i = 0; i < 6; ++i) {
+      const std::size_t rec = path + static_cast<std::size_t>(i) * 48;
+      if(i == 0) {
+        putf(rec, pts[0][0]); putf(rec + 4, pts[0][1]);
+        put32(rec + 32, 0);
+      } else if(i < 5) {
+        const auto& a = pts[i - 1];
+        const auto& z = pts[i];
+        for(int k = 0; k < 3; ++k) {
+          const float u = static_cast<float>(k + 1) / 3.0F;
+          putf(rec + 8 * static_cast<std::size_t>(k), a[0] + (z[0] - a[0]) * u);
+          putf(rec + 8 * static_cast<std::size_t>(k) + 4, a[1] + (z[1] - a[1]) * u);
+        }
+        put32(rec + 32, 2);
+      } else {
+        put32(rec + 32, 3);
+      }
+    }
+    const std::size_t list = path + 6 * 48;
+    put32(list, base + static_cast<std::uint32_t>(path));
+    cursor = list + 16;
+    return base + static_cast<std::uint32_t>(list);
+  };
+  std::size_t table = 0x100;
+  const auto entry = [&](std::uint32_t tick, std::uint32_t address) {
+    put32(table, tick); put32(table + 4, address); put32(table + 8, 1);
+    table += 12;
+  };
+  for(int g = 0; g < 3; ++g) {
+    const float x = static_cast<float>(g) * 30.0F;
+    entry(0, box(x - 40.0F, -60.0F, x - 10.0F, 0.0F));
+    entry(9, box(x, -20.0F, x + 25.0F, 0.0F));
+  }
+  entry(0, box(50.0F, -10.0F, 50.0F, -10.0F));
+  entry(24, box(0.0F, -20.0F, 100.0F, 0.0F));
+
+  const auto vectors = openxmb::xmb::parse_ps2_logo_vectors(image);
+  require(vectors.has_value() && vectors->groups.size() == 4, "PS2 logo keyframe table should parse into four groups");
+  require(vectors->groups[3].outline && !vectors->groups[0].outline, "the group growing from a point is the outline");
+  require(std::abs(vectors->ink_left) < 1e-3F && std::abs(vectors->ink_right - 100.0F) < 1e-3F &&
+              std::abs(vectors->ink_bottom + 20.0F) < 1e-3F && std::abs(vectors->ink_top) < 1e-3F,
+          "the ink box comes from the outline's last keyframe");
+  require(!openxmb::xmb::parse_ps2_logo_vectors(std::vector<std::uint8_t>(0x2000, 0)).has_value(),
+          "a program without a keyframe table yields no vectors");
+
+  const auto frames = openxmb::xmb::render_ps2_logo_intro(*vectors, {}, 128, 96);
+  require(frames.frames.size() == openxmb::xmb::kPs2IntroFrameCount && frames.width == 128 && frames.height == 96,
+          "the intro renders one frame per tick");
+  std::uint32_t lit = 0;
+  for(std::size_t i = 3; i < frames.frames[0].size(); i += 4) lit += frames.frames[0][i] > 1 ? 1U : 0U;
+  require(lit > 50, "the first intro frame should show smoke");
+}
 } // namespace
 
 int main() {
@@ -343,6 +552,9 @@ int main() {
     test_boot_text_layout();
     test_root_scene();
     test_shader_interface();
+    test_ps2_gameboot_logo_and_timeline();
+    test_ps2_logo_sound_from_synthetic_bios();
+    test_ps2_logo_intro_from_synthetic_keyframes();
     std::cout << "OpenXMB layout/timeline/root/shader tests passed\n";
     return 0;
   } catch (const std::exception &error) {

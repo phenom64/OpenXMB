@@ -1,10 +1,17 @@
 #include "openxmb/integrations/desktop.hpp"
 #include "openxmb/integrations/disc.hpp"
+#include "openxmb/integrations/guide_takeover.hpp"
 #include <chrono>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 #include <thread>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 using namespace openxmb::integrations;
 namespace {
@@ -36,6 +43,15 @@ int main(int argc, char** argv) {
     require(probe_disc(root / "bluray").kind == DiscKind::blu_ray, "Blu-ray structure was not detected");
     require(probe_disc(root / "absent").kind == DiscKind::absent, "missing disc reported as present");
     require(discover_discs({root}).size() == 2, "disc discovery missed fixtures");
+    {
+      const auto mounts = parse_mount_table("proc /proc proc rw 0 0\n/dev/sr0 /run/media/user/MY\\040DISC iso9660 ro 0 0\n/dev/sda1 / ext4 rw 0 0\nbroken\n");
+      require(mounts.size() == 3 && mounts[1].device == "/dev/sr0" && mounts[1].mount_point == std::filesystem::path("/run/media/user/MY DISC"), "mount table octal escapes were not decoded");
+      require(parse_mount_table("").empty() && parse_mount_table("single").empty(), "malformed mount table produced entries");
+    }
+    require(!eject_disc({}), "ejecting no disc succeeded");
+#ifdef _WIN32
+    require(!eject_disc(root), "a non-optical path was ejected");
+#endif
 #ifndef _WIN32
     const auto executable = root / "OpenXMB 100% \"quoted\"";
     write(executable, "executable fixture");
@@ -46,6 +62,52 @@ int main(int argc, char** argv) {
     require(!set_autostart(true, root / "bad\npath", root / "config"), "autostart accepted a newline path");
 #endif
     require(!launch_process({"/this-program-does-not-exist-openxmb"}), "missing executable launch was accepted");
+    {
+      const std::string cfg = "\"InstallConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"AutoUpdateWindowEnabled\"\t\t\"0\"\n\t\t\t}\n\t\t}\n\t}\n}\n";
+      auto patched = patch_vdf_section_key(cfg, "InstallConfigStore", "Controller_CheckGuideButton", "0");
+      patched = patch_vdf_section_key(patched, "InstallConfigStore", "SteamController_Enable_Chord", "0");
+      patched = patch_vdf_section_key(patched, "Steam", "Controller_CheckGuideButton", "0");
+      require(patched.find("\t\"Controller_CheckGuideButton\"\t\t\"0\"") != std::string::npos, "InstallConfigStore Controller_CheckGuideButton not inserted");
+      require(patched.find("\t\"SteamController_Enable_Chord\"\t\t\"0\"") != std::string::npos, "InstallConfigStore SteamController_Enable_Chord not inserted");
+      require(patched.find("\t\t\t\t\"Controller_CheckGuideButton\"\t\t\"0\"") != std::string::npos, "Steam Controller_CheckGuideButton not inserted");
+      const auto idempotent = patch_vdf_section_key(patched, "InstallConfigStore", "Controller_CheckGuideButton", "0");
+      require(idempotent == patched, "patch_vdf_section_key must be idempotent");
+    }
+#ifdef _WIN32
+    {
+      // Verify BackgroundGuideWatcher NEVER hijacks or removes SDL2's process-wide
+      // RAWINPUT Gamepad (0x01/0x05) or Joystick (0x01/0x04) registrations!
+      HWND sdl_sim = CreateWindowExW(0, L"STATIC", L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, GetModuleHandleW(nullptr), nullptr);
+      require(sdl_sim != nullptr, "could not create SDL RawInput simulation window");
+      RAWINPUTDEVICE sdl_rids[2]{{0x01, 0x05, RIDEV_INPUTSINK, sdl_sim}, {0x01, 0x04, RIDEV_INPUTSINK, sdl_sim}};
+      require(RegisterRawInputDevices(sdl_rids, 2, sizeof(RAWINPUTDEVICE)) != FALSE, "could not register simulated SDL RawInput devices");
+      auto check_sdl_intact = [sdl_sim]() -> bool {
+        UINT count = 0;
+        if (GetRegisteredRawInputDevices(nullptr, &count, sizeof(RAWINPUTDEVICE)) != 0 || count == 0) return false;
+        std::vector<RAWINPUTDEVICE> list(count);
+        if (GetRegisteredRawInputDevices(list.data(), &count, sizeof(RAWINPUTDEVICE)) == static_cast<UINT>(-1)) return false;
+        bool has_gamepad = false, has_joystick = false;
+        for (UINT i = 0; i < count; ++i) {
+          if (list[i].usUsagePage == 0x01 && list[i].usUsage == 0x05 && list[i].hwndTarget == sdl_sim) has_gamepad = true;
+          if (list[i].usUsagePage == 0x01 && list[i].usUsage == 0x04 && list[i].hwndTarget == sdl_sim) has_joystick = true;
+        }
+        return has_gamepad && has_joystick;
+      };
+      require(check_sdl_intact(), "simulated SDL RawInput baseline missing");
+      {
+        BackgroundGuideWatcher watcher;
+        require(watcher.start(), "BackgroundGuideWatcher failed to start");
+        for (int i = 0; i < 100 && !watcher.running(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        require(watcher.running(), "BackgroundGuideWatcher did not become active");
+        require(check_sdl_intact(), "BackgroundGuideWatcher hijacked SDL2 RawInput Gamepad/Joystick target HWND!");
+        watcher.stop();
+        require(check_sdl_intact(), "BackgroundGuideWatcher::stop() removed SDL2 RawInput Gamepad/Joystick registration!");
+      }
+      RAWINPUTDEVICE remove_rids[2]{{0x01, 0x05, RIDEV_REMOVE, nullptr}, {0x01, 0x04, RIDEV_REMOVE, nullptr}};
+      RegisterRawInputDevices(remove_rids, 2, sizeof(RAWINPUTDEVICE));
+      DestroyWindow(sdl_sim);
+    }
+#endif
     if (argc > 1) {
       const auto helper = launch_process({argv[1], "probe", (root / "dvd").string()});
       require(static_cast<bool>(helper), "companion command did not launch");

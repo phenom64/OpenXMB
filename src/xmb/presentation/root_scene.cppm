@@ -38,6 +38,49 @@ inline constexpr double kMiddleAlpha = 0.5;
 inline constexpr double kFarAlpha = 0.3;
 inline constexpr double kCategoryTransitionSeconds = 0.250;
 inline constexpr double kItemTransitionSeconds = 0.200;
+// The PS3 crossbar approaches its target exponentially rather than along a
+// polynomial ease. RPCS3 firmware captures of category and item moves both
+// fit tau = 60.5 ms (a per-frame lerp of ~0.24 at 60 Hz); see
+// .workflow/beta4/ps3-motion.
+inline constexpr double kCrossbarSettleTauSeconds = 0.0605;
+
+// That approach, normalised to land exactly on 1 when a transition of
+// duration_seconds ends; linear is the transition's 0..1 elapsed time.
+[[nodiscard]] inline double crossbar_settle(double linear,
+                                            double duration_seconds) noexcept {
+  const auto t = std::clamp(linear, 0.0, 1.0);
+  const auto k = duration_seconds / kCrossbarSettleTauSeconds;
+  return (1.0 - std::exp(-k * t)) / (1.0 - std::exp(-k));
+}
+
+// One crossbar coordinate settling from `from` to `to`. A press that arrives
+// mid-move retargets from the drawn position, as the PS3's per-frame
+// approach does, instead of snapping to the previous target first.
+struct CrossbarTween {
+  double from = 0.0;
+  double to = 0.0;
+  double started_seconds = 0.0;
+  double duration_seconds = 0.0;
+};
+
+[[nodiscard]] inline double sample_crossbar_tween(const CrossbarTween &tween,
+                                                  double now_seconds) noexcept {
+  if (tween.duration_seconds <= 0.0) {
+    return tween.to;
+  }
+  const auto linear =
+      (now_seconds - tween.started_seconds) / tween.duration_seconds;
+  return tween.from +
+         (tween.to - tween.from) *
+             crossbar_settle(linear, tween.duration_seconds);
+}
+
+inline void retarget_crossbar_tween(CrossbarTween &tween, double to,
+                                    double now_seconds) noexcept {
+  tween.from = sample_crossbar_tween(tween, now_seconds);
+  tween.to = to;
+  tween.started_seconds = now_seconds;
+}
 
 enum class RootCategoryId : std::uint8_t {
   users,
@@ -83,7 +126,7 @@ inline constexpr std::array<RootCategoryDefinition, 10> kRootCategories{{
      "xmb.icon.category.music"},
     {RootCategoryId::video, "root.category.video", "Video",
      "xmb.icon.category.video"},
-    {RootCategoryId::tv,"root.category.tv","TV / Video Services","xmb.icon.category.tv"},
+    {RootCategoryId::tv,"root.category.tv","TV/Video Services","xmb.icon.category.tv"},
     {RootCategoryId::game, "root.category.game", "Game",
      "xmb.icon.category.game"},
     {RootCategoryId::network, "root.category.network", "Network",
@@ -176,12 +219,6 @@ namespace {
   return std::clamp(value, 0.0, 1.0);
 }
 
-[[nodiscard]] constexpr double ease_out_cubic(double value) noexcept {
-  const auto t = saturate(value);
-  const auto inverse = 1.0 - t;
-  return 1.0 - inverse * inverse * inverse;
-}
-
 [[nodiscard]] constexpr double smooth(double value) noexcept {
   const auto t = saturate(value);
   return t * t * (3.0 - 2.0 * t);
@@ -251,8 +288,9 @@ RootSceneSnapshot sample_root_scene(const RootSceneState &state,
   result.category_transition_progress = category_linear;
   result.item_transition_progress = item_linear;
 
-  const auto category_eased = ease_out_cubic(category_linear);
-  const auto item_eased = ease_out_cubic(item_linear);
+  const auto category_eased =
+      crossbar_settle(category_linear, kCategoryTransitionSeconds);
+  const auto item_eased = crossbar_settle(item_linear, kItemTransitionSeconds);
   const auto visual_category =
       interpolate(static_cast<double>(state.previous_category),
                   static_cast<double>(state.active_category), category_eased);

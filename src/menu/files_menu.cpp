@@ -42,6 +42,7 @@ module;
 #include <nlohmann/json.hpp>
 #include "openxmb/music/player.hpp"
 #include "openxmb/music/library.hpp"
+#include "openxmb/desktop/media_discs.hpp"
 #include "../programs/music_reentry.hpp"
 #include "media_preview_queue.hpp"
 #include <cstring>
@@ -536,6 +537,53 @@ namespace menu {
     bool files_menu::playlist_directory() const {
         return profile == files_menu_profile::music && std::filesystem::absolute(path).lexically_normal() == std::filesystem::absolute(openxmb::music::PlaylistStore(config::CONFIG.music_path()).directory()).lexically_normal();
     }
+    void files_menu::add_disc_entries() {
+        const bool music=music_root();
+        const bool video=profile==files_menu_profile::video &&
+            std::filesystem::absolute(path).lexically_normal()==std::filesystem::absolute(config::CONFIG.videos_path()).lexically_normal();
+        if(!music && !video) return;
+        const auto discs=xmb->inserted_media_discs();
+        for(const auto& disc:discs) {
+            const bool audio=disc.kind==openxmb::desktop::MediaDiscKind::audio_cd;
+            if(audio!=music) continue;
+            file_info info{};info.name=disc.title;info.display_name=disc.title;
+            std::unique_ptr<menu_entry> entry;
+            if(audio) {
+                std::vector<std::unique_ptr<menu_entry>> children;
+                double total=0;
+                for(const auto& track:disc.tracks) {
+                    total+=track.seconds;
+                    auto child=std::make_unique<action_menu_entry>(openxmb::desktop::disc_track_title(track.number),auroreengine::texture(loader.getDevice(),loader.getAllocator()),
+                        [this,disc] {xmb->play_media_disc(disc);return result::success;},std::function<result(action)>{},openxmb::desktop::format_track_duration(track.seconds));
+                    loader.loadTexture(&child->get_icon(),config::CONFIG.asset_directory/"icons/theme/icon_music_album_default.png");
+                    children.push_back(std::move(child));
+                }
+                auto eject=std::make_unique<action_menu_entry>("Eject",auroreengine::texture(loader.getDevice(),loader.getAllocator()),
+                    [this,disc] {xmb->eject_media_disc(disc);return result::success;});
+                loader.loadTexture(&eject->get_icon(),config::CONFIG.asset_directory/"icons/actions/quit_session.png");
+                children.push_back(std::move(eject));
+                auto folder=std::make_unique<simple_menu>(disc.title,auroreengine::texture(loader.getDevice(),loader.getAllocator()),std::move(children),
+                    std::to_string(disc.tracks.size())+" tracks  "+openxmb::desktop::format_track_duration(total));
+                loader.loadTexture(&folder->get_icon(),config::CONFIG.asset_directory/"icons/theme/icon_music_album_default.png");
+                entry=std::move(folder);
+            } else {
+                auto row=std::make_unique<action_menu_entry>(disc.title,auroreengine::texture(loader.getDevice(),loader.getAllocator()),
+                    std::function<result()>{},[this,disc](action value) {
+                        if(value==action::ok) {xmb->play_media_disc(disc);return result::success;}
+                        if(value!=action::options) return result::unsupported;
+                        xmb->emplace_overlay<app::choice_overlay>(std::vector<std::string>{"Start","Eject"},0,[this,disc](unsigned index) {
+                            if(index==0) xmb->play_media_disc(disc);else xmb->eject_media_disc(disc);
+                        });
+                        return result::success;
+                    },disc.kind==openxmb::desktop::MediaDiscKind::blu_ray?"Blu-ray Disc":"DVD Video");
+                loader.loadTexture(&row->get_icon(),config::CONFIG.asset_directory/"icons/theme/icon_video.png");
+                entry=std::move(row);
+            }
+            entries.push_back(std::move(entry));
+            // A stable pseudo path keeps the selection on the disc across reloads.
+            extra_data_entries.push_back({std::filesystem::path("optical-disc:"+disc.volume.device.string()+disc.volume.root.string()),info,{}});
+        }
+    }
     void files_menu::add_music_library_entries() {
         if(profile != files_menu_profile::music) return;
         if(music_root() && config::CONFIG.preference("music.group","Folders") != "Playlists") {
@@ -729,6 +777,7 @@ namespace menu {
         clear_entries();
         extra_data_entries.clear();
 
+        add_disc_entries();
         add_music_library_entries();
         const auto grouping = music_root() ? config::CONFIG.preference("music.group", "Folders") : "Folders";
         if(grouping == "Albums" || grouping == "Artists") view.clear();

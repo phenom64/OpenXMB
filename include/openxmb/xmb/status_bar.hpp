@@ -5,6 +5,7 @@
 #include <ctime>
 #include <optional>
 #include <span>
+#include <string_view>
 
 namespace openxmb::xmb {
 
@@ -56,13 +57,41 @@ valid_status_bar_time(const StatusBarTime &time) noexcept {
          time.second <= 60;
 }
 
-// Writes the compact firmware-style form (for example "15/6 13:00") and a
-// trailing NUL. Returns the character count excluding the NUL, or zero when
-// either the value or destination is invalid. The function performs no heap
-// allocation and never depends on the process locale.
+// The PS3 status-bar clock never shows the year and never zero-pads the
+// day, month or hour. Date and Time Settings > Date Format only chooses the
+// day/month order (D/M/Y shows "15/6"; M/D/Y and Y/M/D show "6/15"), and
+// Time Format chooses "13:00" or "1:00 PM".
+enum class StatusBarDateOrder : unsigned char { day_month, month_day };
+
+struct StatusBarFormat {
+  StatusBarDateOrder order{StatusBarDateOrder::day_month};
+  bool twelve_hour{};
+  // OpenXMB's Show Seconds extension appends ":SS" to the minutes.
+  bool seconds{};
+  // Day-period suffixes of the 12-hour clock; the renderer passes the
+  // localised pair, the defaults are the English source strings.
+  std::string_view am{"AM"};
+  std::string_view pm{"PM"};
+};
+
+// Maps the persisted Date Format preference ("DD/MM/YYYY", "MM/DD/YYYY" or
+// "YYYY-MM-DD") to the clock's day/month order. Unknown values keep the
+// day-first default.
+[[nodiscard]] constexpr StatusBarDateOrder
+status_bar_date_order(std::string_view date_format) noexcept {
+  return date_format == "MM/DD/YYYY" || date_format == "YYYY-MM-DD"
+             ? StatusBarDateOrder::month_day
+             : StatusBarDateOrder::day_month;
+}
+
+// Writes the compact firmware-style form (for example "15/6 13:00" or
+// "6/15 1:00 PM") and a trailing NUL. Returns the character count excluding
+// the NUL, or zero when either the value or destination is invalid. The
+// function performs no heap allocation and never depends on the process
+// locale.
 [[nodiscard]] std::size_t
-format_status_bar_time(const StatusBarTime &time,
-                       std::span<char> destination) noexcept;
+format_status_bar_time(const StatusBarTime &time, std::span<char> destination,
+                       const StatusBarFormat &format = {}) noexcept;
 
 [[nodiscard]] StatusBarTime status_bar_time_from_tm(const std::tm &time) noexcept;
 

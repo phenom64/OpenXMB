@@ -5071,3 +5071,731 @@ msgstr "Kotak impor"
 
 msgid "Preset:"
 msgstr "Prasetel:"
+
+# Initial setup prompts, navigation and save errors.
+
+msgid "Initial Setup"
+msgstr "Pengaturan Awal"
+
+msgid "Select a language."
+msgstr "Pilih bahasa."
+
+msgid "Select a time zone."
+msgstr "Pilih zona waktu."
+
+msgid "Set the time and date."
+msgstr "Atur tanggal dan waktu."
+
+msgid "Enter your user name."
+msgstr "Masukkan nama pengguna Anda."
+
+msgid "Finish initial setup."
+msgstr "Selesaikan pengaturan awal."
+
+msgid "Press Enter to finish initial setup."
+msgstr "Tekan Enter untuk menyelesaikan pengaturan awal."
+
+msgid "Automatically adjust for daylight saving time"
+msgstr "Sesuaikan waktu musim panas secara otomatis"
+
+msgid "Use the system clock automatically"
+msgstr "Gunakan jam sistem secara otomatis"
+
+msgid "Use up and down to select. Press right to continue."
+msgstr "Gunakan atas dan bawah untuk memilih. Tekan kanan untuk melanjutkan."
+
+msgid "Select a time zone or adjust daylight saving. Press right to continue."
+msgstr "Pilih zona waktu atau sesuaikan waktu musim panas. Tekan kanan untuk melanjutkan."
+
+msgid "Use up and down to adjust values; left and right select fields."
+msgstr "Gunakan atas dan bawah untuk mengubah nilai; kiri dan kanan untuk memilih bidang."
+
+msgid "Edit the date and time or use the system clock. Press right to continue."
+msgstr "Sunting tanggal dan waktu atau gunakan jam sistem. Tekan kanan untuk melanjutkan."
+
+msgid "Edit the user name, or press right to continue."
+msgstr "Sunting nama pengguna, atau tekan kanan untuk melanjutkan."
+
+msgid "Finish initial setup?"
+msgstr "Selesaikan pengaturan awal?"
+
+msgid "Your choices will be saved for OpenXMB."
+msgstr "Pilihan Anda akan disimpan untuk OpenXMB."
+
+msgid "Region"
+msgstr "Wilayah"
+
+msgid "Daylight saving"
+msgstr "Waktu musim panas"
+
+msgid "Toggle"
+msgstr "Aktifkan/nonaktifkan"
+
+msgid "This time zone does not observe daylight saving time."
+msgstr "Zona waktu ini tidak menerapkan waktu musim panas."
+
+msgid "Daylight saving rules are unavailable."
+msgstr "Aturan waktu musim panas tidak tersedia."
+
+msgid "No time zone is available."
+msgstr "Tidak ada zona waktu yang tersedia."
+
+msgid "Could not save settings. Please try again."
+msgstr "Tidak dapat menyimpan pengaturan. Silakan coba lagi."
+
+msgid "Could not save OpenXMB settings. Check that the profile folder is writable, then try again."
+msgstr "Tidak dapat menyimpan pengaturan OpenXMB. Pastikan folder profil dapat ditulisi, lalu coba lagi."
+
+msgid "This local time is skipped or repeated by daylight saving. Choose a different time or turn off automatic daylight saving."
+msgstr "Waktu lokal ini dilewati atau diulang karena perubahan waktu musim panas. Pilih waktu lain atau nonaktifkan penyesuaian waktu musim panas otomatis."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {right} to continue."
+msgstr "Gunakan {up} dan {down} untuk memilih. Tekan {right} untuk melanjutkan."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to select. Press {extra} to adjust daylight saving time. Press {right} to continue."
+msgstr "Gunakan {up} dan {down} untuk memilih. Tekan {extra} untuk mengatur waktu musim panas. Tekan {right} untuk melanjutkan."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to adjust daylight saving time. Press {extra} to return to the time zone list."
+msgstr "Tekan {ok} untuk mengatur waktu musim panas. Tekan {extra} untuk kembali ke daftar zona waktu."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Use {up} and {down} to adjust the setting value and use {left} and {right} to select setting items. Press {ok} to accept your selections."
+msgstr "Gunakan {up} dan {down} untuk mengubah nilai pengaturan, serta {left} dan {right} untuk memilih item pengaturan. Tekan {ok} untuk mengonfirmasi pilihan Anda."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to set the date and time. Press {extra} to set automatically. Press {right} to continue."
+msgstr "Tekan {ok} untuk mengatur tanggal dan waktu. Tekan {extra} untuk mengaturnya secara otomatis. Tekan {right} untuk melanjutkan."
+
+#. TRANSLATORS: Preserve every {...} token exactly; these tokens render input binding glyphs for the active device. Reorder them as needed.
+msgid "Press {ok} to enter a user name. Press {right} to continue."
+msgstr "Tekan {ok} untuk memasukkan nama pengguna. Tekan {right} untuk melanjutkan."
+
+
+msgid "Credits"
+msgstr "Kredit"
+
+msgid "Audio CD"
+msgstr "CD Audio"
+
+msgid "Eject"
+msgstr "Keluarkan"
+
+msgid "DVD Video"
+msgstr "DVD Video"
+
+msgid "Blu-ray Disc"
+msgstr "Cakram Blu-ray"
+
+msgid "AM"
+msgstr "AM"
+
+msgid "PM"
+msgstr "PM"
+
+msgid "Libretro Cores"
+msgstr "Core libretro"
+
+msgid "Downloading from the libretro buildbot"
+msgstr "Mengunduh dari buildbot libretro"
+
+msgid "Preparing"
+msgstr "Menyiapkan"
+
+msgid "Downloading"
+msgstr "Mengunduh"
+
+msgid "Verifying"
+msgstr "Memverifikasi"
+
+msgid "Installing"
+msgstr "Memasang"
+
+msgid "{} is ready."
+msgstr "{} siap."
+
+msgid "Choose the game again to start it."
+msgstr "Pilih game lagi untuk memulainya."
+
+msgid "The download could not finish. Installed cores have been preserved."
+msgstr "Pengunduhan tidak dapat diselesaikan. Core yang terpasang tetap dipertahankan."
+
+msgid "The libretro buildbot has no downloadable core for this game on this system. Install a core in RetroArch or choose one in the game's settings."
+msgstr "Buildbot libretro tidak memiliki core yang dapat diunduh untuk game ini di sistem ini. Pasang core di RetroArch atau pilih satu di pengaturan game."
+
+msgid "Download Core"
+msgstr "Unduh Core"
+
+msgid "Not Now"
+msgstr "Nanti"
+
+msgid "Download"
+msgstr "Unduh"
+
+msgid "Download {} from the official libretro buildbot into OpenXMB's own cores folder? Buildbot files are not signed. Cores installed with RetroArch are not changed."
+msgstr "Unduh {} dari buildbot libretro resmi ke folder core milik OpenXMB? File buildbot tidak ditandatangani. Core yang dipasang dengan RetroArch tidak diubah."
+
+msgid "Update Cores"
+msgstr "Perbarui Core"
+
+msgid "OpenXMB has not downloaded any cores yet. Choose Download Core on a game that needs one."
+msgstr "OpenXMB belum mengunduh core apa pun. Pilih Unduh Core pada game yang membutuhkannya."
+
+msgid "Refresh the cores OpenXMB downloaded earlier to their latest builds."
+msgstr "Segarkan core yang sebelumnya diunduh OpenXMB ke build terbarunya."
+
+msgid "No download is available for this core on this system."
+msgstr "Tidak ada unduhan untuk core ini di sistem ini."
+
+msgid "The core download failed."
+msgstr "Pengunduhan core gagal."
+
+# Desktop tool menus
+msgid "A new category for one of your folders."
+msgstr "Kategori baru untuk salah satu folder Anda."
+
+msgid "About Me"
+msgstr "Tentang Saya"
+
+msgid "Add Folder"
+msgstr "Tambah Folder"
+
+msgid "Add Friend"
+msgstr "Tambah Teman"
+
+msgid "Add Game"
+msgstr "Tambah Permainan"
+
+msgid "Add RPCS3 Folders"
+msgstr "Tambah Folder RPCS3"
+
+msgid "Add Section"
+msgstr "Tambah Bagian"
+
+msgid "Adds the game folders of the installed RPCS3."
+msgstr "Menambahkan folder permainan dari RPCS3 yang terpasang."
+
+msgid "Artwork"
+msgstr "Artwork"
+
+msgid "Avatar Image"
+msgstr "Gambar Avatar"
+
+msgid "Avatar image file"
+msgstr "File gambar avatar"
+
+msgid "Background Image"
+msgstr "Gambar Latar"
+
+msgid "Background image file"
+msgstr "File gambar latar"
+
+msgid "Category"
+msgstr "Kategori"
+
+msgid "Category name"
+msgstr "Nama kategori"
+
+msgid "Choose a program, its arguments and its artwork."
+msgstr "Pilih program, argumennya, dan artwork-nya."
+
+msgid "Choose an existing program file, or leave it empty to find it automatically."
+msgstr "Pilih file program yang ada, atau biarkan kosong untuk mencarinya secara otomatis."
+
+msgid "Core"
+msgstr "Core"
+
+msgid "Core file or name (leave empty to choose by file type)"
+msgstr "File atau nama core (biarkan kosong untuk memilih berdasarkan jenis file)"
+
+msgid "Current User"
+msgstr "Pengguna Saat Ini"
+
+msgid "Delete this friend?"
+msgstr "Hapus teman ini?"
+
+msgid "Delete this section? The folder and its files are kept."
+msgstr "Hapus bagian ini? Folder dan file-filenya akan disimpan."
+
+msgid "Delete this user? Their data will be archived."
+msgstr "Hapus pengguna ini? Datanya akan diarsipkan."
+
+msgid "Emulators found on this computer."
+msgstr "Emulator yang ditemukan di komputer ini."
+
+msgid "Enter a year from 0 to 9999."
+msgstr "Masukkan tahun dari 0 sampai 9999."
+
+msgid "Error"
+msgstr "Kesalahan"
+
+msgid "Executable file or command"
+msgstr "File atau perintah yang dapat dijalankan"
+
+msgid "Favourite"
+msgstr "Favorit"
+
+msgid "Folders searched for games. Games are never moved."
+msgstr "Folder yang dicari untuk permainan. Permainan tidak pernah dipindahkan."
+
+msgid "Friend's name"
+msgstr "Nama teman"
+
+msgid "Game Content"
+msgstr "Konten Permainan"
+
+msgid "Game Folders"
+msgstr "Folder Permainan"
+
+msgid "Game Runners"
+msgstr "Peluncur Permainan"
+
+msgid "Game content file (leave empty for cores that need none)"
+msgstr "File konten permainan (biarkan kosong untuk core yang tidak memerlukannya)"
+
+msgid "Game content file or Steam app ID"
+msgstr "File konten permainan atau ID aplikasi Steam"
+
+msgid "Game folder"
+msgstr "Folder permainan"
+
+msgid "Icon Image"
+msgstr "Gambar Ikon"
+
+msgid "Icon image file"
+msgstr "File gambar ikon"
+
+msgid "Images from the game, your own files or SteamGridDB."
+msgstr "Gambar dari permainan, file Anda sendiri, atau SteamGridDB."
+
+msgid "Kept on this computer only."
+msgstr "Disimpan hanya di komputer ini."
+
+msgid "Kept on this computer only. Nothing is sent."
+msgstr "Disimpan hanya di komputer ini. Tidak ada yang dikirim."
+
+msgid "Keyboard: arrow keys, Z X A S. F5 saves, F8 loads."
+msgstr "Keyboard: tombol panah, Z X A S. F5 menyimpan, F8 memuat."
+
+msgid "Launch Arguments"
+msgstr "Argumen Peluncuran"
+
+msgid "Libretro Core"
+msgstr "Core Libretro"
+
+msgid "Look for discs again."
+msgstr "Cari disc lagi."
+
+msgid "Looks through your game folders. Nothing is started."
+msgstr "Memeriksa folder permainan Anda. Tidak ada yang dijalankan."
+
+msgid "Mounted disc folder or device"
+msgstr "Folder atau perangkat disc yang dipasang"
+
+msgid "No Disc"
+msgstr "Tanpa Disc"
+
+msgid "No RPCS3 data folder was found. Add your game folder yourself."
+msgstr "Folder data RPCS3 tidak ditemukan. Tambahkan folder permainan Anda sendiri."
+
+msgid "No audio CD, DVD or Blu-ray was found."
+msgstr "Tidak ada CD audio, DVD, atau Blu-ray yang ditemukan."
+
+msgid "No libretro cores were found. Download one from a game's options, or install cores with RetroArch."
+msgstr "Tidak ada core libretro yang ditemukan. Unduh dari opsi permainan, atau pasang core dengan RetroArch."
+
+msgid "No playable disc structure was found at that location."
+msgstr "Tidak ada struktur disc yang dapat diputar di lokasi itu."
+
+msgid "Not Selected"
+msgstr "Tidak Dipilih"
+
+msgid "Offline"
+msgstr "Offline"
+
+msgid "Online"
+msgstr "Online"
+
+msgid "Online ID"
+msgstr "Online ID"
+
+msgid "Open Disc Folder or Device"
+msgstr "Buka Folder atau Perangkat Disc"
+
+msgid "Presence"
+msgstr "Status"
+
+msgid "Preview Music"
+msgstr "Pratinjau Musik"
+
+msgid "Preview Video"
+msgstr "Pratinjau Video"
+
+msgid "Preview music file"
+msgstr "File pratinjau musik"
+
+msgid "Preview video file"
+msgstr "File pratinjau video"
+
+msgid "Refresh Installed Cores"
+msgstr "Segarkan Core Terpasang"
+
+msgid "Release Year"
+msgstr "Tahun Rilis"
+
+msgid "Release year"
+msgstr "Tahun rilis"
+
+msgid "Remove this game from the library? Its files are kept."
+msgstr "Hapus permainan ini dari pustaka? File-filenya akan disimpan."
+
+msgid "Runner"
+msgstr "Peluncur"
+
+msgid "Saves a picture of the desktop."
+msgstr "Menyimpan gambar desktop."
+
+msgid "Search for Games"
+msgstr "Cari Permainan"
+
+msgid "Section Name"
+msgstr "Nama Bagian"
+
+msgid "Section folder"
+msgstr "Folder bagian"
+
+msgid "Section icon image file"
+msgstr "File gambar ikon bagian"
+
+msgid "Start"
+msgstr "Mulai"
+
+msgid "Start at Login"
+msgstr "Mulai saat Masuk"
+
+msgid "Steam App ID"
+msgstr "Steam App ID"
+
+msgid "Stop searching this folder for games?"
+msgstr "Hentikan pencarian permainan di folder ini?"
+
+msgid "Switch to This User"
+msgstr "Beralih ke Pengguna Ini"
+
+msgid "Take Screenshot"
+msgstr "Ambil Tangkapan Layar"
+
+msgid "The core is running in its own window."
+msgstr "Core berjalan di jendelanya sendiri."
+
+msgid "The folder and its files are kept."
+msgstr "Folder dan file-filenya disimpan."
+
+msgid "The game's files are kept."
+msgstr "File permainan disimpan."
+
+msgid "The setting could not be saved."
+msgstr "Pengaturan tidak dapat disimpan."
+
+msgid "The user's data is archived. One user is always kept."
+msgstr "Data pengguna diarsipkan. Satu pengguna selalu disimpan."
+
+msgid "This item no longer exists."
+msgstr "Item ini sudah tidak ada."
+
+msgid "Working Folder"
+msgstr "Folder Kerja"
+
+msgid "Working folder"
+msgstr "Folder kerja"
+
+msgid "cores found"
+msgstr "core ditemukan"
+
+msgid "games were added."
+msgstr "permainan ditambahkan."
+
+# Friends
+msgid "Join Game"
+msgstr "Gabung ke Game"
+
+msgid "Loading your Steam friends..."
+msgstr "Memuat teman Steam Anda..."
+
+msgid "Send Message"
+msgstr "Kirim Pesan"
+
+msgid "Set a Steam Web API key to see your Steam friends."
+msgstr "Atur kunci Steam Web API untuk melihat teman Steam Anda."
+
+msgid "Steam"
+msgstr "Steam"
+
+msgid "Steam Friends"
+msgstr "Teman Steam"
+
+msgid "Steam must be installed to do this."
+msgstr "Steam harus terpasang untuk melakukan ini."
+
+msgid "View Profile"
+msgstr "Lihat Profil"
+
+msgid "You have no Steam friends yet."
+msgstr "Anda belum memiliki teman Steam."
+
+msgid "Could not connect to Steam."
+msgstr "Tidak dapat terhubung ke Steam."
+
+msgid "Sign in to Steam on this computer to see your Steam friends."
+msgstr "Masuk ke Steam di komputer ini untuk melihat teman Steam Anda."
+
+msgid "Your Steam friends list is private. Make it visible in your Steam profile privacy settings."
+msgstr "Daftar teman Steam Anda bersifat pribadi. Tampilkan di pengaturan privasi profil Steam Anda."
+
+msgid "Steam rejected the Web API key."
+msgstr "Steam menolak kunci Web API."
+
+msgid "Steam is busy. OpenXMB will try again shortly."
+msgstr "Steam sedang sibuk. OpenXMB akan mencoba lagi sebentar lagi."
+
+msgid "In Game: {0}"
+msgstr "Dalam Game: {0}"
+
+msgid "In Game"
+msgstr "Dalam Game"
+
+msgid "Busy"
+msgstr "Sibuk"
+
+msgid "Away"
+msgstr "Pergi"
+
+msgid "Last online {0} min. ago"
+msgstr "Terakhir online {0} mnt. lalu"
+
+msgid "Last online {0} hr. ago"
+msgstr "Terakhir online {0} jam lalu"
+
+msgid "Last online {0} days ago"
+msgstr "Terakhir online {0} hari lalu"
+
+msgid "{0} is now online."
+msgstr "{0} sekarang online."
+
+msgid "{0} started {1}."
+msgstr "{0} memulai {1}."
+
+msgid "To see your Steam friends, sign in to Steam on this computer and set the {0} environment variable to your Steam Web API key, then restart OpenXMB."
+msgstr "Untuk melihat teman Steam Anda, masuk ke Steam di komputer ini, atur variabel lingkungan {0} ke kunci Steam Web API Anda, lalu mulai ulang OpenXMB."
+
+msgid "Notifications"
+msgstr "Notifikasi"
+
+msgid "Messages Only"
+msgstr "Hanya Pesan"
+
+msgid "Notifications During Games"
+msgstr "Notifikasi Saat Bermain"
+
+msgid "Discord Status"
+msgstr "Status Discord"
+
+msgid "Steam API Key Variable"
+msgstr "Variabel Kunci API Steam"
+
+msgid "Show a notice when a friend comes online or starts a game."
+msgstr "Tampilkan pemberitahuan saat teman online atau memulai game."
+
+msgid "Show friend notices while you are playing a game."
+msgstr "Tampilkan pemberitahuan teman saat Anda bermain game."
+
+msgid "Show the game you are playing on your Discord profile."
+msgstr "Tampilkan game yang Anda mainkan di profil Discord Anda."
+
+msgid "Environment variable containing your Steam Web API key."
+msgstr "Variabel lingkungan berisi kunci Steam Web API Anda."
+
+msgid "Update Channel"
+msgstr "Saluran Pembaruan"
+
+msgid "Prerelease"
+msgstr "Prarilis"
+
+msgid "Automatic Updates"
+msgstr "Pembaruan Otomatis"
+
+msgid "Notify Only"
+msgstr "Beri Tahu Saja"
+
+msgid "Check for system software updates over the Internet."
+msgstr "Periksa pembaruan perangkat lunak sistem melalui Internet."
+
+msgid "Choose stable releases (Default) or beta prerelease builds."
+msgstr "Pilih rilis stabil (Default) atau versi prarilis beta."
+
+msgid "Check for system software updates automatically in the background."
+msgstr "Periksa pembaruan perangkat lunak sistem secara otomatis di latar belakang."
+
+msgid "Checking for updates..."
+msgstr "Memeriksa pembaruan..."
+
+msgid "The latest version of the system software is"
+msgstr "Versi terbaru perangkat lunak sistem adalah"
+
+msgid "Data size:"
+msgstr "Ukuran data:"
+
+msgid "Delta update"
+msgstr "Pembaruan delta"
+
+msgid "Full package"
+msgstr "Paket lengkap"
+
+msgid "Do you want to download and install this update?"
+msgstr "Apakah Anda ingin mengunduh dan memasang pembaruan ini?"
+
+msgid "System Software Version"
+msgstr "Versi Perangkat Lunak Sistem"
+
+msgid "Downloading..."
+msgstr "Mengunduh..."
+
+msgid "Verifying update data..."
+msgstr "Memverifikasi data pembaruan..."
+
+msgid "Applying delta patch..."
+msgstr "Menerapkan patch delta..."
+
+msgid "Installing..."
+msgstr "Memasang..."
+
+msgid "Do not turn off the system."
+msgstr "Jangan matikan sistem."
+
+msgid "The system software update is complete.\nThe system will restart to apply the update."
+msgstr "Pembaruan perangkat lunak sistem selesai.\nSistem akan dimulai ulang untuk menerapkan pembaruan."
+
+msgid "Restart Now"
+msgstr "Mulai Ulang Sekarang"
+
+msgid "Later"
+msgstr "Nanti"
+
+msgid "A new system software update is available."
+msgstr "Pembaruan perangkat lunak sistem baru tersedia."
+
+msgid "An error occurred while checking for updates.\n(8002F14E)"
+msgstr "Terjadi kesalahan saat memeriksa pembaruan.\n(8002F14E)"
+
+msgid "An error occurred during the update operation.\n(8002F157)"
+msgstr "Terjadi kesalahan selama proses pembaruan.\n(8002F157)"
+
+msgid "The update package has been downloaded to:"
+msgstr "Paket pembaruan telah diunduh ke:"
+
+msgid "Install this package to complete the update."
+msgstr "Pasang paket ini untuk menyelesaikan pembaruan."
+
+msgid "Screenshot saved"
+msgstr "Tangkapan layar disimpan"
+
+msgid "Discord Chat & Voice"
+msgstr "Obrolan & Suara Discord"
+
+msgid "Text and voice channels in OpenXMB"
+msgstr "Saluran teks dan suara di OpenXMB"
+
+msgid "Steam Chat & Voice"
+msgstr "Obrolan & Suara Steam"
+
+msgid "Steam messages, groups and voice chat"
+msgstr "Pesan, grup, dan obrolan suara Steam"
+
+msgid "Open Chat & Voice (Web)"
+msgstr "Buka Obrolan & Suara (Web)"
+
+msgid "Open in XMB Browser"
+msgstr "Buka di Browser XMB"
+
+msgid "Open Desktop App"
+msgstr "Buka Aplikasi Desktop"
+
+msgid "Remote Play"
+msgstr "Remote Play"
+
+msgid "Remote Play Together"
+msgstr "Remote Play Together"
+
+msgid "Sunshine Host"
+msgstr "Host Sunshine"
+
+msgid "Add OpenXMB to Sunshine"
+msgstr "Tambahkan OpenXMB ke Sunshine"
+
+msgid "Registered Devices"
+msgstr "Perangkat Terdaftar"
+
+msgid "Frame Rate"
+msgstr "Laju Bingkai"
+
+msgid "Video Bitrate"
+msgstr "Bitrate Video"
+
+msgid "Video Codec"
+msgstr "Kodek Video"
+
+msgid "Controller Passthrough"
+msgstr "Terusan Kontroler"
+
+msgid "Steam Remote Play"
+msgstr "Steam Remote Play"
+
+msgid "Moonlight is required for Remote Play"
+msgstr "Moonlight diperlukan untuk Remote Play"
+
+msgid "To use this feature, you must download and install Moonlight."
+msgstr "Untuk menggunakan fitur ini, Anda harus mengunduh dan memasang Moonlight."
+
+msgid "Do you want to download it now?"
+msgstr "Apakah Anda ingin mengunduhnya sekarang?"
+
+msgid "Downloading Moonlight..."
+msgstr "Mengunduh Moonlight..."
+
+msgid "Moonlight Remote Play"
+msgstr "Moonlight Remote Play"
+
+msgid "Enter the following number on the host PC:"
+msgstr "Masukkan nomor berikut di PC host:"
+
+msgid "Waiting for host confirmation..."
+msgstr "Menunggu konfirmasi host..."
+
+msgid "Select a host PC to connect via Moonlight"
+msgstr "Pilih PC host untuk terhubung melalui Moonlight"
+
+msgid "Add Host PC"
+msgstr "Tambah PC Host"
+
+msgid "Paired"
+msgstr "Terhubung"
+
+msgid "Not paired"
+msgstr "Belum terhubung"
+
+msgid "Pair Device"
+msgstr "Pasangkan Perangkat"
+
+msgid "Stream via Moonlight"
+msgstr "Streaming lewat Moonlight"
+
+msgid "Loading applications..."
+msgstr "Memuat aplikasi..."
+
+msgid "Applications"
+msgstr "Aplikasi"
+
+msgid "Host IP Address or Hostname"
+msgstr "Alamat IP atau Nama Host"
