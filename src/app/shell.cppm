@@ -449,6 +449,7 @@ namespace app
             std::unique_ptr<game_state> games;
             bool menu_reload_pending = false;
             void tick_games();
+            void tick_discord_presence();
             std::string pending_panel;
             std::filesystem::path pending_media;
             main_menu menu{this};

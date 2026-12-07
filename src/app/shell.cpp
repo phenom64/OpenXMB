@@ -79,6 +79,7 @@ module;
 #include "openxmb/desktop/media_discs.hpp"
 #include "openxmb/integrations/disc.hpp"
 #include "openxmb/desktop/session.hpp"
+#include "openxmb/desktop/discord_presence.hpp"
 #include "openxmb/desktop/rpcs3_session.hpp"
 #include "openxmb/desktop/trophy_watch.hpp"
 #include "openxmb/desktop/trophy_sound.hpp"
@@ -358,6 +359,9 @@ namespace app
         std::chrono::steady_clock::time_point highlighted_at{},artwork_sweep_at{},artwork_backoff_until{};
         std::chrono::seconds artwork_backoff{};
         std::string artwork_scope; // "<library root>\n<profile>\n" of the last automatic attempt
+        std::unique_ptr<openxmb::desktop::discord::RichPresence> discord;
+        std::string discord_client_id;
+        std::chrono::steady_clock::time_point discord_checked_at{};
     };
     struct shell::theme_state {
         std::shared_ptr<openxmb::themes::ThemeLibrary> library;
@@ -4090,7 +4094,34 @@ namespace app
         }
     }
 
+    // Publishes the running game to Discord, like the console showing what a
+    // friend is playing. Works for every runner OpenXMB launches, including
+    // emulated games Discord cannot detect itself. IPC runs on the presence
+    // worker; this only compares and hands over the wanted state once a second.
+    void shell::tick_discord_presence() {
+        const auto now=std::chrono::steady_clock::now();
+        if(now<games->discord_checked_at)return;
+        games->discord_checked_at=now+std::chrono::seconds(1);
+        const std::string client_id=config::CONFIG.preference("social.discord.client_id",OPENXMB_DISCORD_CLIENT_ID);
+        if(client_id.empty() || config::CONFIG.preference("social.discord.presence","On")=="Off") {games->discord.reset();return;}
+        if(!games->discord || games->discord_client_id!=client_id) {
+            games->discord.reset();
+            games->discord=std::make_unique<openxmb::desktop::discord::RichPresence>(client_id);
+            games->discord_client_id=client_id;
+        }
+        std::optional<openxmb::desktop::discord::Activity> activity;
+        if(const auto active=games->sessions.active_session(); active && active->descriptor.kind==openxmb::desktop::SessionKind::game) {
+            openxmb::desktop::discord::Activity a;
+            a.details=active->descriptor.title;
+            a.state=openxmb::desktop::discord::platform_label(active->descriptor.runner,active->descriptor.provider);
+            a.start_unix_seconds=active->started_at;
+            activity=std::move(a);
+        }
+        games->discord->publish(std::move(activity));
+    }
+
     void shell::tick_games() {
+        tick_discord_presence();
         // Discovery/import and full-menu texture rebuilds must not interrupt
         // an in-game frame or consume its entrance animation on the UI thread.
         if(games->sessions.active_session())return;

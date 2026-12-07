@@ -15,7 +15,8 @@ add_library(openxmb_desktop_core STATIC
   "${PROJECT_SOURCE_DIR}/src/desktop/youtube.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/libretro_cores.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/steamgriddb.cpp"
-  "${PROJECT_SOURCE_DIR}/src/desktop/preview_audio.cpp")
+  "${PROJECT_SOURCE_DIR}/src/desktop/preview_audio.cpp"
+  "${PROJECT_SOURCE_DIR}/src/desktop/discord_presence.cpp")
 add_library(OpenXMB::DesktopCore ALIAS openxmb_desktop_core)
 target_compile_features(openxmb_desktop_core PUBLIC cxx_std_23)
 target_include_directories(openxmb_desktop_core PUBLIC "${PROJECT_SOURCE_DIR}/include")
@@ -38,13 +39,14 @@ if(CURL_FOUND)
   target_link_libraries(openxmb_desktop_core PRIVATE CURL::libcurl)
 endif()
 if(OPENXMB_BUILD_NATIVE_TESTS)
-  foreach(_feature IN ITEMS discs memory_cards media_discs steam http rpcs3_trophy trophy_watch trophy_sound rpcs3_session retroachievements async_job youtube libretro_cores steamgriddb)
+  foreach(_feature IN ITEMS discs memory_cards media_discs steam http rpcs3_trophy trophy_watch trophy_sound rpcs3_session retroachievements async_job youtube libretro_cores steamgriddb discord_presence)
     add_executable(openxmb_${_feature}_tests "${PROJECT_SOURCE_DIR}/tests/desktop/${_feature}_tests.cpp")
     target_link_libraries(openxmb_${_feature}_tests PRIVATE OpenXMB::DesktopCore)
     set_target_properties(openxmb_${_feature}_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
     add_test(NAME openxmb_${_feature}_tests COMMAND openxmb_${_feature}_tests)
   endforeach()
   set_tests_properties(openxmb_async_job_tests PROPERTIES TIMEOUT 10)
+  set_tests_properties(openxmb_discord_presence_tests PROPERTIES TIMEOUT 30)
   set_tests_properties(openxmb_trophy_sound_tests PROPERTIES TIMEOUT 20 ENVIRONMENT "SDL_AUDIODRIVER=dummy")
   target_link_libraries(openxmb_youtube_tests PRIVATE LibArchive::LibArchive)
   target_link_libraries(openxmb_libretro_cores_tests PRIVATE LibArchive::LibArchive)

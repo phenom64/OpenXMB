@@ -23,6 +23,10 @@ string(STRIP "${OPENXMB_RELEASE_VERSION}" OPENXMB_RELEASE_VERSION)
 string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.[0-9]+" OPENXMB_NUMERIC_VERSION "${OPENXMB_RELEASE_VERSION}")
 project(OpenXMB VERSION ${OPENXMB_NUMERIC_VERSION} LANGUAGES CXX)
 add_compile_definitions(OPENXMB_VERSION_STRING="${OPENXMB_RELEASE_VERSION}")
+# The Discord application whose name Rich Presence shows ("Playing OpenXMB").
+# Public, not a secret; overridable per user with social.discord.client_id.
+set(OPENXMB_DISCORD_CLIENT_ID "" CACHE STRING "Discord application ID used for Rich Presence")
+add_compile_definitions(OPENXMB_DISCORD_CLIENT_ID="${OPENXMB_DISCORD_CLIENT_ID}")
 if(WIN32)
   add_compile_definitions(NOMINMAX)
 endif()
