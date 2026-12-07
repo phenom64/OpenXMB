@@ -68,11 +68,18 @@ struct DecodedGamebootLogo {
 
 // Decrypts and decodes the genuine Sony PlayStation 2 disc logo embedded in
 // sector 0..13 of a PS2 ISO image (auto-detecting NTSC 384x64 vs PAL 344x71)
-// and bilinear-upscales 2x to crisp RGBA white-on-transparent.
+// and upscales 4x to soft-edged RGBA white-on-transparent.
 [[nodiscard]] std::optional<DecodedGamebootLogo> decode_ps2_gameboot_logo_sectors(
     std::span<const std::uint8_t> raw_sectors);
 
 [[nodiscard]] std::optional<DecodedGamebootLogo> load_ps2_gameboot_logo_from_iso(
     const std::filesystem::path& iso_path);
+
+// The blue haze the PS2 logo coalesces out of: the decoded logo at quarter
+// resolution, heavily blurred, on a canvas padded by kPs2HazePad{X,Y} of the
+// logo's size on each side. Empty when the logo is too small.
+inline constexpr float kPs2HazePadX = 0.15f;
+inline constexpr float kPs2HazePadY = 0.60f;
+[[nodiscard]] DecodedGamebootLogo make_ps2_gameboot_haze(const DecodedGamebootLogo& logo);
 
 } // namespace openxmb::xmb

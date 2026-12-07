@@ -54,6 +54,11 @@ struct GamebootTimeline {
   static constexpr double fast_native_black_begin = 0.55;
   static constexpr double fast_native_black_end = 0.95;
   static constexpr double fast_native_finished = 0.95;
+  // PS2 disc logo: appears on black, coalesces for ps2_logo_settle, then the
+  // console holds it until a hard cut 2.80 s after it first appeared.
+  static constexpr double ps2_logo_onset = 0.55;
+  static constexpr double ps2_logo_settle = 0.30;
+  static constexpr double ps2_logo_cut = ps2_logo_onset + 2.80;
 };
 
 struct GamebootSample {
@@ -75,17 +80,15 @@ struct GamebootSample {
   const double menu = std::clamp(t / (fast_native ? 0.25 : T::menu_fade), 0.0, 1.0);
   s.menu_visibility = (1.0 - menu) * (1.0 - menu);
   if(ps2_disc_logo) {
-    // Authentic PS2 disc boot intro (no Sony Computer Entertainment towers):
-    // XMB fades swiftly into jet black (0.20s..0.50s), then the real disc-decrypted
-    // PlayStation 2 logo emerges smoothly on pure black with gentle forward zoom-settle
-    // (0.60s..1.15s), holds crisp while PCSX2 fast-boots behind OpenXMB, then softly
-    // fades back to pure black (2.25s..2.70s) before handing off to PCSX2 at 2.75s.
+    // The PS2 disc-logo screen (rom0:PS2LOGO), timed against a 60 fps capture of
+    // the BIOS: the crossbar fades to black, the logo coalesces out of a blue
+    // haze over 0.30 s (drawn by the overlay from ps2_logo_onset), holds crisp,
+    // then cuts straight to black 2.80 s after it appeared, as the console does.
     s.black_alpha = ease_in_out(unit(t, 0.20, 0.50));
-    const double in = ease_out(unit(t, 0.60, 1.15));
-    const double out = ease_in_out(unit(t, 2.25, 2.70));
-    s.logo_alpha = ease_in_out(unit(t, 0.60, 1.10)) * (1.0 - out);
-    s.logo_scale = 0.88 + 0.12 * in + 0.04 * out;
-    s.finished = t >= 2.75;
+    const bool shown = t >= T::ps2_logo_onset && t < T::ps2_logo_cut;
+    s.logo_alpha = shown ? 1.0 : 0.0;
+    s.logo_scale = 1.0;
+    s.finished = t >= T::ps2_logo_cut;
     return s;
   }
   if(fast_native) {

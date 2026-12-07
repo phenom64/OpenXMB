@@ -601,6 +601,9 @@ namespace app
         if(ps3GamebootLogoReady.valid()) {
             try {ps3GamebootLogoReady.wait();} catch(...) {}
         }
+        if(ps2GamebootHazeReady.valid()) {
+            try {ps2GamebootHazeReady.wait();} catch(...) {}
+        }
         // Retire only confirmed exits; retained live-child storage survives.
         try {games->retire_rpcs3_config();} catch(...) {}
 #ifdef _WIN32
@@ -2818,6 +2821,7 @@ namespace app
             openxmb::xmb::BootPackKind::gameboot, pack_pref,
             {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()});
         std::shared_ptr<texture> logo;
+        std::shared_ptr<texture> haze;
         if(brand == openxmb::xmb::GamebootBrand::ps3) {
             logo = ensure_ps3_gameboot_logo(rpcs3_hint);
         } else if(brand == openxmb::xmb::GamebootBrand::ps2_native && !content_path.empty() && loader) {
@@ -2826,6 +2830,13 @@ namespace app
             // pure black (no Sony Computer Entertainment towers) while PCSX2 fast-boots!
             try {
                 if(auto decoded = openxmb::xmb::load_ps2_gameboot_logo_from_iso(content_path)) {
+                    if(auto blurred = openxmb::xmb::make_ps2_gameboot_haze(*decoded); blurred.width > 0) {
+                        haze = std::make_shared<texture>(device, allocator, blurred.width, blurred.height);
+                        auto pixels = std::make_shared<std::vector<std::uint8_t>>(std::move(blurred.rgba));
+                        ps2GamebootHazeReady = loader->loadTexture(haze.get(), [pixels](std::uint8_t* dst, std::size_t cap) {
+                            std::memcpy(dst, pixels->data(), std::min(cap, pixels->size()));
+                        });
+                    }
                     auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
                     auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
                     ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
@@ -2857,7 +2868,7 @@ namespace app
                 spdlog::warn("Custom gameboot logo load failed ({}): {}", pack.logo_path.string(), error.what());
             }
         }
-        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack);
+        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(haze));
     }
 
     std::vector<openxmb::desktop::Game> shell::inserted_discs() const {

@@ -460,6 +460,7 @@ namespace app
             std::unique_ptr<texture> iconGlassEnvironmentTexture;
             std::shared_ptr<texture> ps3GamebootLogoTexture;
             std::future<void> ps3GamebootLogoReady;
+            std::future<void> ps2GamebootHazeReady;
             std::shared_ptr<texture> ensure_ps3_gameboot_logo(const std::filesystem::path& rpcs3_hint);
 
             sdl::mix::unique_chunk ok_sound;

@@ -3,9 +3,14 @@
 #include "openxmb/xmb/gameboot_timeline.hpp"
 #include "openxmb/xmb/identity.hpp"
 #include "openxmb/xmb/layout.hpp"
+#include "openxmb/xmb/ps2_logo_sound.hpp"
 #include "openxmb/xmb/boot_layout.hpp"
 
 #include <array>
+#include <cstdlib>
+#include <span>
+#include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -384,16 +389,86 @@ void test_ps2_gameboot_logo_and_timeline() {
   require(pal.has_value(), "PAL PS2 logo sectors should decode");
   require(pal->width == 1376 && pal->height == 284, "PAL PS2 logo should 4x upscale to 1376x284");
 
-  // PS2 disc-logo timeline keeps black screen behind logo and holds before handoff
+  // PS2 disc-logo timeline: black first, logo from the onset, hard cut 2.80 s later
+  using T = openxmb::xmb::GamebootTimeline;
+  const auto t_pre = sample_gameboot(T::ps2_logo_onset - 0.01, true, false, true);
+  require(t_pre.black_alpha >= 0.99 && t_pre.logo_alpha == 0.0, "PS2 disc logo waits on black for its onset");
   const auto t_mid = sample_gameboot(1.5, true, false, true);
   require(t_mid.black_alpha >= 0.99, "PS2 disc logo must sit on pure black by 1.5s");
   require(t_mid.logo_alpha >= 0.99, "PS2 disc logo must be fully visible at 1.5s");
-  require(!t_mid.finished, "PS2 disc logo must not finish before 2.75s");
-  const auto t_end = sample_gameboot(2.8, true, false, true);
-  require(t_end.finished && t_end.logo_alpha <= 0.01 && t_end.black_alpha >= 0.99,
-          "PS2 disc logo must fade cleanly back to black by 2.8s");
+  require(!sample_gameboot(T::ps2_logo_cut - 0.01, true, false, true).finished,
+          "PS2 disc logo must hold until its cut");
+  const auto t_end = sample_gameboot(T::ps2_logo_cut, true, false, true);
+  require(t_end.finished && t_end.logo_alpha == 0.0 && t_end.black_alpha >= 0.99,
+          "PS2 disc logo must cut straight to black 2.80s after it appears");
 }
 
+
+// A synthetic BIOS: ROMDIR {RESET, ROMDIR, PS2LOGO}, PS2LOGO holding a stored
+// gzip of a one-voice SShd bank. No Sony data is involved.
+void test_ps2_logo_sound_from_synthetic_bios() {
+  std::vector<std::uint8_t> program(0x200, 0);
+  const auto put16 = [](std::vector<std::uint8_t>& b, std::size_t o, std::uint16_t v) { b[o] = static_cast<std::uint8_t>(v & 0xFFU); b[o + 1] = static_cast<std::uint8_t>(v >> 8); };
+  const auto put32 = [](std::vector<std::uint8_t>& b, std::size_t o, std::uint32_t v) {
+    for(int i = 0; i < 4; ++i) b[o + static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(v >> (8 * i));
+  };
+  constexpr std::size_t kBlocks = 8;
+  put32(program, 0, 0xFFFFFFFFU);
+  put32(program, 4, (kBlocks + 1) * 16);
+  put32(program, 8, 0xFFFFFFFFU);
+  std::memcpy(program.data() + 12, "SShd", 4);
+  for(int i = 0; i < 28; ++i) put32(program, 0x10 + 4 * i, i == 7 ? 0x80U : 0xFFFFFFFFU);
+  put16(program, 0x80, 100);                   // master volume; one entry (count-1 = 0)
+  put16(program, 0xA0, 0x6000); put16(program, 0xA2, 0x6000);
+  put16(program, 0xA4, 0x1000);                // pitch 1.0
+  put16(program, 0xA8, 0x82FF); put16(program, 0xAA, 0x5FCF);
+  for(std::size_t b = 0; b < kBlocks; ++b) {    // ADPCM after a silent lead-in block at 0xE0
+    const std::size_t o = 0xF0 + b * 16;
+    program[o] = 0x00;
+    program[o + 1] = static_cast<std::uint8_t>(b + 1 == kBlocks ? 1 : 0);
+    for(std::size_t j = 2; j < 16; ++j) program[o + j] = static_cast<std::uint8_t>((b & 1) ? 0x99 : 0x77);
+  }
+  std::uint32_t crc = 0xFFFFFFFFU;
+  for(auto byte : program) {
+    crc ^= byte;
+    for(int k = 0; k < 8; ++k) crc = (crc >> 1) ^ (0xEDB88320U & (0U - (crc & 1U)));
+  }
+  crc ^= 0xFFFFFFFFU;
+  std::vector<std::uint8_t> gz{0x1F, 0x8B, 0x08, 0, 0, 0, 0, 0, 0, 0xFF, 0x01};
+  const auto len = static_cast<std::uint16_t>(program.size());
+  gz.insert(gz.end(), {static_cast<std::uint8_t>(len), static_cast<std::uint8_t>(len >> 8),
+                       static_cast<std::uint8_t>(~len & 0xFF), static_cast<std::uint8_t>((~len >> 8) & 0xFF)});
+  gz.insert(gz.end(), program.begin(), program.end());
+  for(unsigned i = 0; i < 4; ++i) gz.push_back(static_cast<std::uint8_t>(crc >> (8U * i)));
+  for(unsigned i = 0; i < 4; ++i) gz.push_back(static_cast<std::uint8_t>(program.size() >> (8U * i)));
+  std::vector<std::uint8_t> module(0x40, 0xEE);  // ELF-ish preamble before the stream
+  module.insert(module.end(), gz.begin(), gz.end());
+
+  std::vector<std::uint8_t> bios(0x140 + ((module.size() + 15) & ~std::size_t{15}), 0);
+  const auto entry = [&](std::size_t at, const char* name, std::uint32_t size) {
+    std::memcpy(bios.data() + at, name, std::strlen(name));
+    put32(bios, at + 12, size);
+  };
+  entry(0x10, "RESET", 0x100);
+  entry(0x20, "ROMDIR", 0x40);
+  entry(0x30, "PS2LOGO", static_cast<std::uint32_t>(module.size()));
+  std::memcpy(bios.data() + 0x140, module.data(), module.size());
+
+  const auto extracted = openxmb::xmb::extract_ps2_logo_program(bios);
+  require(extracted.has_value() && *extracted == program, "PS2LOGO program should gunzip out of the ROMDIR image");
+  require(!openxmb::xmb::extract_ps2_logo_program(std::span(bios).first(0x100)).has_value(),
+          "an image without PS2LOGO is not a PS2 BIOS");
+  const auto wav = openxmb::xmb::render_ps2_logo_sound_wav(*extracted);
+  require(wav.has_value() && wav->size() > 44 && std::memcmp(wav->data(), "RIFF", 4) == 0 &&
+              std::memcmp(wav->data() + 8, "WAVEfmt ", 8) == 0,
+          "PS2 logo chime should render as a RIFF/WAVE file");
+  std::uint32_t rate = 0;
+  std::memcpy(&rate, wav->data() + 24, 4);
+  int peak = 0;
+  for(std::size_t i = 44; i + 1 < wav->size(); i += 2)
+    peak = std::max(peak, std::abs(static_cast<int>(static_cast<std::int16_t>(static_cast<std::uint16_t>((*wav)[i] | ((*wav)[i + 1] << 8))))));
+  require(rate == 48000 && peak > 16000, "PS2 logo chime should be 48 kHz and audible");
+}
 } // namespace
 
 int main() {
@@ -404,6 +479,7 @@ int main() {
     test_root_scene();
     test_shader_interface();
     test_ps2_gameboot_logo_and_timeline();
+    test_ps2_logo_sound_from_synthetic_bios();
     std::cout << "OpenXMB layout/timeline/root/shader tests passed\n";
     return 0;
   } catch (const std::exception &error) {

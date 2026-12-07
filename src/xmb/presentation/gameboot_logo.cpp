@@ -482,8 +482,9 @@ std::optional<DecodedGamebootLogo> decode_ps2_gameboot_logo_sectors(
         }
         val += row * wy[static_cast<std::size_t>(dy + 1)];
       }
-      // Razor-sharp anti-aliased contour extraction (0.38..0.56 transition band)
-      const float t = std::clamp((val - 0.38f) / 0.18f, 0.0f, 1.0f);
+      // Soft contour (0.18..0.68): the stroke weight and soft edges the console
+      // shows; a tighter band thins the strokes and erases the (R).
+      const float t = std::clamp((val - 0.18f) / 0.50f, 0.0f, 1.0f);
       const float aa = t * t * (3.0f - 2.0f * t);
       const auto a = static_cast<std::uint8_t>(std::clamp(aa * 255.0f + 0.5f, 0.0f, 255.0f));
       const std::size_t idx = (static_cast<std::size_t>(y) * dst_w + x) * 4u;
@@ -492,6 +493,59 @@ std::optional<DecodedGamebootLogo> decode_ps2_gameboot_logo_sectors(
       out.rgba[idx + 2] = 255u;
       out.rgba[idx + 3] = a;
     }
+  }
+  return out;
+}
+
+DecodedGamebootLogo make_ps2_gameboot_haze(const DecodedGamebootLogo& logo) {
+  DecodedGamebootLogo out;
+  if(logo.width < 8 || logo.height < 8 || logo.rgba.size() < static_cast<std::size_t>(logo.width) * logo.height * 4u) return out;
+  // Quarter resolution, padded so the blur is not clipped, then three box
+  // passes per axis (~Gaussian, sigma ~ 1/4 of the logo's height).
+  const std::uint32_t sw = std::max<std::uint32_t>(1, logo.width / 4), sh = std::max<std::uint32_t>(1, logo.height / 4);
+  const auto pad_x = static_cast<std::uint32_t>(static_cast<float>(sw) * kPs2HazePadX);
+  const auto pad_y = static_cast<std::uint32_t>(static_cast<float>(sh) * kPs2HazePadY);
+  const std::uint32_t w = sw + 2 * pad_x, h = sh + 2 * pad_y;
+  std::vector<float> a(static_cast<std::size_t>(w) * h, 0.0f), b(a.size(), 0.0f);
+  for(std::uint32_t y = 0; y < sh; ++y)
+    for(std::uint32_t x = 0; x < sw; ++x) {
+      float sum = 0.0f;
+      for(std::uint32_t dy = 0; dy < 4; ++dy)
+        for(std::uint32_t dx = 0; dx < 4; ++dx)
+          sum += logo.rgba[((static_cast<std::size_t>(y) * 4 + dy) * logo.width + x * 4 + dx) * 4 + 3];
+      a[static_cast<std::size_t>(y + pad_y) * w + x + pad_x] = sum / (16.0f * 255.0f);
+    }
+  const int radius = std::max(1, static_cast<int>(sh) / 5);
+  const auto box = [&](std::vector<float>& src, std::vector<float>& dst, bool horizontal) {
+    const int n = static_cast<int>(horizontal ? w : h), lines = static_cast<int>(horizontal ? h : w);
+    for(int line = 0; line < lines; ++line) {
+      const auto at = [&](int i) -> float& {
+        const int c = std::clamp(i, 0, n - 1);
+        return horizontal ? src[static_cast<std::size_t>(line) * w + static_cast<std::size_t>(c)]
+                          : src[static_cast<std::size_t>(c) * w + static_cast<std::size_t>(line)];
+      };
+      float acc = 0.0f;
+      for(int i = -radius; i <= radius; ++i) acc += at(i);
+      for(int i = 0; i < n; ++i) {
+        (horizontal ? dst[static_cast<std::size_t>(line) * w + static_cast<std::size_t>(i)]
+                    : dst[static_cast<std::size_t>(i) * w + static_cast<std::size_t>(line)]) = acc / static_cast<float>(2 * radius + 1);
+        acc += at(i + radius + 1) - at(i - radius);
+      }
+    }
+  };
+  for(int pass = 0; pass < 3; ++pass) {
+    box(a, b, true);
+    box(b, a, false);
+  }
+  const float peak = std::max(1e-4f, *std::max_element(a.begin(), a.end()));
+  out.width = w;
+  out.height = h;
+  out.rgba.resize(static_cast<std::size_t>(w) * h * 4u);
+  for(std::size_t i = 0; i < a.size(); ++i) {
+    out.rgba[i * 4 + 0] = 255u;
+    out.rgba[i * 4 + 1] = 255u;
+    out.rgba[i * 4 + 2] = 255u;
+    out.rgba[i * 4 + 3] = static_cast<std::uint8_t>(std::clamp(a[i] / peak * 255.0f + 0.5f, 0.0f, 255.0f));
   }
   return out;
 }
