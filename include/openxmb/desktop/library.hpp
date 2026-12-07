@@ -61,6 +61,8 @@ struct GameDiscoveryOptions {
   // Capture the originating profile's selected emulator when submitting a
   // scan. Empty retains environment/PATH discovery without mutating either.
   std::filesystem::path rpcs3_executable;
+  bool registered_pcsx2{true}, registered_duckstation{true};
+  std::filesystem::path pcsx2_executable, duckstation_executable;
 };
 // Read-only discovery can run off the UI thread. Import into the originating
 // profile only after its identity has been checked by the caller.
@@ -91,6 +93,10 @@ std::map<std::string, std::string> read_param_sfo(const std::filesystem::path &p
 std::map<std::string, std::string> parse_param_sfo(std::span<const unsigned char> bytes);
 std::optional<std::filesystem::path> rpcs3_executable(const std::filesystem::path& selected_executable = {});
 std::vector<std::filesystem::path> rpcs3_game_roots(const std::filesystem::path& selected_executable = {});
+std::vector<std::filesystem::path> pcsx2_data_directories(const std::filesystem::path& selected_executable = {});
+std::vector<std::filesystem::path> pcsx2_game_roots(const std::filesystem::path& selected_executable = {});
+std::vector<std::filesystem::path> duckstation_data_directories(const std::filesystem::path& selected_executable = {});
+std::vector<std::filesystem::path> duckstation_game_roots(const std::filesystem::path& selected_executable = {});
 Game import_rpcs3_game(const std::filesystem::path &directory,const std::filesystem::path& selected_executable = {});
 // Returns a transient native launch target for a Steam direct override, leaving
 // the stored provider identity intact. Validates its local executable/cwd.

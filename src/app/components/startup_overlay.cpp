@@ -187,9 +187,17 @@ void startup_overlay::render(auroreengine::gui_renderer& renderer, app::shell* x
     if(const char* env = std::getenv("OPENXMB_COLDBOOT_STYLE"); env && *env) return std::string(env);
     return config::CONFIG.preference("startup.coldboot.style", "Standard");
   }();
-  const auto active_pack = openxmb::xmb::resolve_boot_pack(
-      openxmb::xmb::BootPackKind::coldboot, pack_pref,
-      {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()});
+  static std::string cached_pref;
+  static openxmb::xmb::BootPack cached_pack;
+  static bool cached_valid = false;
+  if(!cached_valid || cached_pref != pack_pref) {
+    cached_pref = pack_pref;
+    cached_pack = openxmb::xmb::resolve_boot_pack(
+        openxmb::xmb::BootPackKind::coldboot, pack_pref,
+        {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()});
+    cached_valid = true;
+  }
+  const auto& active_pack = cached_pack;
   const std::string identity_owned = active_pack.identity_text.empty()
       ? std::string(openxmb::xmb::kStartupIdentity)
       : active_pack.identity_text;

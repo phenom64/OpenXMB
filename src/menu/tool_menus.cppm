@@ -19,6 +19,7 @@
 module;
 
 #include "openxmb/desktop/library.hpp"
+#include "openxmb/desktop/memory_cards.hpp"
 #include "openxmb/desktop/runners.hpp"
 #include "openxmb/integrations/desktop.hpp"
 #include "openxmb/integrations/disc.hpp"
@@ -116,9 +117,266 @@ template<typename T> T find_by_id(const std::vector<T>& values, const std::strin
 desktop::GameDiscoveryOptions discovery_options() {
     desktop::GameDiscoveryOptions options;
     options.rpcs3_executable = fs::u8path(config::CONFIG.preference("runner.rpcs3.path"));
+    options.pcsx2_executable = fs::u8path(config::CONFIG.preference("runner.pcsx2.path"));
+    options.duckstation_executable = fs::u8path(config::CONFIG.preference("runner.duckstation.path"));
     return options;
 }
 } // namespace
+
+// ---------------------------------------------------------------- Memory Card Utility (PS/PS2)
+export std::unique_ptr<menu> memory_cards(std::string name, fs::path icon, app::shell* shell, auroreengine::resource_loader& loader) {
+    auto tree = std::make_shared<live_tree>(loader);
+    const auto card_options = [] {
+        desktop::MemoryCardDirectoryOptions opts;
+        opts.pcsx2_executable = fs::u8path(config::CONFIG.preference("runner.pcsx2.path"));
+        opts.duckstation_executable = fs::u8path(config::CONFIG.preference("runner.duckstation.path"));
+        return opts;
+    };
+    const auto format_kb = [](std::uint64_t bytes) -> std::string {
+        const std::uint64_t kb = (bytes + 1023u) / 1024u;
+        return std::to_string(kb) + " KB";
+    };
+    const auto card_subtitle = [format_kb](const desktop::MemoryCardInfo& c) -> std::string {
+        std::string out = (c.kind == desktop::MemoryCardKind::ps2) ? "PS2" : "PS";
+        if(c.assigned_slot == 1) out += " • Slot 1";
+        else if(c.assigned_slot == 2) out += " • Slot 2";
+        if(!c.formatted) {
+            out += " • " + tr("Unformatted");
+            return out;
+        }
+        out += " • " + std::to_string(c.saves.size()) + " " + tr(c.saves.size() == 1 ? "save" : "saves");
+        if(c.kind == desktop::MemoryCardKind::ps2) out += " • " + format_kb(c.free_bytes) + " " + tr("free");
+        else out += " • " + std::to_string(c.free_blocks) + " " + tr("blocks free");
+        return out;
+    };
+
+    return live_menu::root(std::move(name), std::move(icon), tree, [shell, tree, card_options, format_kb, card_subtitle] {
+        return guarded([&] {
+            const auto opts = card_options();
+            const auto cards = desktop::discover_memory_cards(opts);
+            std::vector<live_row> rows;
+
+            // PS3-authentic top row: New Internal Memory Card
+            rows.push_back(live_row::action(
+                tr("New Internal Memory Card"),
+                tr("Create a PlayStation or PlayStation 2 memory card."),
+                "theme/icon_gamedata.png",
+                [shell, tree, card_options] {
+                    choose(shell, tree,
+                           {tr("Internal Memory Card (PS2)"), tr("Internal Memory Card (PS)")},
+                           0U,
+                           [shell, tree, card_options](unsigned idx) {
+                               const auto kind = (idx == 0) ? desktop::MemoryCardKind::ps2 : desktop::MemoryCardKind::ps1;
+                               const std::string def_name = (kind == desktop::MemoryCardKind::ps2)
+                                   ? "Internal Memory Card (PS2)"
+                                   : "Internal Memory Card (PS)";
+                               ask(shell, tree,
+                                   tr(kind == desktop::MemoryCardKind::ps2 ? "PS2 Memory Card Name" : "PS Memory Card Name"),
+                                   def_name,
+                                   [kind, card_options](std::string card_name) {
+                                       static_cast<void>(desktop::create_memory_card(kind, card_name, {}, card_options()));
+                                   });
+                           });
+                }));
+
+            for(const auto& card : cards) {
+                const fs::path card_path = card.path;
+                const auto kind = card.kind;
+                rows.push_back(live_row::folder(
+                    card.name,
+                    card_subtitle(card),
+                    "theme/icon_savedata.png",
+                    [shell, tree, card_path, kind, card_options, format_kb] {
+                        return guarded([&] {
+                            const auto opts = card_options();
+                            const auto all_cards = desktop::discover_memory_cards(opts);
+                            desktop::MemoryCardInfo current = desktop::inspect_memory_card(card_path);
+                            for(const auto& discovered : all_cards) {
+                                if(discovered.path == current.path) {
+                                    current.assigned_slot = discovered.assigned_slot;
+                                    break;
+                                }
+                            }
+                            std::vector<live_row> sub;
+
+                            // Slot assignment (Slot 1 / Slot 2 / Not Assigned)
+                            const std::string slot_label = current.assigned_slot == 1 ? tr("Slot 1")
+                                : current.assigned_slot == 2 ? tr("Slot 2") : tr("Not Assigned");
+                            auto assign = live_row::action(tr("Assign Slots"), slot_label, "theme/icon_setting_item.png", {});
+                            assign.act = [shell, tree, card_path, kind, card_options, slot = current.assigned_slot](action input) {
+                                if(input != action::ok) return result::unsupported;
+                                const unsigned sel = slot == 1 ? 0U : slot == 2 ? 1U : 2U;
+                                choose(shell, tree, {tr("Slot 1"), tr("Slot 2"), tr("Not Assigned")}, sel,
+                                       [card_path, kind, card_options](unsigned idx) {
+                                           const int target = idx == 0 ? 1 : idx == 1 ? 2 : 0;
+                                           desktop::assign_memory_card_slot(card_path, kind, target, card_options());
+                                       });
+                                return result::success;
+                            };
+                            sub.push_back(std::move(assign));
+
+                            if(!current.formatted) {
+                                sub.push_back(live_row::action(
+                                    tr("Format Memory Card"),
+                                    tr("This memory card is unformatted. Format to store saves."),
+                                    "theme/icon_setting_item.png",
+                                    [shell, tree, card_path, kind] {
+                                        confirm(shell, tree, tr("Format Memory Card"),
+                                                tr("Format this memory card? Any existing data on it will be erased."),
+                                                [card_path, kind] { desktop::format_memory_card(card_path, kind); });
+                                    }));
+                            } else {
+                                // List every save stored inside this PS1 / PS2 memory card
+                                if(current.saves.empty()) {
+                                    sub.push_back(live_row::action(
+                                        tr("There is no saved data."),
+                                        kind == desktop::MemoryCardKind::ps2
+                                            ? format_kb(current.free_bytes) + " " + tr("free")
+                                            : std::to_string(current.free_blocks) + " " + tr("blocks free"),
+                                        "theme/icon_savedata.png", {}));
+                                }
+                                for(const auto& save : current.saves) {
+                                    std::string save_sub;
+                                    if(!save.subtitle.empty()) save_sub += save.subtitle + " • ";
+                                    if(kind == desktop::MemoryCardKind::ps2) {
+                                        save_sub += format_kb(save.size_bytes);
+                                    } else {
+                                        save_sub += std::to_string(save.blocks) + " " + tr(save.blocks == 1 ? "block" : "blocks");
+                                    }
+                                    if(!save.modified.empty()) save_sub += " • " + save.modified;
+
+                                    sub.push_back(live_row::folder(
+                                        save.title,
+                                        save_sub,
+                                        "theme/icon_savedata.png",
+                                        [shell, tree, card_path, kind, save, card_name = current.name, card_options, format_kb] {
+                                            return guarded([&] {
+                                                std::vector<live_row> srows;
+                                                srows.push_back(live_row::action(
+                                                    tr("Information"),
+                                                    save.id,
+                                                    "theme/icon_setting_item.png",
+                                                    [shell, save, card_name, kind, format_kb] {
+                                                        std::string detail = save.title;
+                                                        if(!save.subtitle.empty()) detail += "\n" + save.subtitle;
+                                                        detail += "\n\nSave ID: " + save.id;
+                                                        detail += "\nMemory Card: " + card_name + (kind == desktop::MemoryCardKind::ps2 ? " (PS2)" : " (PS)");
+                                                        if(kind == desktop::MemoryCardKind::ps2) {
+                                                            detail += "\nSize: " + format_kb(save.size_bytes) + " (" + std::to_string(save.file_count) + " files)";
+                                                        } else {
+                                                            detail += "\nBlocks: " + std::to_string(save.blocks) + " (" + format_kb(save.size_bytes) + ")";
+                                                        }
+                                                        if(!save.modified.empty()) detail += "\nLast Modified: " + save.modified;
+                                                        notice(shell, tr("Information"), detail);
+                                                    }));
+                                                srows.push_back(live_row::action(
+                                                    tr("Copy"),
+                                                    tr("Copy this save to another memory card."),
+                                                    "theme/icon_savedata.png",
+                                                    [shell, tree, card_path, kind, save_id = save.id, card_options] {
+                                                        const auto candidates = desktop::discover_memory_cards(card_options());
+                                                        std::vector<desktop::MemoryCardInfo> targets;
+                                                        std::vector<std::string> labels;
+                                                        for(const auto& c : candidates) {
+                                                            if(c.kind == kind && c.formatted && c.path != card_path) {
+                                                                targets.push_back(c);
+                                                                labels.push_back(c.name);
+                                                            }
+                                                        }
+                                                        if(targets.empty()) {
+                                                            notice(shell, tr("Copy"),
+                                                                   tr("Create or format another memory card of the same type first."));
+                                                            return;
+                                                        }
+                                                        choose(shell, tree, std::move(labels), 0U,
+                                                               [shell, card_path, save_id, targets = std::move(targets)](unsigned idx) {
+                                                                   desktop::copy_memory_card_save(card_path, save_id, targets.at(idx).path);
+                                                                   notice(shell, tr("Copy"), tr("Copy completed."));
+                                                               });
+                                                    }));
+                                                srows.push_back(live_row::action(
+                                                    tr("Delete"),
+                                                    tr("Remove this save from the memory card."),
+                                                    "theme/icon_setting_item.png",
+                                                    [shell, tree, card_path, save_id = save.id, title = save.title] {
+                                                        confirm(shell, tree, tr("Delete"),
+                                                                tr("Delete saved data") + " \"" + title + "\"?",
+                                                                [shell, card_path, save_id] {
+                                                                    desktop::delete_memory_card_save(card_path, save_id);
+                                                                    shell->leave_submenu();
+                                                                });
+                                                    }));
+                                                return srows;
+                                            });
+                                        }));
+                                }
+                            }
+
+                            // Card Management submenu (Rename, Format, Information, Delete)
+                            sub.push_back(live_row::folder(
+                                tr("Card Options"),
+                                text_of(card_path.filename()),
+                                "theme/icon_setting_item.png",
+                                [shell, tree, card_path, kind, current, format_kb] {
+                                    return guarded([&] {
+                                        std::vector<live_row> mrows;
+                                        mrows.push_back(live_row::action(
+                                            tr("Information"),
+                                            kind == desktop::MemoryCardKind::ps2 ? "8 MB PS2" : "128 KB PS",
+                                            "theme/icon_setting_item.png",
+                                            [shell, current, format_kb] {
+                                                std::string info = current.name + (current.kind == desktop::MemoryCardKind::ps2 ? " (PlayStation 2)" : " (PlayStation)");
+                                                info += "\nStatus: " + std::string(current.formatted ? "Formatted" : "Unformatted");
+                                                info += "\nSaves: " + std::to_string(current.saves.size());
+                                                if(current.formatted) {
+                                                    info += "\nFree Space: " + format_kb(current.free_bytes) + " / " + format_kb(current.total_bytes);
+                                                }
+                                                info += "\nFile: " + text_of(current.path);
+                                                notice(shell, tr("Information"), info);
+                                            }));
+                                        mrows.push_back(value_row(
+                                            shell, tree, tr("Rename"), current.name, tr("Memory Card Name"),
+                                            [shell, card_path](std::string new_name) {
+                                                static_cast<void>(desktop::rename_memory_card(card_path, new_name));
+                                                shell->leave_submenu();
+                                                shell->leave_submenu();
+                                            }));
+                                        mrows.push_back(live_row::action(
+                                            tr("Format Memory Card"),
+                                            tr("Erase all saves and reformat this card."),
+                                            "theme/icon_setting_item.png",
+                                            [shell, tree, card_path, kind] {
+                                                confirm(shell, tree, tr("Format Memory Card"),
+                                                        tr("Format this memory card? All saved data on it will be permanently erased."),
+                                                        [shell, card_path, kind] {
+                                                            desktop::format_memory_card(card_path, kind);
+                                                            shell->leave_submenu();
+                                                        });
+                                            }));
+                                        mrows.push_back(live_row::action(
+                                            tr("Delete"),
+                                            tr("Permanently remove this memory card file."),
+                                            "theme/icon_setting_item.png",
+                                            [shell, tree, card_path, name = current.name] {
+                                                confirm(shell, tree, tr("Delete"),
+                                                        tr("Delete memory card") + " \"" + name + "\"? " + tr("All saves inside it will be lost."),
+                                                        [shell, card_path] {
+                                                            desktop::delete_memory_card(card_path);
+                                                            shell->leave_submenu();
+                                                            shell->leave_submenu();
+                                                        });
+                                            }));
+                                        return mrows;
+                                    });
+                                }));
+                            return sub;
+                        });
+                    }));
+            }
+            return rows;
+        });
+    }, {}, [tree] { tree->refresh(); });
+}
 
 // ---------------------------------------------------------------- Emulation
 export std::unique_ptr<menu> emulation(std::string name, fs::path icon, app::shell* shell, auroreengine::resource_loader& loader) {

@@ -1548,10 +1548,17 @@ namespace app
                         if(const char* env_cb = std::getenv("OPENXMB_COLDBOOT_STYLE"); env_cb && *env_cb) return std::string(env_cb);
                         return config::CONFIG.preference("startup.coldboot.style", "Standard");
                     }();
-                    const auto coldboot_style = openxmb::xmb::resolve_boot_pack(
-                        openxmb::xmb::BootPackKind::coldboot, coldboot_pref,
-                        {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()}).style;
-                    fw_input.scene_override = coldboot_style == openxmb::xmb::BootStyle::prototype_090
+                    static std::string cached_cb_pref;
+                    static openxmb::xmb::BootStyle cached_cb_style = openxmb::xmb::BootStyle::standard;
+                    static bool cached_cb_valid = false;
+                    if(!cached_cb_valid || cached_cb_pref != coldboot_pref) {
+                        cached_cb_pref = coldboot_pref;
+                        cached_cb_style = openxmb::xmb::resolve_boot_pack(
+                            openxmb::xmb::BootPackKind::coldboot, coldboot_pref,
+                            {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()}).style;
+                        cached_cb_valid = true;
+                    }
+                    fw_input.scene_override = cached_cb_style == openxmb::xmb::BootStyle::prototype_090
                         ? openxmb::xmb::resolve_firmware_coldboot_scene_prototype_090(boot.elapsed_seconds, day_night_hour)
                         : openxmb::xmb::resolve_firmware_coldboot_scene(boot.elapsed_seconds, day_night_hour);
                     fw_input.boot_active = false;
@@ -4155,7 +4162,9 @@ namespace app
                 games->media_scan=std::async(std::launch::async,[] {return openxmb::desktop::discover_media_discs();});
             }
         }
-        const auto configured_runner=config::CONFIG.preference("runner.rpcs3.path");
+        const std::string configured_runner=config::CONFIG.preference("runner.rpcs3.path")
+            + "\n" + config::CONFIG.preference("runner.pcsx2.path")
+            + "\n" + config::CONFIG.preference("runner.duckstation.path");
         if(!games->discovery.valid() && configured_runner!=games->discovery_runner_path)games->discovery_started=false;
         if(games->discovery.valid() && games->discovery.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
             try {
@@ -4173,7 +4182,9 @@ namespace app
                 games->discovery_root=current.root(); games->discovery_profile=current.active_profile().id;
                 const auto roots=current.game_roots();
                 openxmb::desktop::GameDiscoveryOptions options;
-                options.rpcs3_executable=std::filesystem::u8path(configured_runner);
+                options.rpcs3_executable=std::filesystem::u8path(config::CONFIG.preference("runner.rpcs3.path"));
+                options.pcsx2_executable=std::filesystem::u8path(config::CONFIG.preference("runner.pcsx2.path"));
+                options.duckstation_executable=std::filesystem::u8path(config::CONFIG.preference("runner.duckstation.path"));
                 games->discovery_runner_path=configured_runner;
                 games->discovery=std::async(std::launch::async,[roots,options] {return openxmb::desktop::discover_games(roots,options);});
                 games->discovery_started=true;

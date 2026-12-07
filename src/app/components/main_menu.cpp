@@ -809,6 +809,7 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
         std::vector<std::unique_ptr<menu::menu_entry>> top_rows;
         top_rows.push_back(panel_entry("Trophy Collection", "trophies", "theme/icon_trophy.png"));
         top_rows.push_back(panel_menu("Game Data Utility", asset_directory/"icons/icon_files_folder.png", std::move(utility_children)));
+        top_rows.push_back(tool_entry("Memory Card Utility (PS/PS2)", "memcards", "theme/icon_savedata.png", &menu::tools::memory_cards));
 
         std::vector<openxmb::desktop::Game> games;
         try { games = openxmb::desktop::Library{}.games(); }

@@ -224,15 +224,31 @@ std::vector<RunnerDescriptor> discover_runners(const RunnerDiscoveryOptions& opt
       else runner.message = "The configured " + runner.name + " executable is missing or not executable; choose its installed executable";
     } else {
       auto roots=options.search_roots;
-      if(options.search_defaults&&runner.id=="rpcs3") {
-        // Conventional portable installation only: never recursively crawl
-        // a person's home or probe other emulators beneath this PS3 folder.
+      if(options.search_defaults) {
+        // Conventional portable installations only: never recursively crawl
+        // a person's home or probe other emulators beneath an unrelated folder.
 #ifdef _WIN32
         const auto home=environment_path("USERPROFILE");
 #else
         const auto home=environment_path("HOME");
 #endif
-        if(home)roots.push_back(*home/"Emulation/PS3/rpcs3");
+        if(home) {
+          if(runner.id=="rpcs3") roots.push_back(*home/"Emulation/PS3/rpcs3");
+          else if(runner.id=="pcsx2") {
+            roots.push_back(*home/"Emulation/PS2/pcsx2");
+            roots.push_back(*home/"Emulation/PS2/PCSX2");
+          } else if(runner.id=="duckstation") {
+            roots.push_back(*home/"Emulation/PS1/duckstation");
+            roots.push_back(*home/"Emulation/PS1/DuckStation");
+            roots.push_back(*home/"Emulation/PSX/duckstation");
+          } else if(runner.id=="dolphin") {
+            roots.push_back(*home/"Emulation/GCN, Wii/Dolphin-x64");
+            roots.push_back(*home/"Emulation/Dolphin");
+          } else if(runner.id=="ppsspp") {
+            roots.push_back(*home/"Emulation/PSP/ppsspp");
+            roots.push_back(*home/"Emulation/PSP/PPSSPP");
+          }
+        }
       }
       roots.insert(roots.end(),system_roots.begin(),system_roots.end());
       for (const auto& root : roots) {

@@ -165,6 +165,12 @@ public:
             }
             return result::success;
         }
+        if (browser_info_ && selected_action == action::cancel) {
+            browser_info_ = false;
+            if(browser_.embedded_view) static_cast<void>(openxmb::integrations::browser_view_command(browser_,"show"));
+            browser_controlling_ = browser_.process_id > 0;
+            return result::success;
+        }
         if (browser_controlling_) {
             using Control = openxmb::integrations::BrowserControl;
             switch (selected_action) {
@@ -207,6 +213,8 @@ public:
                 std::pair{action::options,std::string_view{"Options"}},std::pair{action::cancel,std::string_view{browser_options_open_?"Close menu":"Return"}}});
             if(browser_options_open_) render_browser_options(c);
             if(browser_info_) {
+                c.gradient(24,76,386,928,{0.06F,0.06F,0.06F,0.88F},{0.02F,0.02F,0.02F,0.94F});
+                c.rect(410,76,1,928,{1,1,1,0.3F});
                 c.text("Page Information",44,180,26,{1,1,1,0.9F});c.rect(44,200,320,1,{1,1,1,0.4F});
                 c.text("Title",44,245,20,{1,1,1,0.55F});c.text(page_.title.substr(0,26),44,280,22);
                 c.text("Address",44,335,20,{1,1,1,0.55F});
@@ -229,14 +237,18 @@ private:
 #ifdef OPENXMB_RICH_BROWSER
             dismiss_browser_edit_request();
             static_cast<void>(openxmb::integrations::browser_view_command(browser_,"menu"));
-#else
-            with_frozen_page({});
 #endif
+            // The wide 1840x928 native WebView paints above the Vulkan swapchain,
+            // so freeze the page into a Vulkan snapshot and hide the native surface
+            // while the XMB Options drawer is open on all platforms.
+            with_frozen_page({});
         }
     }
     void close_browser_options(bool resume=true) {
-        browser_options_open_=false;browser_controlling_=browser_.process_id>0;
-        if(resume&&browser_.embedded_view) static_cast<void>(openxmb::integrations::browser_view_command(browser_,"show"));
+        browser_options_open_=false;
+        const bool keep_frozen = browser_info_ || !resume;
+        browser_controlling_ = !keep_frozen && browser_.process_id > 0;
+        if(!keep_frozen && browser_.embedded_view) static_cast<void>(openxmb::integrations::browser_view_command(browser_,"show"));
     }
     result browser_options_action(action selected) {
         if(selected==action::cancel||selected==action::options||selected==action::left) {close_browser_options();return result::success;}
@@ -248,6 +260,11 @@ private:
 #ifdef OPENXMB_RICH_BROWSER
         if((option==0&&!page_.back)||(option==1&&!page_.forward)) return result::success;
 #endif
+        if(option==7) {
+            browser_info_=!browser_info_;
+            close_browser_options(!browser_info_);
+            return result::success;
+        }
         close_browser_options(option!=4&&option!=5&&option!=6);
         if(option==0||option==1||option==2) {
             const auto sent=browser_view_command(browser_,option==0?"back":option==1?"forward":"reload");message_=sent.message;
@@ -264,14 +281,13 @@ private:
                     browser_editing_=false;browser_controlling_=true;
                 },[this] {static_cast<void>(browser_view_command(browser_,"show"));browser_editing_=false;browser_controlling_=true;});
             });
-        } else if(option==7) {browser_info_=!browser_info_;}
-        else if(option==8) {static_cast<void>(close_browser(browser_));return result::close;}
+        } else if(option==8) {static_cast<void>(close_browser(browser_));return result::close;}
         return result::success;
     }
     void render_browser_options(const app::xmb_canvas& c) {
-        // The native viewport ends at x=1508. Keep the XMB side menu in the
-        // shell's right margin; suspend child input while retaining its page.
-        c.gradient(1514,76,406,928,{0.08F,0.08F,0.08F,0.85F},{0.02F,0.02F,0.02F,0.94F});
+        // Rendered over the frozen 1840x928 page snapshot so the XMB Options drawer
+        // always sits above the web viewport on Windows, macOS, and Linux.
+        c.gradient(1514,76,406,928,{0.08F,0.08F,0.08F,0.88F},{0.02F,0.02F,0.02F,0.95F});
         c.rect(1514,76,1,928,{1,1,1,0.3F});
         c.text("Internet Browser",1550,151,25,{1,1,1,0.72F});c.rect(1544,178,330,1,{1,1,1,0.3F});
         constexpr std::array<std::string_view,9> labels{"Back","Forward","Refresh","Home","Enter Address","Internet Search","Enter Text","Page Information","Exit"};
@@ -367,7 +383,7 @@ private:
             const bool newer=page_.snapshot_token!=browser_freeze_.token();
             const bool settled=newer&&(!page_.snapshot_ok||snapshot_loaded_token_==page_.snapshot_token||snapshot_failed_token_==page_.snapshot_token);
             if(browser_freeze_.poll(page_.snapshot_token,settled,now)==Step::proceed) complete_freeze();
-        } else if(browser_freeze_.frozen()&&!browser_editing_&&!browser_options_open_&&!freeze_open_) {
+        } else if(browser_freeze_.frozen()&&!browser_editing_&&!browser_options_open_&&!browser_info_&&!freeze_open_) {
             // Whoever closed the overlay has asked the surface to show again.
             browser_freeze_.release(now);
         }

@@ -155,7 +155,7 @@ def main():
                 (output / 'sandbox.json').write_text(json.dumps(evidence, indent=2) + '\n')
                 checks.append('non-root WebKit mount namespace and seccomp')
             child = native.locate(process.pid)
-            if not child or geometry(child) != (414, 76, 1094, 928):
+            if not child or geometry(child) != (40, 76, 1840, 928):
                 raise RuntimeError('Native web surface does not fit the XMB viewport')
             checks.append('native child viewport')
             # A loaded title is insufficient: require the live page's painted pixels.
@@ -177,8 +177,8 @@ def main():
             x.XResizeWindow(display, parent, 960, 540)
             x.XSync(display, 0)
             deadline = time.monotonic() + 5
-            while time.monotonic() < deadline and geometry(child) != (207, 38, 547, 464): time.sleep(0.05)
-            if geometry(child) != (207, 38, 547, 464): raise RuntimeError('Web surface did not resize with its parent')
+            while time.monotonic() < deadline and geometry(child) != (20, 38, 920, 464): time.sleep(0.05)
+            if geometry(child) != (20, 38, 920, 464): raise RuntimeError('Web surface did not resize with its parent')
             checks.append('resized child viewport')
             if args.https_check:
                 command('navigate', 'https://example.com/')

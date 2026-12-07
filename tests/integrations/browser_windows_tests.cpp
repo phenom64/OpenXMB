@@ -83,7 +83,7 @@ int main(int argc,char** argv) {
     };
     RECT actual_parent{},actual_child{};GetClientRect(parent,&actual_parent);GetWindowRect(child,&actual_child);
     std::cout<<"Parent client: "<<actual_parent.right<<"x"<<actual_parent.bottom<<"; child: "<<actual_child.right-actual_child.left<<"x"<<actual_child.bottom-actual_child.top<<std::endl;
-    wait([&] {return geometry(414,76,1094,928);},"shell viewport geometry");
+    wait([&] {return geometry(40,76,1840,928);},"shell viewport geometry");
     wait([&] {
       POINT point{300,300};ClientToScreen(child,&point);const auto dc=GetDC(nullptr);const auto color=GetPixel(dc,point.x,point.y);ReleaseDC(nullptr,dc);
       return abs(GetRValue(color)-42)<10&&abs(GetGValue(color)-199)<10&&abs(GetBValue(color)-143)<10;
@@ -126,7 +126,7 @@ int main(int argc,char** argv) {
     wait([&] {return GetAncestor(GetForegroundWindow(),GA_ROOT)==parent;},"owned test parent has keyboard focus");
     const double dpi_scale=GetDpiForWindow(child)/96.0;
     std::cout<<"Pointer fixture DPI scale: "<<dpi_scale<<"; foreground root matches: "<<(GetAncestor(GetForegroundWindow(),GA_ROOT)==parent)<<std::endl;
-    require(bool(browser_input(session,{BrowserControl::pointer,30.0*dpi_scale/1094,78.0*dpi_scale/928,{}})),"embedded pointer command failed");
+    require(bool(browser_input(session,{BrowserControl::pointer,30.0*dpi_scale/1840,78.0*dpi_scale/928,{}})),"embedded pointer command failed");
     wait([&] {POINT point{};GetCursorPos(&point);ScreenToClient(child,&point);return abs(point.x-30*dpi_scale)<3&&abs(point.y-78*dpi_scale)<3;},"controller pointer reaches link coordinates");
     wait([&] {return browser_page(session).hover.ends_with("/popup");},"native hover state and controller pointer");
     require(bool(browser_input(session,{BrowserControl::click})),"embedded click command failed");
@@ -189,12 +189,12 @@ int main(int argc,char** argv) {
     command("hide");command("edit",nlohmann::json{{"token",frame_token},{"accepted",true},{"text","Frame replacement"}}.dump());command("show");
     wait([&] {return browser_page(session).title=="Frame edited |leaks:0"&&!browser_page(session).edit_requested;},"iframe writeback targets original frame without parent-page payload leaks");
     if(const auto* output=std::getenv("OPENXMB_BROWSER_SMOKE_OUTPUT");output&&*output) {
-      std::ofstream(std::filesystem::path(output)/"metadata.json")<<nlohmann::json{{"checks",checks},{"captures",captures},{"parent_pid",GetCurrentProcessId()},{"helper_pid",pid},{"viewport",{{"width",1094},{"height",928}}},{"edit_request_tokens",{input_token,cancel_token,content_token,password_token}},
+      std::ofstream(std::filesystem::path(output)/"metadata.json")<<nlohmann::json{{"checks",checks},{"captures",captures},{"parent_pid",GetCurrentProcessId()},{"helper_pid",pid},{"viewport",{{"width",1840},{"height",928}}},{"edit_request_tokens",{input_token,cancel_token,content_token,password_token}},
         {"assertions",{{"one_request_per_focus",true},{"accept_reaches_target_and_fires_input",true},{"cancel_preserves_value",true},{"show_focus_does_not_reopen",true},{"password_value_not_serialized",true},{"osk_off_respected",true},{"readonly_excluded",true}}}}.dump(2);
     }
     outer={0,0,960,540};AdjustWindowRect(&outer,WS_OVERLAPPEDWINDOW,FALSE);
     SetWindowPos(parent,nullptr,0,0,outer.right-outer.left,outer.bottom-outer.top,SWP_NOMOVE|SWP_NOZORDER);
-    wait([&] {return geometry(207,38,547,464);},"parent resize follows shell geometry");
+    wait([&] {return geometry(20,38,920,464);},"parent resize follows shell geometry");
     const auto retained=session.native_process;
     const auto closed=close_browser(session);
     require(bool(closed)&&closed.message=="Browser session closed","graceful browser close failed: "+closed.message);

@@ -373,6 +373,8 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
             openxmb::desktop::Library library;
             openxmb::desktop::GameDiscoveryOptions options;
             options.rpcs3_executable=std::filesystem::u8path(config::CONFIG.preference("runner.rpcs3.path"));
+            options.pcsx2_executable=std::filesystem::u8path(config::CONFIG.preference("runner.pcsx2.path"));
+            options.duckstation_executable=std::filesystem::u8path(config::CONFIG.preference("runner.duckstation.path"));
             const auto count=library.scan_games(options);
             shell->queue_menu_reload();
             show_error(shell,"Added "+std::to_string(count)+" games to the library.");
