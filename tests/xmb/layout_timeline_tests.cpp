@@ -397,14 +397,14 @@ void test_ps2_gameboot_logo_and_timeline() {
 
   // PS2 disc-logo timeline: black first, logo from the onset, hard cut 2.80 s later
   using T = openxmb::xmb::GamebootTimeline;
-  const auto t_wave = sample_gameboot(0.4, true, false, true);
-  require(t_wave.menu_visibility == 0.0 && t_wave.black_alpha == 0.0,
-          "PS2 launch shows the wave and sparkles alone before sweeping to black");
+  const auto t_wave = sample_gameboot(1.2, true, false, true);
+  require(t_wave.menu_visibility == 0.0 && t_wave.black_alpha == 0.0 && t_wave.logo_alpha == 0.0,
+          "PS2 launch plays the Original wave, burst and underglow without a logo before sweeping to black");
   const auto t_pre = sample_gameboot(T::ps2_logo_onset - 0.01, true, false, true);
   require(t_pre.black_alpha >= 0.99 && t_pre.logo_alpha == 0.0, "PS2 disc logo waits on black for its onset");
-  const auto t_mid = sample_gameboot(1.5, true, false, true);
-  require(t_mid.black_alpha >= 0.99, "PS2 disc logo must sit on pure black by 1.5s");
-  require(t_mid.logo_alpha >= 0.99, "PS2 disc logo must be fully visible at 1.5s");
+  const auto t_mid = sample_gameboot(T::ps2_logo_onset + 0.5, true, false, true);
+  require(t_mid.black_alpha >= 0.99, "PS2 disc logo must sit on pure black");
+  require(t_mid.logo_alpha >= 0.99, "PS2 disc logo must be fully visible after its onset");
   require(!sample_gameboot(T::ps2_logo_cut - 0.01, true, false, true).finished,
           "PS2 disc logo must hold until its cut");
   const auto t_end = sample_gameboot(T::ps2_logo_cut, true, false, true);

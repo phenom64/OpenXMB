@@ -3020,7 +3020,12 @@ namespace app
     }
 
     void shell::start_gameboot(openxmb::xmb::GamebootBrand brand, const std::filesystem::path& rpcs3_hint, const std::filesystem::path& content_path) {
-        const std::string pack_pref = [] {
+        // PS1 and PS2 launches show no PlayStation 3 or OpenXMB logo, only the
+        // Original gameboot's wave, sparkles and underglow before the console's
+        // own logo, so they always use the Standard pack whatever is chosen
+        // for other launches.
+        const std::string pack_pref = [brand] {
+            if(openxmb::xmb::gameboot_is_emulator_native(brand)) return std::string("Standard");
             if(const char* env_gb = std::getenv("OPENXMB_GAMEBOOT_STYLE"); env_gb && *env_gb) return std::string(env_gb);
             return config::CONFIG.preference("startup.gameboot.style", "Standard");
         }();
