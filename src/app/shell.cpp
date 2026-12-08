@@ -373,7 +373,12 @@ namespace app
         std::unique_ptr<openxmb::desktop::social::FriendsService> friends;
         std::chrono::steady_clock::time_point friends_checked_at{};
         std::optional<std::string> steam_user;
+        std::filesystem::path friends_cache;
+        bool steam_user_known=false;
         std::chrono::steady_clock::time_point steam_user_checked_at{};
+        // The signed-in Steam user and the profile's friends cache, read from
+        // disk on a worker once a minute.
+        std::future<std::pair<std::optional<std::string>,std::filesystem::path>> steam_user_lookup;
     };
     struct shell::theme_state {
         std::shared_ptr<openxmb::themes::ThemeLibrary> library;
@@ -4313,9 +4318,21 @@ namespace app
         const auto now=std::chrono::steady_clock::now();
         if(now<games->friends_checked_at)return;
         games->friends_checked_at=now+std::chrono::seconds(2);
-        if(now>=games->steam_user_checked_at) {
-            games->steam_user=openxmb::desktop::steam_signed_in_user();
+        if(games->steam_user_lookup.valid()&&games->steam_user_lookup.wait_for(std::chrono::seconds{0})==std::future_status::ready) {
+            try {std::tie(games->steam_user,games->friends_cache)=games->steam_user_lookup.get();} catch(...) {}
+            games->steam_user_known=true;
+        }
+        if(now>=games->steam_user_checked_at&&!games->steam_user_lookup.valid()) {
             games->steam_user_checked_at=now+std::chrono::minutes(1);
+            games->steam_user_lookup=std::async(std::launch::async,[] {
+                std::pair<std::optional<std::string>,std::filesystem::path> found;
+                try {found.first=openxmb::desktop::steam_signed_in_user();} catch(...) {}
+                try {
+                    openxmb::desktop::Library library;
+                    found.second=library.root()/"cache"/"friends"/library.active_profile().id;
+                } catch(...) {}
+                return found;
+            });
         }
         const auto variable=config::CONFIG.preference("social.steam.key_env","STEAM_WEB_API_KEY");
         std::string key;
@@ -4352,13 +4369,15 @@ namespace app
                 games->friends=std::make_unique<openxmb::desktop::social::FriendsService>();
             }
         }
+        if(!games->steam_user_known&&!(fixture&&*fixture)) {
+            // Look again on the next frame rather than in two seconds.
+            games->friends_checked_at=now;
+            return;
+        }
         openxmb::desktop::social::FriendsConfig wanted;
         wanted.api_key=fixture&&*fixture?std::string("fixture"):std::move(key);
         wanted.steam_id=fixture&&*fixture?std::string("76561190000000000"):games->steam_user.value_or(std::string{});
-        try {
-            openxmb::desktop::Library library;
-            wanted.cache=library.root()/"cache"/"friends"/library.active_profile().id;
-        } catch(...) {}
+        wanted.cache=games->friends_cache;
         games->friends->configure(std::move(wanted));
         // Notifications: social.notifications is All, Messages Only or Off;
         // social.notifications.in_game Off holds them back while playing.
@@ -4604,7 +4623,14 @@ namespace app
                 openxmb::desktop::Library current;
                 if(current.root()==games->discovery_root && current.active_profile().id==games->discovery_profile &&
                    configured_runner==games->discovery_runner_path) {
-                    if(!found.empty()) {static_cast<void>(current.import_games(found));queue_menu_reload();}
+                    // Rebuild the menu only when the scan changed the library:
+                    // a rebuild reloads every column, and most scans find the
+                    // games already listed.
+                    if(!found.empty()) {
+                        const auto before=current.games();
+                        static_cast<void>(current.import_games(found));
+                        if(current.games()!=before)queue_menu_reload();
+                    }
                 } else games->discovery_started=false;
             } catch(const std::exception& error) { spdlog::warn("Automatic game discovery: {}",error.what()); }
         }

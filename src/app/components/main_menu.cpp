@@ -1709,8 +1709,10 @@ void main_menu::render(auroreengine::gui_renderer& renderer) {
     bool in_submenu_now = in_submenu || partial > 0.0;
 
     // Every Settings value is read and translated four times a second rather
-    // than every frame: the whole tree is hundreds of rows.
-    if(settings_catalog&&(now-settings_values_read>=std::chrono::milliseconds{250}||settings_values_generation!=desktop_settings::settings_generation())) {
+    // than every frame, and only while Settings is the column shown (the tree
+    // is hundreds of rows); arriving there reads them at once.
+    if(selected!=settings_category_index)settings_values_read={};
+    else if(settings_catalog&&(now-settings_values_read>=std::chrono::milliseconds{250}||settings_values_generation!=desktop_settings::settings_generation())) {
         settings_values_read=now;settings_values_generation=desktop_settings::settings_generation();
         for(const auto& [id,node]:settings_catalog->nodes)if(node.action_id.starts_with("desktop."))settings_value_labels[id]=desktop_settings::display_value(node.action_id.substr(8),xmb);
     }
