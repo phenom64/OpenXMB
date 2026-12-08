@@ -53,10 +53,12 @@ module openxmb.app;
 import :files_menu;
 import :menu_base;
 import :menu_utils;
+import :live_menu;
 import :message_overlay;
 import :choice_overlay;
 import :programs;
 import :music_player;
+import :subsonic_menu;
 import :text_entry;
 
 import openxmb.config;
@@ -599,6 +601,29 @@ namespace menu {
             });
             loader.loadTexture(&entry->get_icon(),config::CONFIG.asset_directory/"icons/theme/icon_playlist_add.png");
             entries.push_back(std::move(entry));extra_data_entries.push_back({{},file_info{},{}});
+        }
+        if(music_root()) {
+            const auto server=config::CONFIG.preference("music.subsonic.server");
+            const bool configured=!server.empty()&&!config::CONFIG.preference("music.subsonic.username").empty()&&
+                !config::CONFIG.preference("music.subsonic.password").empty();
+            if(configured) {
+                auto tree=std::make_shared<live_tree>(loader);
+                for(auto& row:subsonic_root_entries(std::move(tree),xmb,loader)) {
+                    entries.push_back(std::move(row));
+                    extra_data_entries.push_back({{},file_info{},{}});
+                }
+            } else {
+                auto entry=std::make_unique<action_menu_entry>("Subsonic Music",auroreengine::texture(loader.getDevice(),loader.getAllocator()),
+                    [this] {
+                        xmb->emplace_overlay<app::message_overlay>("Subsonic Music",
+                            "Set the server address, username and password in Settings > Music to play music from a Subsonic or Navidrome server.");
+                        return result::success;
+                    },std::function<result(action)>{},
+                    "Not configured. Set the server in Settings > Music.");
+                loader.loadTexture(&entry->get_icon(),config::CONFIG.asset_directory/"icons/theme/icon_music.png");
+                entries.push_back(std::move(entry));
+            }
+            extra_data_entries.push_back({{},file_info{},{}});
         }
         const auto grouping=music_root()?config::CONFIG.preference("music.group","Folders"):"Folders";
         if(grouping!="Albums" && grouping!="Artists") return;

@@ -44,6 +44,12 @@ int main(int argc, char **argv) {
     const auto current = queue.current()->path;
     queue.insert_next({root / "next.flac", "Next"});
     check(queue.current()->path == current && queue.next() && queue.current()->title == "Next", "Play Next preserves current and inserts into shuffled traversal");
+    const auto remote_path = playlists.create("Remote Mix", {{"https://music.example.com/rest/stream.view?id=tr-1&format=raw", "Xtal"}});
+    const auto remote_tracks = read_playlist(remote_path);
+    check(remote_tracks.size() == 1 && remote_tracks[0].path == "https://music.example.com/rest/stream.view?id=tr-1&format=raw",
+          "Subsonic stream URLs round-trip through playlists unchanged");
+    check(remote_stream(remote_tracks[0].path) && !remote_stream(root / "one.wav"), "only HTTP(S) paths are remote streams");
+    playlists.erase(remote_path);
     if(argc > 1) {
       auto library = scan_library(argv[1]);
       check(library.size() == 3, "recursive tagged library finds exactly supported audio");

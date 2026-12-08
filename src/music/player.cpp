@@ -40,6 +40,7 @@ extern "C" {
 #include <cstdio>
 #include <fstream>
 #include <limits>
+#include <mutex>
 #include <thread>
 #include <numbers>
 #include <stdexcept>
@@ -182,9 +183,10 @@ struct Player::Impl {
     }
     void open(const std::filesystem::path &path, int output_rate, int output_channels) {
       rate = output_rate; channels = output_channels;
+      const bool remote = remote_stream(path);
       auto extension = path.extension().string();
       std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-      if (extension == ".mod" || extension == ".xm" || extension == ".it" || extension == ".s3m") {
+      if (!remote && (extension == ".mod" || extension == ".xm" || extension == ".it" || extension == ".s3m")) {
         // Bundled FFmpeg has no tracker demuxer. Preserve existing module
         // formats by rendering libxmp frames into the same bounded PCM ring.
         tracker = xmp_create_context();
@@ -215,7 +217,21 @@ struct Player::Impl {
         return;
       }
       const auto utf8 = path.u8string();
-      checked(avformat_open_input(&format, reinterpret_cast<const char *>(utf8.c_str()), nullptr, nullptr), "Open music");
+      AVDictionary *options_raw = nullptr;
+      if (remote) {
+        // Remote Subsonic streams share the decoder path with local files. The
+        // network protocol needs global initialisation once, and bounded I/O so
+        // a stalled server can never hang the shell indefinitely.
+        static std::once_flag network_initialized;
+        std::call_once(network_initialized, [] { avformat_network_init(); });
+        av_dict_set(&options_raw, "timeout", "8000000", 0);
+        av_dict_set(&options_raw, "rw_timeout", "8000000", 0);
+      }
+      const int opened = avformat_open_input(&format, reinterpret_cast<const char *>(utf8.c_str()), nullptr, &options_raw);
+      // avformat_open_input destroys the input dictionary and returns the
+      // unused entries, which are still owned by the caller.
+      av_dict_free(&options_raw);
+      checked(opened, "Open music");
       checked(avformat_find_stream_info(format, nullptr), "Read music streams");
       const AVCodec *decoder{};
       stream = av_find_best_stream(format, AVMEDIA_TYPE_AUDIO, -1, -1, &decoder, 0);
@@ -551,6 +567,22 @@ struct Player::Impl {
         metadata.codec = "tracker";
         metadata.sample_rate = rate; metadata.channels = 2;
         if (info.num_sequences && info.seq_data) metadata.duration = info.seq_data[0].duration / 1000.0;
+      } else if (entry->remote || remote_stream(entry->path)) {
+        // The server already supplied the tags; probing would open a second
+        // HTTP stream just to read the same metadata. The decoder still knows
+        // the real stream format after its header has been read.
+        metadata.title = entry->title.empty() ? "Stream" : entry->title;
+        metadata.artist = entry->artist;
+        metadata.album = entry->album;
+        metadata.duration = entry->duration;
+        metadata.codec = entry->suffix;
+        metadata.artwork_path = entry->artwork;
+        if (replacement->codec) {
+          metadata.sample_rate = replacement->codec->sample_rate;
+          metadata.channels = replacement->codec->ch_layout.nb_channels;
+          metadata.bit_rate = replacement->codec->bit_rate;
+          if (metadata.codec.empty()) metadata.codec = avcodec_get_name(replacement->codec->codec_id);
+        }
       } else metadata = probe(entry->path);
       release(); decoder = std::move(replacement);
       state.metadata = std::move(metadata);

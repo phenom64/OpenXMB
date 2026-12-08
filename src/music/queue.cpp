@@ -131,6 +131,11 @@ bool supported_playlist(const std::filesystem::path &path) {
   const auto ext = lower(path.extension().string());
   return ext == ".m3u" || ext == ".m3u8" || ext == ".pls";
 }
+bool remote_stream(const std::filesystem::path &path) {
+  const auto text = path.string();
+  return (text.size() >= 8 && lower(text.substr(0, 8)) == "https://") ||
+         (text.size() >= 7 && lower(text.substr(0, 7)) == "http://");
+}
 std::vector<QueueEntry> read_playlist(const std::filesystem::path &path, bool allow_empty) {
   std::ifstream stream(path);
   if (!stream) throw std::runtime_error("Cannot read playlist: " + path.string());
@@ -156,12 +161,15 @@ std::vector<QueueEntry> read_playlist(const std::filesystem::path &path, bool al
     }
     for(const auto& [index,row]:rows) {
       if(row.first.empty()) continue;
-      if(row.first.find("://")!=std::string::npos) throw std::runtime_error("Network playlist entries are unsupported");
       std::filesystem::path item(row.first);
+      if(remote_stream(item)) {
+        entries.push_back({item,row.second.empty()?"Stream":row.second});
+        continue;
+      }
       if(item.is_relative()) item=path.parent_path()/item;
       if(supported_audio(item)) entries.push_back({item.lexically_normal(),row.second.empty()?item.stem().string():row.second});
     }
-    if(entries.empty() && !allow_empty) throw std::runtime_error("Playlist contains no supported local music");
+    if(entries.empty() && !allow_empty) throw std::runtime_error("Playlist contains no supported music");
     return entries;
   }
   while (std::getline(stream, line)) {
@@ -175,14 +183,18 @@ std::vector<QueueEntry> read_playlist(const std::filesystem::path &path, bool al
       continue;
     }
     if (line[0] == '#' || line[0] == ';' || line[0] == '[') continue;
-    if (line.find("://") != std::string::npos) throw std::runtime_error("Network playlist entries are unsupported");
     std::filesystem::path item(line);
+    if (remote_stream(item)) {
+      entries.push_back({item, title.empty() ? "Stream" : title});
+      title.clear();
+      continue;
+    }
     if (item.is_relative()) item = path.parent_path() / item;
     if (!supported_audio(item)) continue;
     entries.push_back({item.lexically_normal(), title.empty() ? item.stem().string() : title});
     title.clear();
   }
-  if (entries.empty() && !allow_empty) throw std::runtime_error("Playlist contains no supported local music");
+  if (entries.empty() && !allow_empty) throw std::runtime_error("Playlist contains no supported music");
   return entries;
 }
 void write_playlist(const std::filesystem::path &path, const std::vector<QueueEntry> &entries) {
@@ -197,12 +209,13 @@ void write_playlist(const std::filesystem::path &path, const std::vector<QueueEn
   stream << (pls ? "[playlist]\n" : "#EXTM3U\n");
   std::size_t index = 0;
   for (const auto &entry : entries) {
+    const auto saved = remote_stream(entry.path) ? entry.path : std::filesystem::absolute(entry.path);
     if (pls) {
       ++index;
-      stream << "File" << index << '=' << std::filesystem::absolute(entry.path).string() << '\n'
+      stream << "File" << index << '=' << saved.string() << '\n'
              << "Title" << index << '=' << entry.title << '\n' << "Length" << index << "=-1\n";
     }
-    else stream << "#EXTINF:-1," << entry.title << '\n' << std::filesystem::absolute(entry.path).string() << '\n';
+    else stream << "#EXTINF:-1," << entry.title << '\n' << saved.string() << '\n';
   }
   if (pls) stream << "NumberOfEntries=" << entries.size() << "\nVersion=2\n";
   stream.flush();

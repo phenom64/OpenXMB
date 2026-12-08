@@ -764,6 +764,7 @@ target_sources(XMS PUBLIC FILE_SET CXX_MODULES FILES
   src/programs/music_player.cppm
   src/programs/integration_center.cppm
   src/menu/live_menu.cppm
+  src/menu/subsonic_menu.cppm
   src/menu/tool_menus.cppm
   )
 

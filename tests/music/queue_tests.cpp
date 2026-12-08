@@ -73,11 +73,11 @@ void playlists(const std::filesystem::path &root) {
   std::ofstream(root/"unordered.pls") << "[playlist]\nTitle2=Second\nFile2=two.mp3\nTitle1=First\nFile1=one.mp3\n";
   const auto ordered=read_playlist(root/"unordered.pls");
   require(ordered[0].title=="First" && ordered[1].title=="Second","PLS numbered entries and titles survive arbitrary field order");
-  std::ofstream(root / "remote.m3u") << "https://example.invalid/song.mp3\n";
+  std::ofstream(root / "remote.m3u") << "#EXTM3U\n#EXTINF:-1,Streamed\nhttps://example.invalid/song.mp3\n";
+  const auto remote = read_playlist(root / "remote.m3u");
+  require(remote.size() == 1 && remote_stream(remote[0].path) && remote[0].title == "Streamed",
+      "remote entries keep stream URLs and titles without fetching");
   bool failed = false;
-  try { (void)read_playlist(root / "remote.m3u"); } catch (const std::runtime_error &) { failed = true; }
-  require(failed, "network entries are rejected without fetching");
-  failed = false;
   try { write_playlist(root / "bad.m3u", {{"line\nbreak.mp3", "bad"}}); } catch (const std::runtime_error &) { failed = true; }
   require(failed, "ambiguous linebreak paths rejected before save");
   require(supported_audio("UPPER.FLAC") && supported_playlist("LIST.M3U8") && !supported_audio("movie.mp4"), "audio recognition handles case and excludes video");
