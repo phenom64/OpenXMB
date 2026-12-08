@@ -436,6 +436,42 @@ private:
   std::vector<Tap> taps_;
 };
 
+// The registered-trademark mark the disc logo images carry in the gap
+// between "n" and "2"; the BIOS outline has none. Placed and sized from the
+// disc logo (centre at 86.4% x 67.3% of the ink box, 21% of its height
+// across), drawn as polygons in pixel space for the even-odd fill.
+[[nodiscard]] std::vector<std::vector<Ps2LogoPoint>> registered_mark(float left, float top, float ink_w, float ink_h) {
+  const float r = 0.105F * ink_h;
+  const float cx = left + 0.864F * ink_w, cy = top + 0.673F * ink_h;
+  const int segments = std::clamp(static_cast<int>(r * 2.0F), 16, 96);
+  constexpr float kPi = 3.14159265F;
+  const auto circle = [&](float radius) {
+    std::vector<Ps2LogoPoint> c;
+    for(int i = 0; i < segments; ++i) {
+      const float a = 2.0F * kPi * static_cast<float>(i) / static_cast<float>(segments);
+      c.push_back({cx + radius * std::cos(a), cy + radius * std::sin(a)});
+    }
+    return c;
+  };
+  // The R in a unit box (y down), as one outline plus its counter.
+  const float bw = 0.84F * r, bh = 1.04F * r;
+  const float bx = cx - bw * 0.46F, by = cy - bh * 0.5F;
+  const auto at = [&](float u, float v) { return Ps2LogoPoint{bx + u * bw, by + v * bh}; };
+  const auto arc = [&](std::vector<Ps2LogoPoint>& out, float u, float v, float radius, bool clockwise) {
+    for(int i = 0; i <= 8; ++i) {
+      const float a = kPi * (static_cast<float>(clockwise ? i : 8 - i) / 8.0F - 0.5F);
+      out.push_back(at(u + radius * std::cos(a) * (bh / bw), v + radius * std::sin(a)));
+    }
+  };
+  std::vector<Ps2LogoPoint> letter{at(0.0F, 0.0F)};
+  arc(letter, 0.52F, 0.28F, 0.28F, true);
+  for(const auto& q : {at(1.0F, 1.0F), at(0.70F, 1.0F), at(0.33F, 0.60F), at(0.24F, 0.60F), at(0.24F, 1.0F), at(0.0F, 1.0F)}) letter.push_back(q);
+  std::vector<Ps2LogoPoint> counter{at(0.24F, 0.18F)};
+  arc(counter, 0.52F, 0.29F, 0.11F, true);
+  counter.push_back(at(0.24F, 0.40F));
+  return {circle(r), circle(0.86F * r), std::move(letter), std::move(counter)};
+}
+
 // The finished wordmark: the outline group's last keyframe.
 [[nodiscard]] const std::vector<Ps2LogoPath>* final_wordmark(const Ps2LogoVectors& v) {
   for(const auto& g : v.groups)
@@ -545,6 +581,11 @@ Ps2LogoIntroFrames render_ps2_logo_intro(const Ps2LogoVectors& v, Ps2LogoScreenF
           p = {cx + (p.x - cx) * pose.scale + pose.dx * ink_px_w, cy + (p.y - cy) * pose.scale + pose.dy * ink_px_w};
         word.push_back(std::move(poly));
       }
+      for(auto poly : registered_mark(cx - ink_px_w * 0.5F, cy - ink_px_h * 0.5F, ink_px_w, ink_px_h)) {
+        for(auto& p : poly)
+          p = {cx + (p.x - cx) * pose.scale + pose.dx * ink_px_w, cy + (p.y - cy) * pose.scale + pose.dy * ink_px_w};
+        word.push_back(std::move(poly));
+      }
       fill_even_odd(rows, solid, w, h, word);
       blur(rows, solid, w, h, 0.5F * px);
     }
@@ -599,6 +640,7 @@ Ps2WordmarkImage render_ps2_wordmark(const Ps2LogoVectors& v, float ink_width, f
   m.oy = static_cast<float>(out.pad) - v.ink_top * m.sy;
   std::vector<std::vector<Ps2LogoPoint>> polys;
   for(const auto& path : *wordmark) polys.push_back(flatten(path, m));
+  for(auto& poly : registered_mark(static_cast<float>(out.pad), static_cast<float>(out.pad), ink_width, ink_height)) polys.push_back(std::move(poly));
   Rows rows;
   Plane cover(static_cast<std::size_t>(out.width) * out.height, 0.0F);
   fill_even_odd(rows, cover, out.width, out.height, polys);
