@@ -182,6 +182,7 @@ bool set_default_printer(const std::string&) { return false; }
 
 export std::string value(const std::string& key,shell* host=nullptr) {
     const auto& c=config::CONFIG;
+    if(key=="audio.channels") {const auto v=c.preference(key,"Automatic");return v.empty()?"Automatic":v;}
     if(key=="audio.soundscape") return c.preference(key, "Original")=="Classic" ? "Classic" : "Original";
     if(key=="system.clock") return date_time::automatic_clock() ? "Automatic" : "Set Manually";
     if(key=="system.timezone") return date_time::current_zone().label();
@@ -413,6 +414,7 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
     if(key=="theme.sounds")shell->reload_theme_sounds();
     if(key=="audio.trophy.mode"||key=="audio.trophy.file")shell->reload_trophy_sound();
     if(key=="audio.soundscape")shell->reload_theme_sounds();
+    if(key=="audio.channels"&&!shell->set_audio_device(shell->audio_device_name()))show_error(shell,openxmb::music::service().snapshot().error);
     if(key=="music.group"||key=="music.sort"||key.ends_with(".folder")) shell->reload_menu();
 }
 // Applies one setting chosen outside the Settings column (Initial Setup),

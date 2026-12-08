@@ -712,10 +712,31 @@ void Player::set_output_gain(float gain) {
   self.state.effective_volume = self.state.muted ? 0.0f : self.state.volume * self.duck_gain * self.output_gain;
   self.gain.store(self.state.effective_volume, std::memory_order_relaxed);
 }
-bool Player::set_output_device(std::string device) {
+int output_channels(const std::string &device) {
+  SDL_AudioSpec spec{};
+  bool known = false;
+  if (device.empty() || device == "System Default") {
+    char *name = nullptr;
+    known = SDL_GetDefaultAudioInfo(&name, &spec, 0) == 0;
+    SDL_free(name);
+  } else {
+    for (int i = 0; i < SDL_GetNumAudioDevices(0) && !known; ++i)
+      if (const char *name = SDL_GetAudioDeviceName(i, 0); name && device == name)
+        known = SDL_GetAudioDeviceSpec(i, 0, &spec) == 0;
+  }
+  if (!known || spec.channels == 0) return 2;
+  // Layouts the mixer supports; anything else rounds down to one of them.
+  for (const int layout : {8, 6, 4, 2})
+    if (spec.channels >= layout) return layout;
+  return 1;
+}
+bool Player::set_output_device(std::string device, int channels) {
   auto &self = *impl_;
   if (device == "System Default") device.clear();
-  if (self.device_known && device == self.device_name && Mix_QuerySpec(nullptr, nullptr, nullptr)) return true;
+  if (channels != 1 && channels != 2 && channels != 4 && channels != 6 && channels != 8) channels = 2;
+  int open_channels = 0;
+  if (self.device_known && device == self.device_name && Mix_QuerySpec(nullptr, nullptr, &open_channels) &&
+      open_channels == channels) return true;
   const auto old_device = self.device_name;
   const auto old_status = self.state.status;
   self.quiesce();
@@ -729,7 +750,7 @@ bool Player::set_output_device(std::string device) {
   Mix_QuerySpec(&frequency, nullptr, nullptr);
   Mix_CloseAudio();
   auto open = [&](const std::string &name) {
-    return Mix_OpenAudioDevice(frequency, AUDIO_S16SYS, 2, 512,
+    return Mix_OpenAudioDevice(frequency, AUDIO_S16SYS, channels, 512,
         name.empty() ? nullptr : name.c_str(), 0) == 0;
   };
   bool changed = open(device);

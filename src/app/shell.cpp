@@ -4643,6 +4643,18 @@ namespace app
         if(result.status!=openxmb::desktop::TrophySound::CueStatus::off&&!result.ok())
             spdlog::warn("Trophy sound unavailable: {}",openxmb::desktop::TrophySound::describe(result.status));
     }
+    namespace {
+        // Sound Settings > Audio Output Channels. Automatic mixes for the
+        // speakers the output reports (as Windows' speaker setup says).
+        int wanted_audio_channels(const std::string& device) {
+            const auto mode=config::CONFIG.preference("audio.channels","Automatic");
+            if(mode=="Mono")return 1;
+            if(mode=="Stereo")return 2;
+            if(mode=="5.1 Surround")return 6;
+            if(mode=="7.1 Surround")return 8;
+            return openxmb::music::output_channels(device);
+        }
+    }
     bool shell::set_audio_device(const std::string& name) {
         // Settings is reached after closing foreground playback; retire the
         // background decoder before resetting the shared SDL mixer device.
@@ -4651,9 +4663,12 @@ namespace app
         video_background_render.reset();
         #endif
         games->trophy_sound.device_will_close();
-        const bool changed=openxmb::music::service().set_output_device(name);
+        const int channels=wanted_audio_channels(name);
+        const bool changed=openxmb::music::service().set_output_device(name,channels);
         static_cast<void>(games->trophy_sound.prepare());
-        if(changed)active_audio_device=name;
+        if(changed) {active_audio_device=name;active_audio_channels=channels;}
+        // Loaded sounds were converted to the old output's layout.
+        if(fixed_components_loaded)reload_theme_sounds();
         #if OPENXMB_ENABLE_VIDEO_PLAYER
         video_background_render=std::make_unique<render::video_background>(device,allocator,win);
         video_background_render->preload({backgroundRenderPass.get()},win->config.sampleCount,win->pipelineCache.get());
@@ -5223,7 +5238,7 @@ namespace app
                 if(const auto resolution=config::CONFIG.preference("display.resolution");!resolution.empty()) {const auto x=resolution.find('x');if(x!=std::string::npos)try{SDL_DisplayMode display{};display.w=std::stoi(resolution.substr(0,x));display.h=std::stoi(resolution.substr(x+1));if(display.w>0&&display.h>0){SDL_SetWindowDisplayMode(win->win.get(),&display);SDL_SetWindowSize(win->win.get(),display.w,display.h);}}catch(const std::exception&) {spdlog::warn("Ignoring invalid saved resolution");}}
                 const auto requested_device=config::CONFIG.preference("audio.device");
                 const auto wanted_device=requested_device=="System Default"?std::string{}:requested_device;
-                if(wanted_device!=active_audio_device)set_audio_device(wanted_device);
+                if(wanted_device!=active_audio_device||wanted_audio_channels(wanted_device)!=active_audio_channels)set_audio_device(wanted_device);
             }
         }
         const bool focused=input_focused();

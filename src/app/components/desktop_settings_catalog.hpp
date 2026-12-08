@@ -68,6 +68,7 @@ inline const std::vector<Entry>& entries() {
         {"Display","samples","Anti-aliasing","Multisample anti-aliasing for supported graphics hardware.",{"1","2","4","8"}},
         {"Display","glass","Glass Icons","Use refractive icon materials.",{"On","Off"}},
         {"Sound","audio.device","Audio Output Device","Select an available playback device."},
+        {"Sound","audio.channels","Audio Output Channels","Automatic matches the speakers set up for this output in Windows. Choose Mono, Stereo, 5.1 or 7.1 Surround to override it.",{"Automatic","Mono","Stereo","5.1 Surround","7.1 Surround"}},
         {"Sound","audio.master","Master Volume","Volume for all OpenXMB audio.",{"0","25","50","75","100"}},
         {"Sound","audio.effects","Interface Volume","Volume of navigation and confirmation sounds.",{"0","25","50","75","100"}},
         {"Sound","audio.soundscape","Interface Sounds","Original is the calmer OpenXMB soundscape; Classic is the earlier, louder one.",{"Original","Classic"}},

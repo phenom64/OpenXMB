@@ -538,6 +538,7 @@ namespace app
 
             // state
             std::string active_audio_device;
+            int active_audio_channels = 2;
             bool desktop_preferences_applied=false;
             bool desktop_defaults_captured=false;
             unsigned desktop_default_flags{};
