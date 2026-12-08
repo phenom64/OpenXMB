@@ -19,7 +19,11 @@ if(TARGET PNG::PNG)
   target_link_libraries(openxmb_photos PRIVATE PNG::PNG)
   target_compile_definitions(openxmb_photos PRIVATE OPENXMB_PHOTOS_LIBPNG=1)
 endif()
-find_package(WebP CONFIG QUIET)
+# SDL_image's own config may already have defined some WebP targets (it
+# does on macOS); loading WebPConfig again then fails on the partial set.
+if(NOT TARGET WebP::webp)
+  find_package(WebP CONFIG QUIET)
+endif()
 if(TARGET WebP::webpdecoder)
   target_link_libraries(openxmb_photos PRIVATE WebP::webpdecoder)
   target_compile_definitions(openxmb_photos PRIVATE OPENXMB_PHOTOS_LIBWEBP=1)
