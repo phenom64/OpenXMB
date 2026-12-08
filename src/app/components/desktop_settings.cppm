@@ -31,6 +31,8 @@ extern "C" {
 #include <filesystem>
 #include <fstream>
 #include <functional>
+#include <future>
+#include <map>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -178,7 +180,34 @@ std::vector<PrinterInfoRow> enumerate_printers() { return {}; }
 std::string current_default_printer() { return {}; }
 bool set_default_printer(const std::string&) { return false; }
 #endif
+// Values that ask the system (processes, Steam, the print spooler, files)
+// take milliseconds each, and the menu reads every value as it draws. They are
+// found on a worker thread and kept for a few seconds; the menu shows the last
+// answer meanwhile, and a changed setting asks again at once.
+struct background_value {
+    std::string text;
+    std::chrono::steady_clock::time_point found{};
+    std::future<std::string> pending;
+};
+std::map<std::string,background_value>& background_values() {static std::map<std::string,background_value> values;return values;}
+std::string probe_value(const std::string& key,std::function<std::string()> probe) {
+    auto& entry=background_values()[key];
+    const auto now=std::chrono::steady_clock::now();
+    if(entry.pending.valid()&&entry.pending.wait_for(std::chrono::seconds{0})==std::future_status::ready) {
+        try {entry.text=entry.pending.get();} catch(const std::exception&) {}
+        entry.found=now;
+    }
+    if(!entry.pending.valid()&&(entry.found==std::chrono::steady_clock::time_point{}||now-entry.found>std::chrono::seconds{4}))
+        entry.pending=std::async(std::launch::async,std::move(probe));
+    return entry.text;
+}
+unsigned& settings_changes() {static unsigned changes=0;return changes;}
+void refresh_probed_values() {++settings_changes();for(auto& [key,entry]:background_values())entry.found={};}
 } // namespace
+
+// Counts settings chosen or opened, so a reader of the values knows to read
+// them again at once.
+export unsigned settings_generation() {return settings_changes();}
 
 export std::string value(const std::string& key,shell* host=nullptr) {
     const auto& c=config::CONFIG;
@@ -220,15 +249,15 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     if(key=="system.name") return c.preference(key,"OpenXMB system");
     if(key=="autostart") return c.autostart?"On":"Off";
     if(key=="audio.trophy.file")return trophy_sound_file_label(c.preference(key));
-    if(key=="games.guide.takeover") {
+    if(key=="games.guide.takeover") return probe_value(key,[] {
         const auto st = openxmb::integrations::inspect_guide_takeover();
-        if(!st.supported) return "Not Needed";
-        return st.needs_setup() ? "Not Configured" : "Active";
-    }
-    if(key=="printer.default") {
+        if(!st.supported) return std::string{"Not Needed"};
+        return std::string{st.needs_setup() ? "Not Configured" : "Active"};
+    });
+    if(key=="printer.default") return probe_value(key,[] {
         const auto def = current_default_printer();
-        return def.empty() ? "None" : def;
-    }
+        return def.empty() ? std::string{"None"} : def;
+    });
     if(key=="chat.mic.device") {
         const auto saved_mic = c.preference(key);
         return saved_mic.empty() ? "System Default" : saved_mic;
@@ -278,25 +307,25 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     if(key=="remoteplay.bitrate") return "20 Mbps";
     if(key=="remoteplay.codec") return "Auto";
     if(key=="remoteplay.controller") return "On";
-    if(key=="remoteplay.sunshine.toggle") {
-        const auto st = openxmb::desktop::remote_play::detect_sunshine(c.exe_directory / "XMS.bin.exe");
-        if(!st.installed) return "Not Installed";
-        return st.running ? "Running" : "Stopped";
-    }
-    if(key=="remoteplay.sunshine.add_app") {
-        const auto st = openxmb::desktop::remote_play::detect_sunshine(c.exe_directory / "XMS.bin.exe");
-        if(!st.installed) return "Sunshine Not Found";
-        return st.openxmb_registered ? "Registered" : "Not Added";
-    }
-    if(key=="remoteplay.devices") {
+    if(key=="remoteplay.sunshine.toggle") return probe_value(key,[exe=c.exe_directory / "XMS.bin.exe"] {
+        const auto st = openxmb::desktop::remote_play::detect_sunshine(exe);
+        if(!st.installed) return std::string{"Not Installed"};
+        return std::string{st.running ? "Running" : "Stopped"};
+    });
+    if(key=="remoteplay.sunshine.add_app") return probe_value(key,[exe=c.exe_directory / "XMS.bin.exe"] {
+        const auto st = openxmb::desktop::remote_play::detect_sunshine(exe);
+        if(!st.installed) return std::string{"Sunshine Not Found"};
+        return std::string{st.openxmb_registered ? "Registered" : "Not Added"};
+    });
+    if(key=="remoteplay.devices") return probe_value(key,[] {
         const auto saved = openxmb::desktop::remote_play::load_saved_hosts(openxmb::desktop::remote_play::default_hosts_store_path());
-        return saved.empty() ? "None" : std::to_string(saved.size());
-    }
-    if(key=="remoteplay.steam") {
-        const auto runners = openxmb::desktop::discover_runners(openxmb::desktop::runner_options_from_preferences(c.preferences));
+        return saved.empty() ? std::string{"None"} : std::to_string(saved.size());
+    });
+    if(key=="remoteplay.steam") return probe_value(key,[options=openxmb::desktop::runner_options_from_preferences(c.preferences)] {
+        const auto runners = openxmb::desktop::discover_runners(options);
         const bool has_steam = std::ranges::any_of(runners, [](const auto& r){ return r.id == "steam" && bool(r); });
-        return has_steam ? "Available" : "Not Found";
-    }
+        return std::string{has_steam ? "Available" : "Not Found"};
+    });
     if(key=="power.background.fps") return "30";
     if(key=="power.dim"||key=="music.shuffle"||key=="music.repeat"||key=="photo.shuffle"||key=="time.seconds"||key=="power.reduced.motion") return "Off";
     if(key=="startup.coldboot.style"||key=="startup.gameboot.style") return "Standard";
@@ -312,6 +341,7 @@ void show_error(shell* shell,const std::string& message) {
     shell->emplace_overlay<message_overlay>("Settings",message);
 }
 void apply(shell* shell,const std::string& key,const std::string& selected) {
+    refresh_probed_values();
     auto& c=config::CONFIG;auto* window=shell->get_window();
     if(key=="system.clock") {
         if(selected=="Set Manually") shell->emplace_overlay<date_time::date_time_entry_overlay>();
@@ -422,6 +452,7 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
 export void apply_setting(shell* shell,const std::string& key,const std::string& selected) {apply(shell,key,selected);}
 export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
     const auto key=node.action_id.substr(8);const auto title=key;
+    refresh_probed_values();
     if(key=="system.update" || key=="system.update.internet") {shell->start_system_update();return;}
     if(key=="theme.install") {shell->emplace_overlay<text_entry_overlay>("Theme archive or folder","",[shell](std::string path){try {shell->theme_library()->import_theme(std::filesystem::u8path(path));shell->reload_menu();}catch(const std::exception& e){show_error(shell,e.what());}});return;}
     if(key=="theme.preset.save") {shell->emplace_overlay<text_entry_overlay>("Preset name","",[shell](std::string name){try {auto library=shell->theme_library();const auto theme=library->create_custom_theme(name,nlohmann::json::parse(config::CONFIG.shell_snapshot()));library->save_preset(name,theme.id,{});}catch(const std::exception& e){show_error(shell,e.what());}});return;}
