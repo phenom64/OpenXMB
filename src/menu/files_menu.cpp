@@ -606,7 +606,7 @@ namespace menu {
         auto fallback=previews->fallback(icon_for_file(source,info,profile));
         const auto kind=is_photo_file(info)?openxmb::menu_preview::Kind::photo:
             is_video_file(info)?openxmb::menu_preview::Kind::video:openxmb::menu_preview::Kind::music;
-        const auto key=source.string()+"|"+std::to_string(info.modification_time.time_since_epoch().count());
+        const auto key=source.string()+"|"+std::to_string(static_cast<long long>(info.modification_time.time_since_epoch().count()));
         return std::make_unique<media_preview_entry>(info.display_name,previews,std::move(fallback),source,kind,std::move(activate),key);
     }
 
