@@ -223,6 +223,25 @@ void scan(const fs::path& root) {
   require(store.import_games(found) == 2, "images were not imported");
   require(store.import_games(discover_games({library}, options)) == 0, "rescanning duplicated the disc images");
   require(store.games().size() == 2, "library does not hold both images");
+
+  // RPCS3 lists disc images it has booted by their .iso in games.yml; such a
+  // game is found from the registry alone, outside any scanned folder.
+  const auto rpcs3 = root / "rpcs3";
+  const auto elsewhere = root / "Elsewhere";
+  fs::create_directories(elsewhere);
+  ps3.write(elsewhere / "Registered Disc.iso");
+  write_file(rpcs3 / "config" / "games.yml", bytes_of("BLUS30001: " + (elsewhere / "Registered Disc.iso").generic_string() + "\n"));
+  write_file(rpcs3 / "games.yml", bytes_of("BLUS30001: " + (elsewhere / "Registered Disc.iso").generic_string() + "\n"));
+#ifdef _WIN32
+  _putenv_s("RPCS3_DATA_DIR", rpcs3.string().c_str());
+#else
+  setenv("RPCS3_DATA_DIR", rpcs3.c_str(), 1);
+#endif
+  GameDiscoveryOptions registered; registered.installed_steam = false; registered.registered_pcsx2 = false; registered.registered_duckstation = false;
+  const auto listed = discover_games({}, registered);
+  const auto disc = std::ranges::find_if(listed, [&](const auto& entry) { return entry.game.content == elsewhere / "Registered Disc.iso"; });
+  require(disc != listed.end() && disc->game.runner == "rpcs3" && disc->game.title == "Test Disc Game" && disc->game.title_id == "BLUS30001",
+          "a PS3 ISO registered in RPCS3's games.yml must be listed");
 }
 }
 
