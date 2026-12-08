@@ -1544,12 +1544,12 @@ namespace app
             const bool classic_background = config::CONFIG.backgroundType == config::config::background_type::wave;
             const bool use_custom_music_vis = !composited && (gaia_scene || canyon_scene) && music_mix > 0.001F;
             const bool custom_music_vis_opaque = use_custom_music_vis && music_mix >= 0.999F;
-            const bool gameboot_fully_black = std::any_of(overlays.begin(), overlays.end(), [](const auto& overlay) {
-                const auto* gb = dynamic_cast<const app::gameboot_overlay*>(overlay.get());
-                return gb != nullptr && gb->ready_for_handoff();
-            });
+            // The firmware wave keeps drawing while a gameboot is black: the
+            // shell's window can show behind a launched app without the
+            // gameboot over it, and skipping the wave there fell back to the
+            // old procedural wave.
             const bool use_firmware_original =
-                !composited && !custom_music_vis_opaque && !gameboot_fully_black &&
+                !composited && !custom_music_vis_opaque &&
                 (config::CONFIG.backgroundType == config::config::background_type::original || classic_background) &&
                 !flow_scene &&
                 firmware_wave_render && firmware_wave_render->ready() && !firmware_wave_failed;
