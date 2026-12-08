@@ -7,6 +7,7 @@ add_library(openxmb_desktop_core STATIC
   "${PROJECT_SOURCE_DIR}/src/desktop/media_discs.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/steam.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/http.cpp"
+  "${PROJECT_SOURCE_DIR}/src/desktop/subsonic.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/rpcs3_trophies.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/trophy_watch.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/trophy_sound.cpp"
@@ -60,7 +61,7 @@ if(CURL_FOUND)
   target_link_libraries(openxmb_desktop_core PRIVATE CURL::libcurl)
 endif()
 if(OPENXMB_BUILD_NATIVE_TESTS)
-  foreach(_feature IN ITEMS discs memory_cards media_discs steam http rpcs3_trophy trophy_watch trophy_sound rpcs3_session retroachievements async_job youtube libretro_cores steamgriddb discord_presence friends signature updater remote_play)
+  foreach(_feature IN ITEMS discs memory_cards media_discs steam http subsonic rpcs3_trophy trophy_watch trophy_sound rpcs3_session retroachievements async_job youtube libretro_cores steamgriddb discord_presence friends signature updater remote_play)
     add_executable(openxmb_${_feature}_tests "${PROJECT_SOURCE_DIR}/tests/desktop/${_feature}_tests.cpp")
     target_link_libraries(openxmb_${_feature}_tests PRIVATE OpenXMB::DesktopCore)
     set_target_properties(openxmb_${_feature}_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)

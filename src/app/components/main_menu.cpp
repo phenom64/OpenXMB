@@ -2026,7 +2026,7 @@ std::unique_ptr<main_menu::media_scene_state> main_menu::capture_media_scene(men
         node.kind=dynamic_cast<const menu::menu*>(&entry)?openxmb::xmb::NodeKind::menu:openxmb::xmb::NodeKind::media;
         presentation.strings[node.label_key]=entry.get_name();presentation.strings[node.description_key]=entry.get_description();
         root.children.push_back(node.id);const auto id=node.id;presentation.nodes.emplace(id,std::move(node));
-        const auto& stored=presentation.nodes.at(id);state->icons.push_back({stored.icon_ref,&entry.get_icon(),entry.get_glass_icon()});
+        const auto& stored=presentation.nodes.at(id);state->icons.push_back({stored.icon_ref,&entry.get_icon(),entry.get_glass_icon(),entry.preserve_icon_colour()});
     }
     presentation.nodes.emplace("category.settings.media",std::move(root));
     const openxmb::xmb::NavigationRoute route{openxmb::xmb::NavigationLayer::nested_menu,"category.settings.media",selected_item-first};

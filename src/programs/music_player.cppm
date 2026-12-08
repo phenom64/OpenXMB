@@ -222,13 +222,30 @@ public:
       generation_ = state.generation;
       artwork_enabled_ = artwork_enabled;
       if (artwork_enabled && player.queue().current()) {
+        const auto *current = player.queue().current();
         artwork_request_=std::make_shared<openxmb::menu_preview::Request>();
-        artwork_request_->path=player.queue().current()->path;
-        artwork_request_->kind=openxmb::menu_preview::Kind::music;
+        if (!current->artwork.empty()) {
+          artwork_request_->path=current->artwork;
+          artwork_request_->kind=openxmb::menu_preview::Kind::photo;
+        } else {
+          artwork_request_->path=current->path;
+          artwork_request_->kind=openxmb::menu_preview::Kind::music;
+        }
       }
     }
     if(artwork_request_) {
       using openxmb::menu_preview::State;
+      // Remote covers may still be downloading when playback starts. Retry
+      // once the cached image appears instead of showing the fallback forever.
+      if(artwork_request_->state.load(std::memory_order_acquire)==State::failed) {
+        const auto *track=player.queue().current();
+        std::error_code error;
+        if(track && !track->artwork.empty() && std::filesystem::is_regular_file(track->artwork,error) && !error) {
+          artwork_request_=std::make_shared<openxmb::menu_preview::Request>();
+          artwork_request_->path=track->artwork;
+          artwork_request_->kind=openxmb::menu_preview::Kind::photo;
+        }
+      }
       const auto status=artwork_request_->state.load(std::memory_order_acquire);
       if(status==State::idle)artwork_decoder_.enqueue(artwork_request_);
       if(status==State::ready&&!artwork_) {
@@ -272,7 +289,10 @@ public:
       c.text(time_text(state.position)+" / "+time_text(metadata.duration),1418,942,27);
       std::string format=metadata.codec;
       if(const auto* track=player.queue().current()) {
-        format=track->path.extension().string();if(!format.empty()&&format.front()=='.') format.erase(0,1);
+        if(!track->suffix.empty()) format=track->suffix;
+        else {
+          format=track->path.extension().string();if(!format.empty()&&format.front()=='.') format.erase(0,1);
+        }
         std::transform(format.begin(),format.end(),format.begin(),[](unsigned char c){return static_cast<char>(std::tolower(c));});
       }
       if(metadata.codec=="flac"||metadata.codec=="mp3"||metadata.codec=="opus"||metadata.codec=="alac"||metadata.codec=="vorbis") format=metadata.codec;

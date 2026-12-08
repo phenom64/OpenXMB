@@ -24,6 +24,9 @@ struct SettingsSceneIcon {
   std::string_view semantic_id;
   const auroreengine::texture *texture{};
   const auroreengine::texture *glass_texture{};
+  // Artwork (album covers, avatars) keeps its own colours instead of the
+  // theme icon tint.
+  bool preserve_colour{};
 };
 
 struct SettingsSceneRenderOptions {

@@ -10,6 +10,7 @@ module;
 #include "openxmb/desktop/library.hpp"
 #include "openxmb/desktop/runners.hpp"
 #include "openxmb/desktop/remote_play.hpp"
+#include "openxmb/desktop/subsonic.hpp"
 #include "openxmb/desktop/trophy_sound.hpp"
 #include "openxmb/integrations/guide_takeover.hpp"
 #include "openxmb/themes/library.hpp"
@@ -229,6 +230,7 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     if(key=="chat.ptt" || key=="security.browser.lock") { const auto v = c.preference(key); return v.empty() ? "Off" : v; }
     if(key=="security.pin") return c.preference(key).empty() ? "Not Set" : "Set (••••)";
     if(key=="music.crossfade") { const auto v = c.preference(key); return v.empty() ? "Off" : v; }
+    if(key=="music.subsonic.password") return c.preference(key).empty() ? "Not Set" : "Set (••••)";
     if(key=="music.frequency") { const auto v = c.preference(key); return v.empty() ? "48 kHz" : v; }
     const auto saved=c.preference(key);if(!saved.empty()) return saved;
     if(key=="audio.device") return "System Default";
@@ -385,7 +387,7 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
     c.preferences[key]=selected;c.save_config();
     if(key=="theme.sounds")shell->reload_theme_sounds();
     if(key=="audio.trophy.mode"||key=="audio.trophy.file")shell->reload_trophy_sound();
-    if(key=="music.group"||key=="music.sort"||key.ends_with(".folder")) shell->reload_menu();
+    if(key=="music.group"||key=="music.sort"||key.starts_with("music.subsonic.")||key.ends_with(".folder")) shell->reload_menu();
 }
 export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
     const auto key=node.action_id.substr(8);const auto title=key;
@@ -686,6 +688,16 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
         return;
     }
     if(key=="debug.decoder") {const auto& m=openxmb::music::service().snapshot().metadata;show_error(shell,"Music codec: "+m.codec+"\nSample rate: "+std::to_string(m.sample_rate)+" Hz\nChannels: "+std::to_string(m.channels)+"\nVideo decoder details are available in the video player's information display.");return;}
+    if(key=="music.subsonic.test") {
+        openxmb::desktop::subsonic::Client client({config::CONFIG.preference("music.subsonic.server"),
+            config::CONFIG.preference("music.subsonic.username"),config::CONFIG.preference("music.subsonic.password")});
+        std::string error;
+        const auto artists=client.artists(error);
+        if(!error.empty()) show_error(shell,error);
+        else shell->emplace_overlay<message_overlay>("Subsonic Connection",std::string("Connected to ")+
+            config::CONFIG.preference("music.subsonic.server")+"\n"+std::to_string(artists.size())+" artists found.",std::vector<std::string>{"OK"});
+        return;
+    }
     if(key=="input.keyboard"||key=="input.controller") {
         const bool controller=key=="input.controller";
         shell->emplace_overlay<choice_overlay>(::app::detail::localize_ui_choices(std::vector<std::string>{"Left","Right","Up","Down","Confirm","Back","Options","Extra","Restore Defaults"}),0,[shell,controller](unsigned i){
@@ -703,6 +715,6 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
     if(key=="audio.device") {values.push_back("System Default");for(int i=0;i<SDL_GetNumAudioDevices(0);++i) if(auto* name=SDL_GetAudioDeviceName(i,0))values.emplace_back(name);}
     if(key=="chat.mic.device") {values.push_back("System Default");for(int i=0;i<SDL_GetNumAudioDevices(1);++i) if(auto* name=SDL_GetAudioDeviceName(i,1))values.emplace_back(name);}
     if(!values.empty()) {const auto current=value(key,shell);const auto it=std::find(values.begin(),values.end(),current);const auto selected=it==values.end()?0:static_cast<unsigned>(it-values.begin());auto labels=values;for(auto& label:labels)label=key=="audio.device"&&label!="System Default"?label:key=="language"?openxmb::localization::shell_locale::language_label(label):openxmb::localization::shell_locale::translate(label);shell->emplace_overlay<choice_overlay>(labels,selected,[shell,key,values](unsigned i){if(i<values.size())try{apply(shell,key,values[i]);}catch(const std::exception& e){show_error(shell,e.what());}});return;}
-    shell->emplace_overlay<text_entry_overlay>(key=="audio.trophy.file"?"Trophy Sound File":node.id.substr(node.id.find_last_of('.')+1),key=="audio.trophy.file"?config::CONFIG.preference(key):value(key,shell),[shell,key](std::string text){try{apply(shell,key,text);}catch(const std::exception& e){show_error(shell,e.what());}});
+    shell->emplace_overlay<text_entry_overlay>(key=="audio.trophy.file"?"Trophy Sound File":key=="music.subsonic.password"?"Subsonic Password":node.id.substr(node.id.find_last_of('.')+1),key=="audio.trophy.file"?config::CONFIG.preference(key):key=="music.subsonic.password"?std::string{}:value(key,shell),[shell,key](std::string text){try{apply(shell,key,text);}catch(const std::exception& e){show_error(shell,e.what());}});
 }
 }

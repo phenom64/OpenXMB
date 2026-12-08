@@ -29,6 +29,13 @@ enum class Repeat { off, all, one };
 struct QueueEntry {
   std::filesystem::path path;
   std::string title;
+  // Optional metadata for entries that are not local files. Stream entries
+  // carry the server's tags so the player does not need a second HTTP probe.
+  std::string artist, album;
+  std::filesystem::path artwork;
+  std::string suffix;
+  double duration{};
+  bool remote{};
 };
 
 class Queue {
@@ -60,6 +67,9 @@ private:
 
 bool supported_audio(const std::filesystem::path &path);
 bool supported_playlist(const std::filesystem::path &path);
+// True for an HTTP(S) URL held in a path, used by the Subsonic browser for
+// remote stream entries. Remote paths are never resolved against a directory.
+bool remote_stream(const std::filesystem::path &path);
 std::vector<QueueEntry> read_playlist(const std::filesystem::path &path, bool allow_empty = false);
 void write_playlist(const std::filesystem::path &path,
                     const std::vector<QueueEntry> &entries);
