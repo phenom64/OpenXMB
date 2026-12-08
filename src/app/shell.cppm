@@ -503,6 +503,7 @@ namespace app
             sdl::mix::unique_chunk ok_sound;
             sdl::mix::unique_chunk question_sound;
             sdl::mix::unique_chunk error_sound;
+            sdl::mix::unique_chunk options_sound;
             sdl::mix::unique_chunk confirm_sound;
             sdl::mix::unique_chunk cancel_sound;
             sdl::mix::unique_chunk back_sound;

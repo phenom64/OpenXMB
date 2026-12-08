@@ -1418,7 +1418,8 @@ std::filesystem::path config::resolve_sound(const std::filesystem::path& path) c
         name == "NSE.questionMark" ? "options" : name;
     if(auto it = themeSounds.find(semantic); it != themeSounds.end()) return it->second;
     const auto role = name == "ok" ? "cursor" : name == "NSE.ui.Confirm" || name == "confirm" ? "enter" :
-        name == "NSE.ui.Cancel" ? "cancel" : name == "NSE.clicker.Cancel" ? "back" :
+        // Original backs out of menus with the same sound as cancelling.
+        name == "NSE.ui.Cancel" || name == "NSE.clicker.Cancel" ? "cancel" :
         name == "NSE.questionMark" ? "notify" : name == "NSE.ui.Error" ? "error" : std::string_view{name};
     if(auto original = soundscape_sound(role)) return *original;
     return path;

@@ -951,7 +951,9 @@ result main_menu::on_action(action action) {
                 : result::unsupported | result::error_rumble;
         case action::options:
             if(settings_category_active()) return result::success;
-            [[fallthrough]];
+            return activate_current(action)
+                ? result::success | result::options_sound
+                : result::unsupported | result::error_rumble;
         case action::extra:
             return activate_current(action)
                 ? result::success | result::ok_sound
