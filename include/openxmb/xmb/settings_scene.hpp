@@ -30,7 +30,7 @@ struct SettingsSceneMetrics {
   static constexpr double active_label_size = 34.0;
   static constexpr double description_size = 18.0;
   static constexpr double description_offset_y = 32.0;
-  static constexpr double description_line_height = 22.0;
+  static constexpr double description_line_height = 28.0;
   static constexpr double description_right_margin = 200.0;
   static constexpr double inactive_alpha = 0.48;
   static constexpr double focus_alpha = 1.0;

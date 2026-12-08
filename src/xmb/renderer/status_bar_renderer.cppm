@@ -44,6 +44,10 @@ struct ContainedLayout {
   float offset_y{};
   float framebuffer_width{};
   float framebuffer_height{};
+  // Logical width from the canvas's right edge to the screen's: the frame is
+  // open on the right and runs off the screen, so on screens wider than
+  // 16:9 it reaches past the centred canvas to the real edge.
+  float right_bleed{};
 
   [[nodiscard]] float x(float logical_x) const noexcept {
     return (offset_x + logical_x * scale) / framebuffer_width;
@@ -74,6 +78,8 @@ make_layout(const auroreengine::gui_renderer &renderer) noexcept {
           (height - StatusBarMetrics::logical_height * scale) * 0.5F,
       .framebuffer_width = width,
       .framebuffer_height = height,
+      .right_bleed = std::max(0.0F, (width - (width - StatusBarMetrics::logical_width * scale) * 0.5F) / scale -
+                                        StatusBarMetrics::logical_width),
   };
 }
 
@@ -95,7 +101,7 @@ void draw_u_frame(auroreengine::gui_renderer &renderer,
     const auto x = StatusBarMetrics::frame_x + inset;
     const auto y = StatusBarMetrics::frame_y + inset;
     const auto width = StatusBarMetrics::frame_width + 4.0F - inset -
-                       StatusBarMetrics::frame_corner_radius;
+                       StatusBarMetrics::frame_corner_radius + layout.right_bleed;
     const auto height = StatusBarMetrics::frame_height - inset * 2.0F;
     draw_logical_rect(renderer, layout,
                       x + StatusBarMetrics::frame_corner_radius, y, width,
@@ -111,9 +117,9 @@ void draw_u_frame(auroreengine::gui_renderer &renderer,
   }
 
   constexpr auto border_alpha = 0.175F;
-  constexpr auto horizontal_rule_width =
+  const auto horizontal_rule_width =
       StatusBarMetrics::frame_width + 4.0F -
-      StatusBarMetrics::frame_corner_radius;
+      StatusBarMetrics::frame_corner_radius + layout.right_bleed;
   draw_logical_rect(renderer, layout,
                     StatusBarMetrics::frame_x +
                         StatusBarMetrics::frame_corner_radius,
@@ -258,7 +264,7 @@ void StatusBarRenderer::render(auroreengine::gui_renderer &renderer,
 
   if(transparent_frame)draw_u_frame(renderer,layout,opacity);
   else renderer.draw_glass_frame(layout.x(StatusBarMetrics::frame_x),layout.y(StatusBarMetrics::frame_y),
-      layout.height(StatusBarMetrics::frame_width+4.0F),layout.height(StatusBarMetrics::frame_height),opacity);
+      layout.height(StatusBarMetrics::frame_width+4.0F+layout.right_bleed),layout.height(StatusBarMetrics::frame_height),opacity);
 
   const auto text_scale =
       layout.height(StatusBarMetrics::text_size * 2.5F);
