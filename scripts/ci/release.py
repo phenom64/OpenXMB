@@ -108,7 +108,7 @@ def main():
     parser.add_argument('--artifacts', type=Path, default=Path('dist/release'))
     args = parser.parse_args()
     version = (ROOT / 'VERSION').read_text().strip()
-    if not re.fullmatch(r'\d+\.\d+\.\d+-beta\.\d+', version):
+    if not re.fullmatch(r'\d+\.\d+\.\d+-beta\.\d+(\.\d+)?', version):
         raise RuntimeError('Expected a beta release version')
     if args.command == 'gate':
         with Path(os.environ['GITHUB_OUTPUT']).open('a') as handle:

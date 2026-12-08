@@ -99,7 +99,8 @@ def main():
     for key in ['XMB_ASSET_DIR', 'XMB_LOCALE_DIR', 'OPENXMB_CONFIG', 'OPENXMB_DATA_DIR']:
         environment.pop(key, None)
     for relative in ['Play-Regular.ttf', 'catalog/en.json', 'icons/theme/icon_setting.png',
-                     'normalmaps/theme/icon_setting.png', 'sounds/ok.wav']:
+                     'normalmaps/theme/icon_setting.png', 'sounds/ok.wav',
+                     'setup/bar_init.png', 'icons/discs/disc_bd.png']:
         if not (assets / relative).is_file():
             raise RuntimeError('Missing packaged asset: ' + relative)
     locales = app.parent / 'locales' if platform.system() == 'Windows' else assets.parent / 'locale'

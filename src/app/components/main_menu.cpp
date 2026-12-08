@@ -809,8 +809,8 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
 
         std::vector<std::unique_ptr<menu::menu_entry>> top_rows;
         top_rows.push_back(panel_entry("Trophy Collection", "trophies", "theme/icon_trophy.png"));
-        top_rows.push_back(panel_menu("Game Data Utility", asset_directory/"icons/icon_files_folder.png", std::move(utility_children)));
-        top_rows.push_back(tool_entry("Memory Card Utility (PS/PS2)", "memcards", "theme/icon_savedata.png", &menu::tools::memory_cards));
+        top_rows.push_back(panel_menu("Game Data Utility", asset_directory/"icons/discs/icon_gamedata_util.png", std::move(utility_children)));
+        top_rows.push_back(tool_entry("Memory Card Utility (PS/PS2)", "memcards", "discs/icon_memcard_util.png", &menu::tools::memory_cards));
 
         std::vector<openxmb::desktop::Game> games;
         try { games = openxmb::desktop::Library{}.games(); }
@@ -951,7 +951,9 @@ result main_menu::on_action(action action) {
                 : result::unsupported | result::error_rumble;
         case action::options:
             if(settings_category_active()) return result::success;
-            [[fallthrough]];
+            return activate_current(action)
+                ? result::success | result::options_sound
+                : result::unsupported | result::error_rumble;
         case action::extra:
             return activate_current(action)
                 ? result::success | result::ok_sound
@@ -1706,7 +1708,14 @@ void main_menu::render(auroreengine::gui_renderer& renderer) {
         : (in_submenu ? submenu_progress : 1.0 - submenu_progress);
     bool in_submenu_now = in_submenu || partial > 0.0;
 
-    if(settings_catalog)for(const auto& [id,node]:settings_catalog->nodes)if(node.action_id.starts_with("desktop."))settings_value_labels[id]=desktop_settings::display_value(node.action_id.substr(8),xmb);
+    // Every Settings value is read and translated four times a second rather
+    // than every frame, and only while Settings is the column shown (the tree
+    // is hundreds of rows); arriving there reads them at once.
+    if(selected!=settings_category_index)settings_values_read={};
+    else if(settings_catalog&&(now-settings_values_read>=std::chrono::milliseconds{250}||settings_values_generation!=desktop_settings::settings_generation())) {
+        settings_values_read=now;settings_values_generation=desktop_settings::settings_generation();
+        for(const auto& [id,node]:settings_catalog->nodes)if(node.action_id.starts_with("desktop."))settings_value_labels[id]=desktop_settings::display_value(node.action_id.substr(8),xmb);
+    }
     render_crossbar(renderer, now);
     if(!in_submenu_now)render_options_hint(renderer, now);
     if(settings_category_active()) {

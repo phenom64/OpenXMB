@@ -1018,7 +1018,18 @@ GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, Game
   if(options.registered_rpcs3) for (const auto &path : rpcs3_registered_paths(options.rpcs3_executable)) {
     if (++examined > 10000) throw std::runtime_error("Game scan exceeded 10000 entries; choose narrower roots");
     Game found;
-    try { found = import_rpcs3_game(path,options.rpcs3_executable); } catch (const std::exception &) { continue; }
+    try {
+      // RPCS3 registers disc images by their .iso as well as folders; read
+      // those from the image itself, as a scanned PS3 .iso is.
+      std::error_code error;
+      if (lower(path.extension().string()) == ".iso" && fs::is_regular_file(path, error)) {
+        const auto identity = identify_disc_image(path);
+        if (!identity || identity->system != DiscSystem::ps3) continue;
+        found = disc_image_game(path, *identity, default_data_root() / "disc-media");
+      } else {
+        found = import_rpcs3_game(path,options.rpcs3_executable);
+      }
+    } catch (const std::exception &) { continue; }
     accept(std::move(found));
   }
   auto roots = configured_roots;

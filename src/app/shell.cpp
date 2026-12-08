@@ -62,6 +62,7 @@ module;
 
 #include <glm/vec2.hpp>
 
+#include "openxmb/xmb/earth_geometry.hpp"
 #include "openxmb/xmb/boot_pack.hpp"
 #include "openxmb/xmb/boot_timeline.hpp"
 #include "openxmb/xmb/gameboot_logo.hpp"
@@ -127,7 +128,6 @@ import sdl2;
 import openxmb.config;
 import openxmb.constants;
 import openxmb.render;
-import openxmb.debug;
 import openxmb.utils;
 import openxmb.xmb.captured_wave_renderer;
 import openxmb.xmb.canyon_visualizer;
@@ -137,6 +137,7 @@ import openxmb.xmb.firmware_wave_renderer;
 import openxmb.xmb.gaia_visualizer;
 import openxmb.xmb.monthly_background_renderer;
 import :startup_overlay;
+import :passcode_entry;
 import :message_overlay;
 import :progress_overlay;
 import :programs;
@@ -372,7 +373,12 @@ namespace app
         std::unique_ptr<openxmb::desktop::social::FriendsService> friends;
         std::chrono::steady_clock::time_point friends_checked_at{};
         std::optional<std::string> steam_user;
+        std::filesystem::path friends_cache;
+        bool steam_user_known=false;
         std::chrono::steady_clock::time_point steam_user_checked_at{};
+        // The signed-in Steam user and the profile's friends cache, read from
+        // disk on a worker once a minute.
+        std::future<std::pair<std::optional<std::string>,std::filesystem::path>> steam_user_lookup;
     };
     struct shell::theme_state {
         std::shared_ptr<openxmb::themes::ThemeLibrary> library;
@@ -385,14 +391,23 @@ namespace app
     };
 
     namespace {
-        std::optional<openxmb::setup::CivilTime> shell_civil_time() {
+        // OpenXMB's own clock: the computer's, unless the time was set by hand.
+        std::chrono::system_clock::time_point shell_instant() {
             auto now=openxmb::xmb::wall_clock_now();
+            if(!config::CONFIG.preference("system.timezone").empty()&&!config::CONFIG.enabled("system.clock.automatic"))
+                now+=std::chrono::seconds{static_cast<std::int64_t>(std::clamp(config::CONFIG.number("system.clock.offset-seconds",0),-6311433600.0,6311433600.0))};
+            return now;
+        }
+        std::optional<openxmb::setup::CivilTime> shell_civil_time() {
+            const auto now=shell_instant();
             const auto zone_id=config::CONFIG.preference("system.timezone");
             if(!zone_id.empty()) {
-                if(!config::CONFIG.enabled("system.clock.automatic"))
-                    now+=std::chrono::seconds{static_cast<std::int64_t>(std::clamp(config::CONFIG.number("system.clock.offset-seconds",0),-6311433600.0,6311433600.0))};
-                const openxmb::setup::Zone zone{zone_id,{},static_cast<int>(std::clamp(config::CONFIG.number("system.timezone.standard-minutes",0),-720.0,840.0)),true,true};
-                return openxmb::setup::local_time(zone,now,config::CONFIG.enabled("system.timezone.daylight"));
+                // Daylight Saving: "On" follows the zone's rules, "Summer"
+                // keeps summer time (an hour ahead) and "Off" winter time.
+                const auto daylight=config::CONFIG.preference("system.timezone.daylight","On");
+                const int standard=static_cast<int>(std::clamp(config::CONFIG.number("system.timezone.standard-minutes",0),-720.0,840.0));
+                const openxmb::setup::Zone zone{zone_id,{},standard+(daylight=="Summer"?60:0),true,true};
+                return openxmb::setup::local_time(zone,now,daylight=="On");
             }
             const auto raw=std::chrono::system_clock::to_time_t(now);
             std::tm local{};
@@ -640,7 +655,7 @@ namespace app
         // Noninteractive captures must not consume a controller used by a
         // separate visible preview. Harness events are dispatched explicitly.
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,win->config.headless?"0":"1");
-        initial_setup_active=(!win->config.headless&&config::CONFIG.initialSetupRequired)||
+        initial_setup_active=((!win->config.headless||config::CONFIG.freshSession)&&config::CONFIG.initialSetupRequired)||
             std::getenv("OPENXMB_SETUP_PAGE")||truthy_environment_flag("OPENXMB_FORCE_SETUP");
         font_render = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, device, allocator, win->swapchainExtent, win->gpuFeatures);
         try {
@@ -798,7 +813,7 @@ namespace app
         config::CONFIG.addCallback("vsync", [this](const std::string&){
             spdlog::info("VSync changed to {}", config::CONFIG.preferredPresentMode == vk::PresentModeKHR::eFifoRelaxed ? "on" : "off");
             win->config.preferredPresentMode = config::CONFIG.preferredPresentMode;
-            win->recreateSwapchain();
+            request_swapchain_rebuild();
         });
 
         reload_background();
@@ -944,6 +959,13 @@ namespace app
             load_sound_multi(confirm_sound,  {"NSE.ui.Confirm.wav",   "NSE.ui.Confirm.ogg"});
             load_sound_multi(cancel_sound,   {"NSE.ui.Cancel.wav",    "NSE.ui.Cancel.ogg"});
             load_sound_multi(back_sound,     {"NSE.clicker.Cancel.wav","NSE.clicker.Cancel.ogg"});
+            // Only the Original soundscape has an error notification; with
+            // Classic, errors open with the ordinary question sound.
+            if(const auto error_file=config::CONFIG.soundscape_sound("error"))
+                error_sound=sdl::mix::unique_chunk{sdl::mix::LoadWAV(error_file->string().c_str())};
+            // Triangle's options panel: Original's own sound, else the cursor's.
+            if(const auto options_file=config::CONFIG.soundscape_sound("options"))
+                options_sound=sdl::mix::unique_chunk{sdl::mix::LoadWAV(options_file->string().c_str())};
         }
 
         reload_button_icons();
@@ -953,10 +975,11 @@ namespace app
             config::CONFIG.asset_directory/"icons/icon_cursor.png",
             config::CONFIG.asset_directory/"icons/icon_category_settings.png"));
 
+        app::migrate_legacy_passcode();
         // Push startup splash overlay (plays jingle, fades text). Headless
         // runs keep their settled-scene default unless visual verification
         // explicitly opts into the real boot overlay.
-        if((!win->config.headless && config::CONFIG.initialSetupRequired) ||
+        if(((!win->config.headless || config::CONFIG.freshSession) && config::CONFIG.initialSetupRequired) ||
            std::getenv("OPENXMB_SETUP_PAGE") || truthy_environment_flag("OPENXMB_FORCE_SETUP")) {
             begin_initial_setup();
         } else if(win->config.headless && truthy_environment_flag("OPENXMB_HEADLESS_GAMEBOOT")) {
@@ -974,6 +997,10 @@ namespace app
         } else if(!win->config.headless || force_headless_startup_overlay()) {
             shader_time_zero = std::chrono::steady_clock::now();
             startup_timeline.reset();
+            // The sign-in screen appears when the intro would reveal the
+            // XMB (see tick), not before: nothing of it shows during the
+            // coldboot, and the XMB never appears ahead of it.
+            signin_pending = app::sign_in_locked() && (!win->config.headless || truthy_environment_flag("OPENXMB_FORCE_SIGNIN"));
             emplace_overlay<app::startup_overlay>();
         }
         reload_trophy_sound();
@@ -1406,7 +1433,24 @@ namespace app
             const bool reactive_scene=preview_scene||std::any_of(overlays.begin(),overlays.end(),[](const auto& overlay){return overlay->music_reactive();});
             const std::string visualizer_pref=preview_vis.value_or(config::CONFIG.preference("music.visualizer","Wave"));
             const bool vis_or_fading = reactive_scene || procedural_wave_render->music_mix() > 0.001F;
-            if(vis_or_fading && visualizer_pref=="Gaia" && gaia_visualizer && !gaia_visualizer->ready() && !gaia_visualizer_failed) {
+            // The Time Zone globe: through black from the background to the
+            // Earth over ~1.1 s, gliding between places as the zone changes.
+            {
+                const auto stepped=std::chrono::steady_clock::now();
+                const float dt=globe.stepped==std::chrono::steady_clock::time_point{}?0.0F
+                    :std::clamp(std::chrono::duration<float>(stepped-globe.stepped).count(),0.0F,0.1F);
+                globe.stepped=stepped;
+                const bool reduced=config::CONFIG.enabled("power.reduced.motion",false);
+                const float goal=globe.target?1.0F:0.0F;
+                const float step=reduced?1.0F:dt/(globe.target?1.1F:1.4F);
+                globe.mix=goal>globe.mix?std::min(goal,globe.mix+step):std::max(goal,globe.mix-step);
+                if(globe.target) {
+                    if(!globe.placed||reduced||globe.mix<0.4F) {globe.shown=*globe.target;globe.placed=true;}
+                    else globe.shown=openxmb::xmb::approach(globe.shown,*globe.target,1.0-std::exp(-static_cast<double>(dt)*4.5));
+                } else if(globe.mix<=0.0F) globe.placed=false;
+            }
+            const bool globe_wanted=globe.target||globe.mix>0.0F;
+            if((globe_wanted||(vis_or_fading && visualizer_pref=="Gaia")) && gaia_visualizer && !gaia_visualizer->ready() && !gaia_visualizer_failed) {
                 try {
                     gaia_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
                 } catch(const std::exception& error) {
@@ -1415,6 +1459,12 @@ namespace app
                 }
             }
             const bool gaia_scene=vis_or_fading&&visualizer_pref=="Gaia"&&gaia_visualizer&&gaia_visualizer->ready()&&!gaia_visualizer_failed;
+            const bool globe_scene=globe_wanted&&gaia_visualizer&&gaia_visualizer->ready()&&!gaia_visualizer_failed;
+            const float globe_black=globe_scene?std::clamp(globe.mix/0.45F,0.0F,1.0F):0.0F;
+            const float globe_earth=globe_scene?std::clamp((globe.mix-0.4F)/0.6F,0.0F,1.0F):0.0F;
+            const auto ease=[](float v){return v*v*(3.0F-2.0F*v);};
+            // The wave keeps running beneath the globe: stopping it while
+            // covered made it restart its own fade on the way back.
             const bool canyon_scene=vis_or_fading&&(visualizer_pref=="Canyon"||visualizer_pref=="Flow")&&canyon_visualizer&&canyon_visualizer->ready()&&!canyon_visualizer_failed;
             const bool music_vis_off=reactive_scene&&visualizer_pref=="Off";
             const bool flow_scene=false;
@@ -1499,12 +1549,12 @@ namespace app
             const bool classic_background = config::CONFIG.backgroundType == config::config::background_type::wave;
             const bool use_custom_music_vis = !composited && (gaia_scene || canyon_scene) && music_mix > 0.001F;
             const bool custom_music_vis_opaque = use_custom_music_vis && music_mix >= 0.999F;
-            const bool gameboot_fully_black = std::any_of(overlays.begin(), overlays.end(), [](const auto& overlay) {
-                const auto* gb = dynamic_cast<const app::gameboot_overlay*>(overlay.get());
-                return gb != nullptr && gb->ready_for_handoff();
-            });
+            // The firmware wave keeps drawing while a gameboot is black: the
+            // shell's window can show behind a launched app without the
+            // gameboot over it, and skipping the wave there fell back to the
+            // old procedural wave.
             const bool use_firmware_original =
-                !composited && !custom_music_vis_opaque && !gameboot_fully_black &&
+                !composited && !custom_music_vis_opaque &&
                 (config::CONFIG.backgroundType == config::config::background_type::original || classic_background) &&
                 !flow_scene &&
                 firmware_wave_render && firmware_wave_render->ready() && !firmware_wave_failed;
@@ -1698,7 +1748,7 @@ namespace app
                 if(fw_input.use_scene_override) glass_scene_icons = fw_input.scene_override.icons;
                 firmware_wave_render->prerender(commandBuffer, frame, fw_input);
             }
-            if(!composited && gaia_scene) {
+            if(!composited && (gaia_scene || globe_scene)) {
                 gaia_visualizer->ensure_uploaded(commandBuffer);
             }
             std::array<vk::ClearValue, 3> background_clears{color, color, color};
@@ -1823,6 +1873,20 @@ namespace app
                     for(const auto& v:draw.vertices) vertices.push_back({{v.x,v.y,v.z,v.w},{v.u,v.v},{v.color[0],v.color[1],v.color[2],v.color[3]}});
                     theme_gui.draw_textured_triangles(*it->second,vertices,draw.additive,draw.depth);
                 }
+            }
+            if(globe_scene && !composited && globe_black>0.001F) {
+                openxmb::xmb::GaiaRenderInput gi{};
+                gi.time_seconds = config::CONFIG.enabled("power.reduced.motion", false) ? 0.0 : launch_seconds;
+                gi.fade_alpha = ease(globe_black);
+                gi.exposure_scale = ease(globe_earth);
+                openxmb::xmb::GaiaGeoView geo{};
+                geo.focus = openxmb::xmb::earth_direction(globe.shown);
+                geo.sun = openxmb::xmb::earth_direction(openxmb::xmb::subsolar_point(shell_instant()));
+                // The value list sits on the right; the place sits left of it.
+                geo.screen_x = -0.36F;
+                gi.geo = geo;
+                gi.extent = win->swapchainExtent;
+                gaia_visualizer->render(commandBuffer, backgroundRenderPass.get(), gi);
             }
             if(games->presentation && !composited) {
                 gui_renderer game_gui(commandBuffer,frame,backgroundRenderPass.get(),win->swapchainExtent,font_render.get(),image_render.get(),simple_render.get());
@@ -2403,21 +2467,6 @@ namespace app
                 openxmb::xmb::FirmwareGlassIconRenderer::set_active(nullptr);
             }
 
-            // Interface/FX debug overlays: draw font atlas for verification
-            if(openxmb::debug::interfacefx_debug) {
-                const auroreengine::texture* atlas = font_render->get_atlas();
-                if(atlas && atlas->loaded) {
-                    if(!openxmb::debug::interfacefx_debug_once_atlas_logged) {
-                        spdlog::info("[InterfaceFXDEBUG] Font atlas: {}x{}", atlas->width, atlas->height);
-                        openxmb::debug::interfacefx_debug_once_atlas_logged = true;
-                    }
-                    int dw = std::min(256, atlas->width);
-                    int dh = std::min(256, atlas->height);
-                    ctx.draw_image_sized(*atlas, 0.02f, 0.02f, dw, dh);
-                }
-                // Text probe: ensure font rendering path emits visible geometry
-                ctx.draw_text("InterfaceFX TEXT PROBE: The quick brown fox jumps over the lazy dog.", 0.02f, 0.14f, 0.06f, glm::vec4(1.0f, 1.0f, 0.0f, 1.0f));
-            }
             if(!background_only) {
                 render_gui(ctx);
             }
@@ -2433,6 +2482,23 @@ namespace app
         vk::PipelineStageFlags waitFlags = vk::PipelineStageFlagBits::eColorAttachmentOutput;
         vk::SubmitInfo submit_info(imageAvailable, waitFlags, commandBuffer, renderFinished);
         submit_graphics(submit_info, fence);
+        // This frame was recorded against the current swapchain; a rebuild
+        // asked for while recording it happens before the next acquire.
+        if(std::exchange(swapchain_rebuild_pending, false)) {
+            if(const auto samples = std::exchange(pending_sample_count, std::nullopt)) win->config.sampleCount = *samples;
+            win->swapchainDirty = true;
+        }
+    }
+
+    void shell::request_swapchain_rebuild(std::optional<vk::SampleCountFlagBits> samples) {
+        if(win->config.headless || win->config.workaround_no_swapchain) {
+            win->waitIdle();
+            if(samples) win->config.sampleCount = *samples;
+            win->recreateSwapchain();
+            return;
+        }
+        if(samples) pending_sample_count = samples;
+        swapchain_rebuild_pending = true;
     }
 
     void shell::render_gui(gui_renderer& renderer) {
@@ -2897,9 +2963,15 @@ namespace app
     struct render_ps2_intro_job {
         resource_loader* loader;
         std::vector<std::shared_ptr<texture>> frames;
+        std::shared_ptr<texture> wordmark;
         openxmb::xmb::Ps2LogoScreenFit fit;
+        std::uint32_t width{}, height{};
+        float wordmark_width{}, wordmark_height{};
         std::filesystem::path pcsx2;
+        std::shared_ptr<std::atomic<bool>> done;
         void operator()() const {
+            // Tells the gameboot to stop waiting for the frames, loaded or not.
+            struct mark_done { const std::shared_ptr<std::atomic<bool>>& flag; ~mark_done() { if(flag) flag->store(true, std::memory_order_release); } } finish{done};
             try {
                 const auto dirs = openxmb::desktop::pcsx2_data_directories(pcsx2);
                 const auto bios_path = openxmb::xmb::find_ps2_bios(dirs);
@@ -2915,10 +2987,24 @@ namespace app
                     spdlog::warn("PS2 gameboot: no logo animation in {}", bios_path->filename().string());
                     return;
                 }
+                const auto render_start = std::chrono::steady_clock::now();
                 auto rendered = std::make_shared<openxmb::xmb::Ps2LogoIntroFrames>(
-                    openxmb::xmb::render_ps2_logo_intro(*vectors, fit, openxmb::xmb::kPs2IntroWidth, openxmb::xmb::kPs2IntroHeight));
-                if(rendered->frames.size() != frames.size()) return;
+                    openxmb::xmb::render_ps2_logo_intro(*vectors, fit, width, height));
+                spdlog::info("PS2 gameboot intro rendered at {}x{} in {} ms", rendered->width, rendered->height,
+                    std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - render_start).count());
                 std::vector<std::future<void>> uploads;
+                // The wordmark first: it replaces the disc's logo image, which
+                // stays on screen until this texture has loaded.
+                auto word = std::make_shared<openxmb::xmb::Ps2WordmarkImage>(
+                    openxmb::xmb::render_ps2_wordmark(*vectors, wordmark_width, wordmark_height));
+                if(wordmark && word->width == wordmark->width && word->height == wordmark->height)
+                    uploads.push_back(loader->loadTexture(wordmark.get(), [word](std::uint8_t* dst, std::size_t cap) {
+                        std::memcpy(dst, word->rgba.data(), std::min(cap, word->rgba.size()));
+                    }));
+                if(rendered->frames.size() != frames.size()) {
+                    for(auto& upload : uploads) upload.wait();
+                    return;
+                }
                 for(std::size_t i = 0; i < frames.size(); ++i)
                     uploads.push_back(loader->loadTexture(frames[i].get(), [rendered, i](std::uint8_t* dst, std::size_t cap) {
                         std::memcpy(dst, rendered->frames[i].data(), std::min(cap, rendered->frames[i].size()));
@@ -2941,6 +3027,8 @@ namespace app
             {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()});
         std::shared_ptr<texture> logo;
         std::vector<std::shared_ptr<texture>> intro;
+        std::shared_ptr<texture> ps2_wordmark;
+        std::shared_ptr<std::atomic<bool>> ps2_intro_done;
         if(brand == openxmb::xmb::GamebootBrand::ps3) {
             logo = ensure_ps3_gameboot_logo(rpcs3_hint);
         } else if(brand == openxmb::xmb::GamebootBrand::ps2_native && !content_path.empty() && loader) {
@@ -2955,11 +3043,23 @@ namespace app
                     const bool pal = decoded->height > 264U;
                     const openxmb::xmb::Ps2LogoScreenFit fit = pal ? openxmb::xmb::Ps2LogoScreenFit{0.621F, 0.138F}
                                                                    : openxmb::xmb::Ps2LogoScreenFit{0.6135F, 0.121F};
+                    // Both are drawn from the BIOS vectors at the screen's own
+                    // resolution: the intro frames up to 1080 lines, the wordmark
+                    // pixel for pixel (see ps2_logo_intro.hpp).
+                    const std::uint32_t screen_height = std::max(1U, win->swapchainExtent.height);
+                    const std::uint32_t intro_w = openxmb::xmb::ps2_intro_width(screen_height), intro_h = openxmb::xmb::ps2_intro_height(screen_height);
                     for(std::size_t i = 0; i < openxmb::xmb::kPs2IntroFrameCount; ++i)
-                        intro.push_back(std::make_shared<texture>(device, allocator, openxmb::xmb::kPs2IntroWidth, openxmb::xmb::kPs2IntroHeight));
+                        intro.push_back(std::make_shared<texture>(device, allocator, intro_w, intro_h));
+                    const float picture = static_cast<float>(screen_height) * (4.0F / 3.0F);
+                    const float word_w = picture * fit.ink_width, word_h = static_cast<float>(screen_height) * fit.ink_height;
+                    ps2_wordmark = std::make_shared<texture>(device, allocator,
+                        static_cast<std::uint32_t>(std::ceil(word_w)) + 2 * openxmb::xmb::kPs2WordmarkPad,
+                        static_cast<std::uint32_t>(std::ceil(word_h)) + 2 * openxmb::xmb::kPs2WordmarkPad);
                     const std::string pcsx2_pref = config::CONFIG.preference("runner.pcsx2.path");
                     ps2GamebootIntroReady = std::async(std::launch::async, render_ps2_intro_job{
-                        loader, intro, fit, std::filesystem::path(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end()))});
+                        loader, intro, ps2_wordmark, fit, intro_w, intro_h, word_w, word_h,
+                        std::filesystem::path(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end())),
+                        ps2_intro_done = std::make_shared<std::atomic<bool>>(false)});
                     auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
                     auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
                     ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
@@ -2991,13 +3091,12 @@ namespace app
                 spdlog::warn("Custom gameboot logo load failed ({}): {}", pack.logo_path.string(), error.what());
             }
         }
-        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(intro));
+        emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(intro),
+                                               std::move(ps2_wordmark), std::move(ps2_intro_done));
     }
 
-    std::vector<openxmb::desktop::Game> shell::inserted_discs() const {
-        std::vector<openxmb::desktop::Game> result;
-        for(const auto& disc:games->discs) result.push_back(disc.game);
-        return result;
+    std::vector<openxmb::desktop::InsertedDisc> shell::inserted_discs() const {
+        return games->discs;
     }
 
     void shell::eject_game_disc(const openxmb::desktop::Game& game) {
@@ -3098,7 +3197,7 @@ namespace app
 
     void shell::open_youtube() {
         openxmb::desktop::YoutubeDetectionOptions options;
-        options.data_root=openxmb::desktop::default_data_root();
+        options.data_root=openxmb::desktop::default_data_root();options.search_defaults=!config::CONFIG.freshSession;
         const auto override=config::CONFIG.preference("youtube.executable");
         if(!override.empty())options.executable_override=std::filesystem::u8path(override);
         const auto detected=openxmb::desktop::detect_youtube(options);
@@ -3191,13 +3290,38 @@ namespace app
         offer_libretro_cores(names,"Refresh the cores OpenXMB downloaded earlier to their latest builds.");
     }
     void shell::show_youtube_information() {
-        openxmb::desktop::YoutubeDetectionOptions options;options.data_root=openxmb::desktop::default_data_root();
+        openxmb::desktop::YoutubeDetectionOptions options;options.data_root=openxmb::desktop::default_data_root();options.search_defaults=!config::CONFIG.freshSession;
         const auto override=config::CONFIG.preference("youtube.executable");if(!override.empty())options.executable_override=std::filesystem::u8path(override);
         const auto detected=openxmb::desktop::detect_youtube(options);
         auto text=std::string(openxmb::desktop::youtube_information);
         if(detected)text+="\nVersion: "+(detected.value->version.empty()?std::string{"Unknown"}:detected.value->version);
         else text+="\nNot installed";
         emplace_overlay<app::message_overlay>("YouTube",text,std::vector<std::string>{"OK"});
+    }
+
+    bool shell::shell_obscured() const {
+        if(win->config.headless)return false;
+        if(SDL_GetWindowFlags(win->win.get())&(SDL_WINDOW_MINIMIZED|SDL_WINDOW_HIDDEN))return true;
+#ifdef _WIN32
+        if(!games->shell_handle)return !input_focused();
+        const auto self=reinterpret_cast<HWND>(games->shell_handle);
+        const HWND front=GetForegroundWindow();
+        if(!front||front==self||IsIconic(front)||!IsWindowVisible(front))return false;
+        // The desktop and taskbar sit behind everything when focused.
+        std::array<char,32> cls{};
+        GetClassNameA(front,cls.data(),static_cast<int>(cls.size()));
+        for(const std::string_view behind:{"Progman","WorkerW","Shell_TrayWnd","Shell_SecondaryTrayWnd"})
+            if(behind==cls.data())return false;
+        RECT ours{},theirs{},overlap{};
+        if(!GetWindowRect(self,&ours)||!GetWindowRect(front,&theirs))return false;
+        if(!IntersectRect(&overlap,&ours,&theirs))return false;
+        const auto area=[](const RECT& r){return static_cast<long long>(r.right-r.left)*(r.bottom-r.top);};
+        // Mostly covered counts as hidden; a dialog or terminal over part
+        // of the XMB leaves the rest of it on screen and animating.
+        return area(ours)>0&&area(overlap)*10>=area(ours)*9;
+#else
+        return !input_focused();
+#endif
     }
 
     bool shell::input_focused() const {
@@ -3520,6 +3644,7 @@ namespace app
             games->youtube_update_checked = true;
             openxmb::desktop::YoutubeDetectionOptions options;
             options.data_root = openxmb::desktop::default_data_root();
+            options.search_defaults = !config::CONFIG.freshSession;
             if(const auto detected = openxmb::desktop::detect_youtube(options);
                detected && detected.value->managed && !detected.value->version.empty() &&
                openxmb::desktop::youtube_arch() != openxmb::desktop::YoutubeArch::unknown) {
@@ -4198,9 +4323,21 @@ namespace app
         const auto now=std::chrono::steady_clock::now();
         if(now<games->friends_checked_at)return;
         games->friends_checked_at=now+std::chrono::seconds(2);
-        if(now>=games->steam_user_checked_at) {
-            games->steam_user=openxmb::desktop::steam_signed_in_user();
+        if(games->steam_user_lookup.valid()&&games->steam_user_lookup.wait_for(std::chrono::seconds{0})==std::future_status::ready) {
+            try {std::tie(games->steam_user,games->friends_cache)=games->steam_user_lookup.get();} catch(...) {}
+            games->steam_user_known=true;
+        }
+        if(now>=games->steam_user_checked_at&&!games->steam_user_lookup.valid()) {
             games->steam_user_checked_at=now+std::chrono::minutes(1);
+            games->steam_user_lookup=std::async(std::launch::async,[] {
+                std::pair<std::optional<std::string>,std::filesystem::path> found;
+                try {found.first=openxmb::desktop::steam_signed_in_user();} catch(...) {}
+                try {
+                    openxmb::desktop::Library library;
+                    found.second=library.root()/"cache"/"friends"/library.active_profile().id;
+                } catch(...) {}
+                return found;
+            });
         }
         const auto variable=config::CONFIG.preference("social.steam.key_env","STEAM_WEB_API_KEY");
         std::string key;
@@ -4237,13 +4374,15 @@ namespace app
                 games->friends=std::make_unique<openxmb::desktop::social::FriendsService>();
             }
         }
+        if(!games->steam_user_known&&!(fixture&&*fixture)) {
+            // Look again on the next frame rather than in two seconds.
+            games->friends_checked_at=now;
+            return;
+        }
         openxmb::desktop::social::FriendsConfig wanted;
         wanted.api_key=fixture&&*fixture?std::string("fixture"):std::move(key);
         wanted.steam_id=fixture&&*fixture?std::string("76561190000000000"):games->steam_user.value_or(std::string{});
-        try {
-            openxmb::desktop::Library library;
-            wanted.cache=library.root()/"cache"/"friends"/library.active_profile().id;
-        } catch(...) {}
+        wanted.cache=games->friends_cache;
         games->friends->configure(std::move(wanted));
         // Notifications: social.notifications is All, Messages Only or Off;
         // social.notifications.in_game Off holds them back while playing.
@@ -4489,11 +4628,19 @@ namespace app
                 openxmb::desktop::Library current;
                 if(current.root()==games->discovery_root && current.active_profile().id==games->discovery_profile &&
                    configured_runner==games->discovery_runner_path) {
-                    if(!found.empty()) {static_cast<void>(current.import_games(found));queue_menu_reload();}
+                    // Rebuild the menu only when the scan changed the library:
+                    // a rebuild reloads every column, and most scans find the
+                    // games already listed.
+                    if(!found.empty()) {
+                        const auto before=current.games();
+                        static_cast<void>(current.import_games(found));
+                        if(current.games()!=before)queue_menu_reload();
+                    }
                 } else games->discovery_started=false;
             } catch(const std::exception& error) { spdlog::warn("Automatic game discovery: {}",error.what()); }
         }
-        if(!games->discovery_started && !win->config.headless) {
+        if(!games->discovery_started && !win->config.headless &&
+           config::CONFIG.preference("games.discovery.automatic","On")!="Off") {
             try {
                 openxmb::desktop::Library current;
                 games->discovery_root=current.root(); games->discovery_profile=current.active_profile().id;
@@ -4515,12 +4662,29 @@ namespace app
         load(confirm_sound,{"NSE.ui.Confirm.wav","NSE.ui.Confirm.ogg","confirm.wav"});
         load(cancel_sound,{"NSE.ui.Cancel.wav","NSE.ui.Cancel.ogg","cancel.wav"});
         load(back_sound,{"NSE.clicker.Cancel.wav","NSE.clicker.Cancel.ogg","back.wav"});
+        load(question_sound,{"NSE.questionMark.wav","NSE.questionMark.ogg"});
+        const auto error_file=config::CONFIG.soundscape_sound("error");
+        error_sound=error_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(error_file->string().c_str())}:sdl::mix::unique_chunk{};
+            {const auto options_file=config::CONFIG.soundscape_sound("options");
+             options_sound=options_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(options_file->string().c_str())}:sdl::mix::unique_chunk{};}
     }
     void shell::reload_trophy_sound() {
         const auto result=games->trophy_sound.configure({config::CONFIG.preference("audio.trophy.mode","Off")=="User-supplied",
             config::CONFIG.preference("audio.trophy.file"),game_state::audio_percent("audio.master"),game_state::audio_percent("audio.effects")});
         if(result.status!=openxmb::desktop::TrophySound::CueStatus::off&&!result.ok())
             spdlog::warn("Trophy sound unavailable: {}",openxmb::desktop::TrophySound::describe(result.status));
+    }
+    namespace {
+        // Sound Settings > Audio Output Channels. Automatic mixes for the
+        // speakers the output reports (as Windows' speaker setup says).
+        int wanted_audio_channels(const std::string& device) {
+            const auto mode=config::CONFIG.preference("audio.channels","Automatic");
+            if(mode=="Mono")return 1;
+            if(mode=="Stereo")return 2;
+            if(mode=="5.1 Surround")return 6;
+            if(mode=="7.1 Surround")return 8;
+            return openxmb::music::output_channels(device);
+        }
     }
     bool shell::set_audio_device(const std::string& name) {
         // Settings is reached after closing foreground playback; retire the
@@ -4530,9 +4694,12 @@ namespace app
         video_background_render.reset();
         #endif
         games->trophy_sound.device_will_close();
-        const bool changed=openxmb::music::service().set_output_device(name);
+        const int channels=wanted_audio_channels(name);
+        const bool changed=openxmb::music::service().set_output_device(name,channels);
         static_cast<void>(games->trophy_sound.prepare());
-        if(changed)active_audio_device=name;
+        if(changed) {active_audio_device=name;active_audio_channels=channels;}
+        // Loaded sounds were converted to the old output's layout.
+        if(fixed_components_loaded)reload_theme_sounds();
         #if OPENXMB_ENABLE_VIDEO_PLAYER
         video_background_render=std::make_unique<render::video_background>(device,allocator,win);
         video_background_render->preload({backgroundRenderPass.get()},win->config.sampleCount,win->pipelineCache.get());
@@ -4560,7 +4727,7 @@ namespace app
         } else if(name == "remoteplay") {
             open_remote_play();
         } else if(name == "browser") {
-            emplace_overlay<programs::integration_center>(name, *loader);
+            open_browser_url({});
         } else {
             // Every other tool is a nested XMB list in its category.
             const auto tool = name == "runners" ? std::string("games") : name == "libretro" ? std::string("emulation") :
@@ -4569,7 +4736,14 @@ namespace app
         }
     }
     void shell::open_browser_url(const std::string& url) {
-        emplace_overlay<programs::integration_center>("browser", *loader, url);
+        const auto open=[this,url] {
+            if(url.empty())emplace_overlay<programs::integration_center>("browser", *loader);
+            else emplace_overlay<programs::integration_center>("browser", *loader, url);
+        };
+        // Internet Browser Start Control (PS3 Security Settings).
+        if(config::CONFIG.preference("security.browser.lock","Off")=="On")
+            app::require_passcode(this,"Enter the passcode to start the Internet Browser.",open);
+        else open();
     }
 
     void shell::open_remote_play() {
@@ -4595,7 +4769,7 @@ namespace app
         // acquires a swapchain image. Rebuild here, never inside render/tick.
             if(win->config.sampleCount!=config::CONFIG.sampleCount) {
                 const auto supported=win->physicalDevice.getProperties().limits.framebufferColorSampleCounts;
-                if(supported&config::CONFIG.sampleCount) {win->waitIdle();win->config.sampleCount=config::CONFIG.sampleCount;win->recreateSwapchain();}
+                if(supported&config::CONFIG.sampleCount) request_swapchain_rebuild(config::CONFIG.sampleCount);
                 else {spdlog::warn("Restored MSAA level is unsupported; retaining active level");config::CONFIG.sampleCount=win->config.sampleCount;}
             }
     }
@@ -4610,11 +4784,168 @@ namespace app
         setup_requested = true;
     }
 
+    void shell::set_globe_focus(std::optional<openxmb::xmb::GeoPoint> place) {
+        globe.target=place;
+    }
+
     bool shell::render_status_clock(gui_renderer& renderer) {
         const auto local=shell_civil_time();
         if(!local)return false;
         status_bar_render.render(renderer,{local->day,local->month,local->hour,local->minute,local->second},1.0F,{},ingame_mode);
         return true;
+    }
+
+    namespace {
+    // The controller Initial Setup reports: the first SDL game controller,
+    // else any joystick, else the keyboard.
+    std::string setup_input_device() {
+        const int count=SDL_NumJoysticks();
+        for(int i=0;i<count;++i) if(SDL_IsGameController(i)) if(const char* name=SDL_GameControllerNameForIndex(i);name&&*name) return name;
+        for(int i=0;i<count;++i) if(const char* name=SDL_JoystickNameForIndex(i);name&&*name) return name;
+        return "Keyboard";
+    }
+
+    void populate_setup_choices(app::shell& shell,app::initial_setup_overlay& setup) {
+        using openxmb::setup::Page;using openxmb::setup::make_choice;using openxmb::setup::ChoicePage;
+        auto& model=setup.model();
+        auto* win=shell.get_window();
+        const auto current=[&shell](const std::string& key){return app::desktop_settings::value(key,&shell);};
+        {
+            ChoicePage page;
+            std::vector<std::string> prompts{"auto","playstation","xbox","keyboard"},labels{"Automatic","PlayStation","Xbox","Keyboard"};
+            if(current("controller.type")=="steam") {prompts.push_back("steam");labels.push_back("Steam");}
+            page.choices.push_back(make_choice("controller.type","Button Prompts",prompts,current("controller.type"),labels));
+            if(const auto guide=openxmb::integrations::inspect_guide_takeover();guide.supported)
+                page.choices.push_back(make_choice("games.guide.takeover","Use Guide / PS Button for In-Game XMB",{"Off","On"},
+                    guide.needs_setup()?"Off":"On",{},
+                    "Lets the Guide button open OpenXMB instead of Game Bar or the Steam overlay. A backup is kept so it can be undone."));
+            model.set_choices(Page::controller,std::move(page));
+        }
+        {
+            ChoicePage page;
+            if(const int displays=SDL_GetNumVideoDisplays();displays>1) {
+                std::vector<std::string> indices,names;
+                for(int i=0;i<displays;++i) {
+                    indices.push_back(std::to_string(i));
+                    const char* name=SDL_GetDisplayName(i);
+                    names.push_back(std::to_string(i+1)+": "+(name&&*name?name:"Display"));
+                }
+                page.choices.push_back(make_choice("display.monitor","Display",indices,current("display.monitor"),names));
+            }
+            page.choices.push_back(make_choice("display.mode","Window Mode",{"Borderless","Fullscreen","Windowed"},current("display.mode")));
+            page.choices.push_back(make_choice("vsync","VSync",{"On","Off"},current("vsync")));
+            std::vector<std::string> samples{"1"},sample_labels{"Off"};
+            if(!win->config.headless) {
+                const auto supported=win->physicalDevice.getProperties().limits.framebufferColorSampleCounts;
+                for(const int count:{2,4,8})
+                    if(supported&static_cast<vk::SampleCountFlagBits>(count)) {samples.push_back(std::to_string(count));sample_labels.push_back(std::to_string(count)+"x");}
+            }
+            page.choices.push_back(make_choice("samples","Anti-aliasing",samples,current("samples"),sample_labels));
+            std::vector<std::string> devices{"System Default"};
+            for(int i=0;i<SDL_GetNumAudioDevices(0);++i) if(const char* name=SDL_GetAudioDeviceName(i,0)) devices.emplace_back(name);
+            page.choices.push_back(make_choice("audio.device","Audio Output Device",devices,current("audio.device")));
+            // Interface fonts that ship with OpenXMB; a custom font stays listed.
+            const auto& assets=config::CONFIG.asset_directory;
+            std::vector<std::string> fonts,font_labels;
+            const auto font_now=std::filesystem::u8path(current("theme.font")).lexically_normal();
+            for(const auto& [file,label]:std::initializer_list<std::pair<const char*,const char*>>{
+                    {"PreludeWGL-Medium.ttf","Prelude"},{"ConsoleSquare-Regular.otf","Console Square"},{"Play-Regular.ttf","Play"}}) {
+                const auto path=(assets/file).lexically_normal();
+                if(!std::filesystem::is_regular_file(path)) continue;
+                fonts.push_back(path==font_now?current("theme.font"):path.string());font_labels.emplace_back(label);
+            }
+            if(!font_now.empty()&&std::ranges::find(fonts,current("theme.font"))==fonts.end()) {
+                fonts.insert(fonts.begin(),current("theme.font"));font_labels.insert(font_labels.begin(),font_now.stem().string());
+            }
+            if(!fonts.empty()) page.choices.push_back(make_choice("theme.font","Interface Font",fonts,current("theme.font"),font_labels,
+                "Initial Setup keeps Prelude. The chosen font applies when setup finishes."));
+            model.set_choices(Page::display,std::move(page));
+        }
+        {
+            ChoicePage page;
+            page.choices.push_back(make_choice("games.discovery.automatic","Add Games to the Game Column",{"On","Off"},current("games.discovery.automatic"),{},
+                "Games found in Steam and your emulators are added after setup. Nothing is installed or changed."));
+            model.set_choices(Page::games,std::move(page));
+        }
+        {
+            ChoicePage page;
+            page.choices.push_back(make_choice("social.discord.presence","Discord Status",{"On","Off"},current("social.discord.presence"),{},
+                "Shows the game you are playing on Discord. Discord Chat & Voice is ready in the Friends column."));
+            page.choices.push_back(make_choice("update.channel","Update Channel",{"Default","Prerelease"},current("update.channel")));
+            page.choices.push_back(make_choice("update.automatic","Automatic Updates",{"Notify Only","On","Off"},current("update.automatic")));
+            model.set_choices(Page::online,std::move(page));
+        }
+        setup.set_input_probe(&setup_input_device);
+        // What can be seen or heard changes as soon as it is chosen; the rest
+        // waits for confirmation. Guide takeover and Sunshine change other
+        // programs, so they are never applied early.
+        setup.set_live_apply([&shell](const std::string& key,const std::string& value) {
+            static constexpr std::array<std::string_view,5> live{"controller.type","display.mode","display.monitor","vsync","samples"};
+            if(std::ranges::find(live,key)==live.end()) return;
+            try {app::desktop_settings::apply_setting(&shell,key,value);}
+            catch(const std::exception& error) {spdlog::warn("Initial Setup could not preview {}: {}",key,error.what());}
+        });
+        app::setup_probe::Inputs inputs;
+        try {
+            openxmb::desktop::Library library;
+            inputs.roots=library.game_roots();
+        } catch(const std::exception& error) {spdlog::warn("Initial Setup game scan: {}",error.what());}
+        inputs.games.rpcs3_executable=std::filesystem::u8path(config::CONFIG.preference("runner.rpcs3.path"));
+        inputs.games.pcsx2_executable=std::filesystem::u8path(config::CONFIG.preference("runner.pcsx2.path"));
+        inputs.games.duckstation_executable=std::filesystem::u8path(config::CONFIG.preference("runner.duckstation.path"));
+        inputs.runners=openxmb::desktop::runner_options_from_preferences(config::CONFIG.preferences);
+        const auto exe=config::CONFIG.exe_directory/
+#ifdef _WIN32
+            "OpenXMB.exe";
+#else
+            "OpenXMB";
+#endif
+        inputs.exe=std::filesystem::exists(exe)?exe:config::CONFIG.exe_directory/"XMS.bin.exe";
+        inputs.steam_key_variable=config::CONFIG.preference("social.steam.key_env","STEAM_WEB_API_KEY");
+        if(inputs.steam_key_variable.empty()) inputs.steam_key_variable="STEAM_WEB_API_KEY";
+        const char* key=std::getenv(inputs.steam_key_variable.c_str());
+        inputs.steam_key_set=key&&*key;
+        setup.start_probes(std::move(inputs));
+        setup.open_requested_page();
+    }
+
+    void apply_setup_choices(app::shell& shell,const openxmb::setup::Draft& draft) {
+        // Optional choices are applied only once the core settings are saved,
+        // each through the same path as Settings. Unchanged values are left alone.
+        for(const auto& [page,content]:draft.choices) {
+            for(const auto& choice:content.choices) {
+                if(choice.key=="games.guide.takeover") {
+                    // Answering here means the first Steam launch need not ask.
+                    config::CONFIG.preferences["guide.takeover.prompted"]=choice.value()=="On"?"enabled":"dismissed";
+                    if(!choice.changed()) continue;
+                    const auto result=choice.value()=="On"?openxmb::integrations::apply_guide_takeover(false)
+                                                           :openxmb::integrations::restore_guide_takeover(false);
+                    if(!result.success) spdlog::warn("Guide takeover: {}",result.message);
+                    continue;
+                }
+                if(!choice.changed()) continue;
+                try {
+                    if(choice.key=="remoteplay.sunshine.add_app") {
+                        if(choice.value()!="On") continue;
+                        namespace rp=openxmb::desktop::remote_play;
+                        const auto exe=config::CONFIG.exe_directory/
+#ifdef _WIN32
+                            "OpenXMB.exe";
+#else
+                            "OpenXMB";
+#endif
+                        const auto target=std::filesystem::exists(exe)?exe:config::CONFIG.exe_directory/"XMS.bin.exe";
+                        std::string error;
+                        if(const auto sunshine=rp::detect_sunshine(target);!sunshine.installed||!rp::add_openxmb_to_sunshine_apps(sunshine.apps_json,target,error))
+                            spdlog::warn("Add OpenXMB to Sunshine: {}",error.empty()?"Sunshine is not installed.":error);
+                        continue;
+                    }
+                    app::desktop_settings::apply_setting(&shell,choice.key,choice.value());
+                } catch(const std::exception& error) {spdlog::warn("Initial Setup could not apply {}: {}",choice.key,error.what());}
+            }
+        }
+        config::CONFIG.save_config();
+    }
     }
 
     void shell::begin_initial_setup() {
@@ -4640,9 +4971,11 @@ namespace app
                 config::CONFIG.initialSetupRequired=previous_required;
                 throw std::runtime_error("Could not save OpenXMB settings. Check that the profile folder is writable, then try again.");
             }
+            apply_setup_choices(*this,draft);
             setup_handoff_pending=true;
         });
         setup->preload(*loader,this);
+        populate_setup_choices(*this,*setup);
     }
 
     void shell::switch_profile(const std::filesystem::path& path) {
@@ -4749,6 +5082,10 @@ namespace app
             load(ok_sound, dir/"ok.wav"); load(confirm_sound, dir/"NSE.ui.Confirm.wav");
             load(back_sound, dir/"NSE.clicker.Cancel.wav"); load(cancel_sound, dir/"NSE.ui.Cancel.wav");
             load(question_sound, dir/"NSE.questionMark.wav");
+            const auto error_file=config::CONFIG.soundscape_sound("error");
+            error_sound=error_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(error_file->string().c_str())}:sdl::mix::unique_chunk{};
+            {const auto options_file=config::CONFIG.soundscape_sound("options");
+             options_sound=options_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(options_file->string().c_str())}:sdl::mix::unique_chunk{};}
             reload_menu();
         }
         config::CONFIG.save_config();
@@ -4923,15 +5260,16 @@ namespace app
                     SDL_GetWindowSize(win->win.get(),&desktop_default_width,&desktop_default_height);
                 }
                 if(const auto name=config::CONFIG.preference("system.name","OpenXMB system");!name.empty())SDL_SetWindowTitle(win->win.get(),name.c_str());
-                const auto mode=config::CONFIG.preference("display.mode");
+                const auto mode=config::CONFIG.forcedDisplayMode.empty()?config::CONFIG.preference("display.mode"):config::CONFIG.forcedDisplayMode;
                 SDL_SetWindowFullscreen(win->win.get(),mode.empty()?desktop_default_flags:mode=="Windowed"?0:mode=="Borderless"?SDL_WINDOW_FULLSCREEN_DESKTOP:SDL_WINDOW_FULLSCREEN);
-                if(config::CONFIG.preference("display.monitor").empty())SDL_SetWindowPosition(win->win.get(),desktop_default_x,desktop_default_y);
+                const int forced_monitor=config::CONFIG.forcedDisplayIndex;
+                if(forced_monitor<0&&config::CONFIG.preference("display.monitor").empty())SDL_SetWindowPosition(win->win.get(),desktop_default_x,desktop_default_y);
                 if(config::CONFIG.preference("display.resolution").empty()){SDL_SetWindowDisplayMode(win->win.get(),nullptr);SDL_SetWindowSize(win->win.get(),desktop_default_width,desktop_default_height);}
-                if(const auto monitor=config::CONFIG.preference("display.monitor");!monitor.empty()) {SDL_Rect bounds{};if(SDL_GetDisplayBounds(static_cast<int>(config::CONFIG.number("display.monitor",0)),&bounds)==0)SDL_SetWindowPosition(win->win.get(),bounds.x,bounds.y);}
+                if(const auto monitor=config::CONFIG.preference("display.monitor");forced_monitor>=0||!monitor.empty()) {SDL_Rect bounds{};if(SDL_GetDisplayBounds(forced_monitor>=0?forced_monitor:static_cast<int>(config::CONFIG.number("display.monitor",0)),&bounds)==0)SDL_SetWindowPosition(win->win.get(),bounds.x,bounds.y);}
                 if(const auto resolution=config::CONFIG.preference("display.resolution");!resolution.empty()) {const auto x=resolution.find('x');if(x!=std::string::npos)try{SDL_DisplayMode display{};display.w=std::stoi(resolution.substr(0,x));display.h=std::stoi(resolution.substr(x+1));if(display.w>0&&display.h>0){SDL_SetWindowDisplayMode(win->win.get(),&display);SDL_SetWindowSize(win->win.get(),display.w,display.h);}}catch(const std::exception&) {spdlog::warn("Ignoring invalid saved resolution");}}
                 const auto requested_device=config::CONFIG.preference("audio.device");
                 const auto wanted_device=requested_device=="System Default"?std::string{}:requested_device;
-                if(wanted_device!=active_audio_device)set_audio_device(wanted_device);
+                if(wanted_device!=active_audio_device||wanted_audio_channels(wanted_device)!=active_audio_channels)set_audio_device(wanted_device);
             }
         }
         const bool focused=input_focused();
@@ -4941,7 +5279,7 @@ namespace app
         if(overlay_active) {
             win->config.fpsLimit = cap > 0 ? std::min<int>(static_cast<int>(cap), 60) : 60;
         } else {
-            win->config.fpsLimit = focused ? cap : config::CONFIG.number("power.background.fps",30);
+            win->config.fpsLimit = focused||!shell_obscured() ? cap : config::CONFIG.number("power.background.fps",30);
         }
         auto& player=openxmb::music::service();
         static bool focus_paused=false;
@@ -5091,6 +5429,10 @@ namespace app
             handle(res);
         }
         if(std::exchange(setup_requested,false)) begin_initial_setup();
+        if(signin_pending && startup_sample().ui_reveal > 0.0) {
+            signin_pending = false;
+            emplace_overlay<app::sign_in_overlay>();
+        }
         if(std::exchange(setup_handoff_pending,false)) {
             initial_setup_active=false;
             reload_language();
@@ -5320,7 +5662,7 @@ namespace app
         const auto& music=openxmb::music::service().snapshot();
         const float quiet=music.status==openxmb::music::Status::playing && config::CONFIG.enabled("audio.duck")?0.22F:1.0F;
         const int effect_volume=static_cast<int>(128*quiet*config::CONFIG.number("audio.master",100)*config::CONFIG.number("audio.effects",100)/10000.0);
-        for(auto* sound:{ok_sound.get(),confirm_sound.get(),cancel_sound.get(),back_sound.get(),question_sound.get()}) if(sound)sdl::mix::VolumeChunk(sound,effect_volume);
+        for(auto* sound:{ok_sound.get(),confirm_sound.get(),cancel_sound.get(),back_sound.get(),question_sound.get(),error_sound.get(),options_sound.get()}) if(sound)sdl::mix::VolumeChunk(sound,effect_volume);
         if(result & result::error_rumble) {
             if(config::CONFIG.controllerRumble) {
                 for(const auto& [id, controller] : win->controllers) {
@@ -5332,6 +5674,10 @@ namespace app
             if(ok_sound && sdl::mix::PlayChannel(-1, ok_sound.get(), 0) == -1) {
                 spdlog::error("sdl::mix::PlayChannel: {}", sdl::mix::GetError());
             }
+        }
+        if(result & result::options_sound) {
+            if(auto* sound=options_sound?options_sound.get():ok_sound.get(); sound && sdl::mix::PlayChannel(-1, sound, 0) == -1)
+                spdlog::debug("PlayChannel(options): {}", sdl::mix::GetError());
         }
         if(result & result::confirm_sound) {
             if(confirm_sound && sdl::mix::PlayChannel(-1, confirm_sound.get(), 0) == -1) {

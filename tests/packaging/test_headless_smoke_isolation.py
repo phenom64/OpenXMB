@@ -127,11 +127,11 @@ class HeadlessSmokeIsolationTests(unittest.TestCase):
         for name in ('AUROREENGINE_HEADLESS', 'OPENXMB_FORCE_SETUP', 'OPENXMB_SETUP_PAGE', 'OPENXMB_HEADLESS_STARTUP',
                      'OPENXMB_HARNESS_ACTIONS', 'OPENXMB_INITIAL_CATEGORY'):
             self.assertEqual(child[name], '<unset>', name)
-        self.assertEqual(child['ifxdebug'], '1')
-        # Intended rendering mode is preserved.
-        self.assertIn('--background-only', child['args'])
-        self.assertIn('--no-fullscreen', child['args'])
-        self.assertIn('--interfacefx-debug', child['args'])
+        self.assertEqual(child['ifxdebug'], '<unset>')
+        # The full shell renders in a window; the retired InterfaceFX probe is gone.
+        self.assertIn('--windowed', child['args'])
+        self.assertNotIn('--background-only', child['args'])
+        self.assertNotIn('--interfacefx-debug', child['args'])
 
         generated = json.loads(Path(str(self.record) + '.config').read_text())
         self.assertEqual(generated['shell']['background-type'], 'original')

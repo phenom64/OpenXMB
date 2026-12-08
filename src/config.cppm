@@ -26,6 +26,8 @@ module;
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <optional>
+#include <string_view>
 #include <stdexcept>
 #include <unordered_set>
 #include <version>
@@ -160,6 +162,13 @@ export namespace config
             std::filesystem::path   videosPath;
             // Command-line home/library root; never serialised into profile settings.
             std::filesystem::path   forcedMediaDirectory;
+            // --fresh: a throwaway first-boot session. Media folders and
+            // VacuumTube installed outside OpenXMB's data are not looked for.
+            bool                    freshSession = false;
+            // Command-line window placement for this run; overrides the saved
+            // display.monitor and display.mode without changing them.
+            int                     forcedDisplayIndex = -1;
+            std::string             forcedDisplayMode;
             const std::filesystem::path& pictures_path() const {return media_path(0,picturesPath);}
             const std::filesystem::path& music_path() const {return media_path(1,musicPath);}
             const std::filesystem::path& videos_path() const {return media_path(2,videosPath);}
@@ -194,6 +203,10 @@ export namespace config
 
             std::filesystem::path resolve_icon(const std::filesystem::path& path) const;
             std::filesystem::path resolve_sound(const std::filesystem::path& path) const;
+            // The Original soundscape's file for a role (cursor, enter,
+            // cancel, options, notify, error, coldboot, gameboot), or nothing
+            // when Interface Sounds is set to Classic or the file is missing.
+            std::optional<std::filesystem::path> soundscape_sound(std::string_view role) const;
             void reset_to_defaults();
             void switch_profile(const std::filesystem::path& path);
             std::string shell_snapshot() const;

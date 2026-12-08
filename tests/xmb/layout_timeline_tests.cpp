@@ -133,6 +133,11 @@ void test_boot_timeline() {
                "identity full at 3.5s");
   require_near(identity_full.identity_blur_px, 0.0, 1e-12,
                "identity sharp at 3.5s");
+  require_near(sample_boot_timeline(2.5).identity_glow, 1.0, 1e-12, "the identity glows while it writes on");
+  require(sample_boot_timeline(3.4).identity_glow > 0.1 && sample_boot_timeline(3.4).identity_glow < 0.9,
+          "the glow eases away once the identity is written");
+  require_near(sample_boot_timeline(3.95).identity_glow, 0.0, 1e-12, "the glow is gone before the identity fades");
+  require_near(sample_boot_timeline(0.5).identity_glow, 0.0, 1e-12, "no glow before the identity appears");
   require_near(sample_boot_timeline(4.05).identity_opacity, 1.0, 1e-12,
                "identity fade starts at 4.05s");
   const auto partial_exit = sample_boot_timeline(4.75);
@@ -542,6 +547,26 @@ void test_ps2_logo_intro_from_synthetic_keyframes() {
   std::uint32_t lit = 0;
   for(std::size_t i = 3; i < frames.frames[0].size(); i += 4) lit += frames.frames[0][i] > 1 ? 1U : 0U;
   require(lit > 50, "the first intro frame should show smoke");
+
+  const auto large = openxmb::xmb::render_ps2_logo_intro(*vectors, {}, 1440, 1080);
+  require(large.frames.size() == openxmb::xmb::kPs2IntroFrameCount && large.width == 1440 && large.frames.back().size() == 1440U * 1080U * 4U,
+          "the intro renders at screen resolution");
+  require(openxmb::xmb::ps2_intro_height(2160) == 1080 && openxmb::xmb::ps2_intro_width(1080) == 1440 &&
+              openxmb::xmb::ps2_intro_height(720) == 720,
+          "intro frames follow the screen height up to 1080 lines");
+
+  // The outline's last keyframe is a 100x20 box: filled at 200x40 it covers
+  // the whole ink box and nothing in the transparent border.
+  const auto word = openxmb::xmb::render_ps2_wordmark(*vectors, 200.0F, 40.0F);
+  const auto pad = openxmb::xmb::kPs2WordmarkPad;
+  require(word.width == 200 + 2 * pad && word.height == 40 + 2 * pad && word.rgba.size() == std::size_t{word.width} * word.height * 4,
+          "the wordmark is sized to its on-screen ink box");
+  const auto alpha = [&](std::uint32_t x, std::uint32_t y) { return word.rgba[(std::size_t{y} * word.width + x) * 4 + 3]; };
+  require(alpha(word.width / 2, word.height / 2) == 255 && alpha(pad + 1, pad + 1) == 255 && alpha(word.width - pad - 2, word.height - pad - 2) == 255,
+          "the wordmark is filled solid inside its ink box");
+  require(alpha(0, 0) == 0 && alpha(word.width - 1, word.height / 2) == 0, "the wordmark border stays transparent");
+  require(word.rgba[0] == 255 && word.rgba[1] == 255 && word.rgba[2] == 255, "the wordmark is white");
+  require(openxmb::xmb::render_ps2_wordmark(*vectors, 2.0F, 1.0F).rgba.empty(), "a degenerate size yields no wordmark");
 }
 } // namespace
 

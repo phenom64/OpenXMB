@@ -48,8 +48,31 @@ folder navigation. Saved library paths remain unchanged; the option also accepts
 `--force-dir="E:\Test Media"`. The directory must already exist.
 
 `--open-media /path/to/file` opens a registered native viewer. `--open-panel`
-accepts `settings`, `themes`, `users`, `games`, `custom`, `friends`, `account`,
-`trophies`, `browser`, `emulation`, `discs` or `system`.
+accepts `settings`, `themes`, `trophies`, `youtube`, `remoteplay`, `browser`,
+`licenses`, `about`, `games` (or `runners`), `emulation` (or `libretro`),
+`discs` (or `disc`), `account` or `memcards`; any other name is rejected.
+
+`--fresh` starts OpenXMB as a brand new system. It begins in Initial Setup,
+ignores saved settings and profiles, and keeps everything in a temporary
+folder that is deleted on exit. The Photo, Music and Video columns use empty
+folders unless `--force-dir` names one, and a VacuumTube installed outside
+OpenXMB is not detected, so YouTube offers a fresh install into the session.
+Game runners and Steam are still detected, because they are installed
+software rather than saved data. A folder left behind by a crash, or one an
+app still had open on exit, is removed the next time OpenXMB starts.
+
+`--display` picks a monitor by index or by part of its name, and
+`--fullscreen`, `--borderless` or `--windowed` pick the window mode. All of
+them override the saved Display settings for that run only. `--width` and
+`--height` size the window with `--windowed`.
+
+`--list-displays` prints the connected monitors and exits. `--system-info`
+prints the version, config, data and log paths, monitors, GPUs with their
+Vulkan and driver versions and MSAA support, audio outputs, controllers, game
+runners with game counts, and Steam, Sunshine and Moonlight status, then exits.
+It makes no changes and doesn't print account names, so its output can be
+pasted into bug reports. `--log-level` sets log verbosity from `trace` to
+`off`.
 
 ## Rendering and resource policy
 

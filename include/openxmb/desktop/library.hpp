@@ -36,6 +36,7 @@ struct GameLaunchOverride {
   GameLaunchMode mode{GameLaunchMode::provider};
   std::filesystem::path executable, working_directory;
   std::vector<std::string> arguments;
+  bool operator==(const GameLaunchOverride&) const = default;
 };
 struct Game {
   std::string id, title, description, genre, developer, category;
@@ -53,6 +54,7 @@ struct Game {
   // Steam runner/content retain provider identity, independently of this
   // profile's optional direct executable launch settings.
   GameLaunchOverride launch_override;
+  bool operator==(const Game&) const = default;
 };
 struct GameCandidate { Game game; bool refresh_metadata{}; };
 using GameDiscovery = std::vector<GameCandidate>;

@@ -23,4 +23,8 @@ namespace openxmb::desktop {
 // config/loginusers.vdf: MostRecent, else the latest sign-in). Read-only.
 [[nodiscard]] std::optional<std::string> steam_signed_in_user(
   const std::vector<std::filesystem::path>& installation_roots = {});
+struct SteamAccount { std::string id, persona; };
+// The same account with its persona (display) name, for Initial Setup.
+[[nodiscard]] std::optional<SteamAccount> steam_signed_in_account(
+  const std::vector<std::filesystem::path>& installation_roots = {});
 } // namespace openxmb::desktop

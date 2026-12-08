@@ -148,10 +148,15 @@ void choice_overlay::render(auroreengine::gui_renderer& renderer, class shell* x
         open_elapsed / std::chrono::duration<double>(open_duration), 0.0, 1.0);
     const auto open_alpha =
         static_cast<float>(open_linear * open_linear * (3.0 - 2.0 * open_linear));
-    const float x_shift = (1.0F - open_alpha) * (12.0F / 1920.0F);
+    // Placed on the centred 1920x1080 canvas like the list's text, so the
+    // two stay together on screens that are not 16:9.
+    const xmb_canvas panel_canvas(renderer);
+    const float frame_width = static_cast<float>(renderer.frame_size.width);
+    const auto canvas_x = [&](float logical) { return (panel_canvas.ox + logical * panel_canvas.scale) / frame_width; };
+    const float x_shift = (1.0F - open_alpha) * 12.0F * panel_canvas.scale / frame_width;
     constexpr float panel_native_alpha_scale = 0.92F;
-    constexpr float panel_left = 1322.0F / 1920.0F;
-    constexpr float panel_right = 1700.0F / 1920.0F;
+    const float panel_left = canvas_x(1322.0F);
+    const float panel_right = canvas_x(1700.0F);
     const glm::vec3 tint = [] {
         std::array<float, 3> theme{};
         if(config::CONFIG.themeOriginalColour) {
@@ -180,7 +185,7 @@ void choice_overlay::render(auroreengine::gui_renderer& renderer, class shell* x
         {0.790F, {1.0F, 1.0F, 1.0F, 0.09F}},
         {1.000F, {1.0F, 1.0F, 1.0F, 0.00F}},
     }};
-    renderer.draw_rect({panel_left + x_shift, 0.0F}, {1.0F / 1920.0F, 1.0F},
+    renderer.draw_rect({panel_left + x_shift, 0.0F}, {panel_canvas.scale / frame_width, 1.0F},
         glm::vec4(tint, app::dialog_chrome::light_alpha(0.18F) * open_alpha));
     for(std::size_t i = 0; i + 1 < stops.size(); ++i) {
         const float x0 = panel_left + x_shift + (panel_right - panel_left) * stops[i].position;

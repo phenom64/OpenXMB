@@ -50,6 +50,8 @@ export enum class result {
     cancel_sound   = (1<<8),
     back_sound     = (1<<9),
     question_sound = (1<<10),
+    // Triangle opening an options panel.
+    options_sound  = (1<<11),
 };
 export inline result operator|(result a, result b) {
     return static_cast<result>(static_cast<int>(a) | static_cast<int>(b));

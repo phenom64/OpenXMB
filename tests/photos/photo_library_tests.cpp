@@ -114,6 +114,49 @@ void decode_regressions(const std::filesystem::path& root) {
         try { photos::load_bitmap(path); } catch(const std::runtime_error&) { rejected=true; }
         require(rejected,"invalid JPEG rejected");
     });
+    // Large images decode straight to the preview size (scaled JPEG, row by
+    // row PNG) and keep their left/right halves where they were.
+    auto halves=[&](const std::filesystem::path& path,bool jpeg) {
+        SDL_Surface* image=SDL_CreateRGBSurfaceWithFormat(0,3000,2000,32,SDL_PIXELFORMAT_RGBA32);
+        require(image!=nullptr,"create large fixture");
+        SDL_FillRect(image,nullptr,SDL_MapRGBA(image->format,255,0,0,255));
+        SDL_Rect right{1500,0,1500,2000};SDL_FillRect(image,&right,SDL_MapRGBA(image->format,0,0,255,255));
+        const int status=jpeg?IMG_SaveJPG(image,path.string().c_str(),90):IMG_SavePNG(image,path.string().c_str());
+        SDL_FreeSurface(image);
+        require(status==0,"save large fixture");
+    };
+    auto check_halves=[&](const photos::Bitmap& image) {
+        require(image.width==256&&image.height==171,"scaled to the preview edge");
+        const auto at=[&](int x,int y){return &image.rgba[(static_cast<std::size_t>(y)*image.width+x)*4];};
+        require(at(10,85)[0]>240&&at(10,85)[2]<15&&at(10,85)[3]==255,"left half stays red");
+        require(at(245,85)[2]>240&&at(245,85)[0]<15,"right half stays blue");
+    };
+    check("large PNG decodes at preview size",[&] {
+        const auto path=root/"large.png";halves(path,false);
+        check_halves(photos::load_bitmap(path,256));
+        const auto info=photos::metadata(path);
+        require(info.width==3000&&info.height==2000,"PNG size from the header");
+    });
+    check("large JPEG decodes at preview size",[&] {
+        const auto path=root/"large.jpg";halves(path,true);
+        check_halves(photos::load_bitmap(path,256));
+        const auto full=photos::load_bitmap(path);
+        require(full.width==2048&&full.height==1365,"viewer size still bounded at 2048");
+        const auto info=photos::metadata(path);
+        require(info.width==3000&&info.height==2000,"JPEG size from the header");
+    });
+    check("PNG header over the pixel limit is refused before decoding",[&] {
+        std::ifstream input(png,std::ios::binary);
+        std::string bytes((std::istreambuf_iterator<char>(input)),{});
+        // IHDR width and height: 9000 x 9000, 81 megapixels.
+        for(int at:{16,20}) {bytes[at]=0;bytes[at+1]=0;bytes[at+2]=static_cast<char>(0x23);bytes[at+3]=static_cast<char>(0x28);}
+        const auto path=root/"oversized.png";
+        std::ofstream(path,std::ios::binary).write(bytes.data(),bytes.size());
+        bool rejected=false;
+        try { photos::load_bitmap(path,256); }
+        catch(const std::runtime_error& error) { rejected=std::string(error.what()).find("megapixel")!=std::string::npos; }
+        require(rejected,"PNG pixel limit rejected with limit diagnostic");
+    });
     require(failures==0,"photo decode regressions failed");
 }
 int main(int argc,char** argv) {

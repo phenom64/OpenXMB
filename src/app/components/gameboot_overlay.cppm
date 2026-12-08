@@ -19,6 +19,7 @@
 module;
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -65,9 +66,11 @@ public:
       openxmb::xmb::GamebootBrand brand = openxmb::xmb::GamebootBrand::openxmb,
       std::shared_ptr<auroreengine::texture> logo_texture = {},
       openxmb::xmb::BootPack pack = {},
-      std::vector<std::shared_ptr<auroreengine::texture>> ps2_intro = {})
+      std::vector<std::shared_ptr<auroreengine::texture>> ps2_intro = {},
+      std::shared_ptr<auroreengine::texture> ps2_wordmark = {},
+      std::shared_ptr<const std::atomic<bool>> ps2_intro_done = {})
       : start_(start), brand_(brand), logo_texture_(std::move(logo_texture)), ps2_intro_(std::move(ps2_intro)),
-        pack_(std::move(pack)) {
+        ps2_wordmark_(std::move(ps2_wordmark)), ps2_intro_done_(std::move(ps2_intro_done)), pack_(std::move(pack)) {
     if(has_ps2_disc_logo()) {
       const std::string pcsx2_pref = config::CONFIG.preference("runner.pcsx2.path");
       std::filesystem::path pcsx2(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end()));
@@ -112,7 +115,7 @@ public:
     ++ticks_;
     if(!started_audio_) {
       if(has_ps2_disc_logo()) {
-        if(elapsed() >= openxmb::xmb::GamebootTimeline::ps2_logo_onset) {
+        if(logo_clock() >= openxmb::xmb::GamebootTimeline::ps2_logo_onset) {
           started_audio_ = true;
           play_ps2_cue();
         }
@@ -129,7 +132,7 @@ public:
     const bool waiting = host != nullptr && host->launch_pending();
     const bool cue_playing = !openxmb::xmb::gameboot_is_emulator_native(brand_) &&
         channel_ >= 0 && sdl::mix::Playing(channel_) &&
-        elapsed() < openxmb::xmb::GamebootTimeline::cue + 0.1;
+        elapsed() < std::max(openxmb::xmb::GamebootTimeline::cue, cue_length_) + 0.1;
     if((waiting || cue_playing) && elapsed() < kMaxBlackHold) return result::success;
     return result::close;
   }
@@ -147,7 +150,7 @@ public:
     if(ps2_logo_on_black) {
       if(logo_texture_ && logo_texture_->loaded.load(std::memory_order_acquire) &&
          logo_texture_->width > 0 && logo_texture_->height > 0) {
-        if(s.logo_alpha > 0.0) draw_ps2_logo(renderer, w, h, elapsed() - openxmb::xmb::GamebootTimeline::ps2_logo_onset);
+        if(s.logo_alpha > 0.0) draw_ps2_logo(renderer, w, h, logo_clock() - openxmb::xmb::GamebootTimeline::ps2_logo_onset);
       }
     } else if(s.logo_alpha > 0.001) {
       const float unit = h / 1080.0F;
@@ -207,12 +210,41 @@ public:
 
 private:
   static constexpr double kMaxBlackHold = 15.0;
+  // The loaded gameboot cue's length; the black hold waits for it to end.
+  double cue_length_ = 0.0;
   [[nodiscard]] bool has_ps2_disc_logo() const noexcept {
     return brand_ == openxmb::xmb::GamebootBrand::ps2_native && logo_texture_ != nullptr;
   }
+  // The BIOS intro frames are rendered and uploaded while the crossbar fades,
+  // which takes about 0.6 s, a little longer than the fade to black. The PS2
+  // logo screen waits on black for them, up to kPs2IntroMaxWait, so the smoke
+  // plays from its start instead of being skipped. The wait is decided once;
+  // afterwards the logo's clock runs that much behind elapsed().
+  static constexpr double kPs2IntroMaxWait = 0.5;
+  [[nodiscard]] bool ps2_intro_ready() const {
+    return !ps2_intro_.empty() && std::all_of(ps2_intro_.begin(), ps2_intro_.end(), [](const auto& f) {
+      return f && f->loaded.load(std::memory_order_acquire);
+    });
+  }
+  [[nodiscard]] static bool real_time_clock() {
+    const char* pinned = std::getenv("OPENXMB_FIXED_GAMEBOOT_SECONDS");
+    return !(pinned && *pinned) && !openxmb::harness::frame_seconds();
+  }
+  [[nodiscard]] double logo_clock() const {
+    const double t = elapsed();
+    if(!has_ps2_disc_logo() || ps2_intro_.empty() || !real_time_clock()) return t;
+    constexpr double onset = openxmb::xmb::GamebootTimeline::ps2_logo_onset;
+    if(!ps2_logo_delay_) {
+      if(t < onset) return t;
+      const bool gave_up = (ps2_intro_done_ && ps2_intro_done_->load(std::memory_order_acquire)) || t - onset >= kPs2IntroMaxWait;
+      if(!ps2_intro_ready() && !gave_up) return onset - 1e-3;
+      ps2_logo_delay_ = t - onset;
+    }
+    return t - *ps2_logo_delay_;
+  }
   [[nodiscard]] openxmb::xmb::GamebootSample sample() const {
     return openxmb::xmb::sample_gameboot(
-        elapsed(),
+        logo_clock(),
         openxmb::xmb::gameboot_is_emulator_native(brand_),
         pack_.style == openxmb::xmb::BootStyle::prototype_090,
         has_ps2_disc_logo());
@@ -245,9 +277,13 @@ private:
     const auto draw = [&](auto view, float dw, float dh, float dx, float dy, glm::vec4 colour) {
       renderer.draw_image(view, (cx - dw * 0.5F + dx) / w, (cy - dh * 0.5F + dy) / h, dw / h, dh / h, colour);
     };
-    const bool have_intro = !ps2_intro_.empty() && std::all_of(ps2_intro_.begin(), ps2_intro_.end(), [](const auto& f) {
-      return f && f->loaded.load(std::memory_order_acquire);
-    });
+    // Decided once, on the first lit frame: frames that finish rendering
+    // later are skipped rather than cutting in halfway through. A pinned
+    // harness clock has no real first frame, so it just waits for them.
+    const bool ready = ps2_intro_ready();
+    const bool real_time = real_time_clock();
+    if(!ps2_intro_shown_ && real_time) ps2_intro_shown_ = ready;
+    const bool have_intro = real_time ? *ps2_intro_shown_ : ready;
     if(have_intro) {
       // Frames cover the 4:3 picture centred on the ink box; blend between
       // neighbouring ticks and let the last one die away over two ticks.
@@ -267,8 +303,20 @@ private:
     // The renderer blends in linear light; pose.alpha is sRGB coverage.
     const float alpha = std::pow(pose.alpha * lit, 2.2F);
     if(alpha <= 0.002F) return;
+    const glm::vec4 tint{pose.white, pose.white, pose.white, alpha};
+    if(ps2_wordmark_ && ps2_wordmark_->loaded.load(std::memory_order_acquire) && ps2_wordmark_->width > 2 * x::kPs2WordmarkPad) {
+      // The BIOS wordmark, filled from its vectors at screen resolution: its
+      // ink box is exactly iw x ih, so at full size it lands pixel for pixel.
+      const auto pad = static_cast<float>(x::kPs2WordmarkPad);
+      const float sx = iw / (static_cast<float>(ps2_wordmark_->width) - 2.0F * pad);
+      const float sy = ih / (static_cast<float>(ps2_wordmark_->height) - 2.0F * pad);
+      draw(ps2_wordmark_->imageView.get(), static_cast<float>(ps2_wordmark_->width) * sx * pose.scale,
+           static_cast<float>(ps2_wordmark_->height) * sy * pose.scale, pose.dx * iw, pose.dy * iw, tint);
+      return;
+    }
+    // No BIOS: the disc's own logo image.
     const float dx = (0.5F - ink_cx) * tw * pose.scale + pose.dx * iw, dy = pose.dy * iw;
-    draw(logo_texture_->imageView.get(), tw * pose.scale, th * pose.scale, dx, dy, {pose.white, pose.white, pose.white, alpha});
+    draw(logo_texture_->imageView.get(), tw * pose.scale, th * pose.scale, dx, dy, tint);
   }
 
   void play_ps2_cue() {
@@ -295,9 +343,20 @@ private:
     channel_ = sdl::mix::PlayChannel(-1, chunk, 0);
   }
 
+  // How long a loaded chunk plays, from the mixer's output format.
+  [[nodiscard]] static double chunk_seconds(const sdl::mix::Chunk* chunk) {
+    int frequency = 0, channels = 0;
+    std::uint16_t format = 0;
+    if(chunk == nullptr || !sdl::mix::QuerySpec(&frequency, &format, &channels) || frequency <= 0 || channels <= 0)
+      return 0.0;
+    const int bytes = (format & 0xFF) / 8;
+    return bytes > 0 ? static_cast<double>(chunk->alen) / (frequency * channels * bytes) : 0.0;
+  }
+
   void play_cue() {
     std::vector<std::filesystem::path> candidates;
     if(!pack_.audio_path.empty()) candidates.push_back(pack_.audio_path);
+    if(const auto original = config::CONFIG.soundscape_sound("gameboot")) candidates.push_back(*original);
     candidates.push_back(config::CONFIG.asset_directory / "sounds/NSE.startup.GameBoot.wav");
     candidates.push_back(config::CONFIG.asset_directory / "sounds/gameboot.wav");
     candidates.push_back(config::CONFIG.asset_directory / "sounds/startup.wav");
@@ -321,6 +380,7 @@ private:
                           std::clamp(config::CONFIG.number("audio.effects", 100) / 100.0, 0.0, 1.0);
     sdl::mix::VolumeChunk(chunk, static_cast<int>(112 * volume));
     channel_ = sdl::mix::PlayChannel(-1, chunk, 0);
+    cue_length_ = chunk_seconds(chunk);
     if(channel_ == -1) {
       spdlog::warn("gameboot_overlay: PlayChannel failed for {}: {}", loaded_path, sdl::mix::GetError());
     } else {
@@ -332,6 +392,10 @@ private:
   openxmb::xmb::GamebootBrand brand_{openxmb::xmb::GamebootBrand::openxmb};
   std::shared_ptr<auroreengine::texture> logo_texture_;
   std::vector<std::shared_ptr<auroreengine::texture>> ps2_intro_;
+  std::shared_ptr<auroreengine::texture> ps2_wordmark_;
+  std::shared_ptr<const std::atomic<bool>> ps2_intro_done_;
+  mutable std::optional<bool> ps2_intro_shown_;
+  mutable std::optional<double> ps2_logo_delay_;
   openxmb::xmb::BootPack pack_{};
   long long ticks_{0};
   void* sound_{nullptr};

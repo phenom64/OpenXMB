@@ -68,8 +68,10 @@ inline const std::vector<Entry>& entries() {
         {"Display","samples","Anti-aliasing","Multisample anti-aliasing for supported graphics hardware.",{"1","2","4","8"}},
         {"Display","glass","Glass Icons","Use refractive icon materials.",{"On","Off"}},
         {"Sound","audio.device","Audio Output Device","Select an available playback device."},
+        {"Sound","audio.channels","Audio Output Channels","Automatic matches the speakers set up for this output in Windows. Choose Mono, Stereo, 5.1 or 7.1 Surround to override it.",{"Automatic","Mono","Stereo","5.1 Surround","7.1 Surround"}},
         {"Sound","audio.master","Master Volume","Volume for all OpenXMB audio.",{"0","25","50","75","100"}},
         {"Sound","audio.effects","Interface Volume","Volume of navigation and confirmation sounds.",{"0","25","50","75","100"}},
+        {"Sound","audio.soundscape","Interface Sounds","Original is the calmer OpenXMB soundscape; Classic is the earlier, louder one.",{"Original","Classic"}},
         {"Sound","audio.trophy.mode","Trophy Notification Sound","Play your own WAV with OpenXMB trophy notices. Leave Off if RPCS3 already plays a trophy sound.",{"Off","User-supplied"}},
         {"Sound","audio.trophy.file","Trophy Sound File","Choose your own PCM WAV (up to 5 seconds and 2 MiB). No original PS3 sound is included."},
         {"Sound","audio.music","Music Volume","Default volume for music playback.",{"0","25","50","75","100"}},
@@ -115,8 +117,9 @@ inline const std::vector<Entry>& entries() {
         {"Accessory","input.osk","On-Screen Keyboard","Show the controller keyboard during text entry.",{"On","Off"}},
         {"Printer","printer.default","Default Printer","Select an installed system printer for photo printing."},
         {"Printer","printer.status","Printer Selection & Status","View installed printers, drivers and connection state."},
-        {"Security","security.pin","Change Passcode","Set or update a 4-digit OpenXMB passcode."},
-        {"Security","security.browser.lock","Internet Browser Start Control","Require passcode before opening the Internet Browser.",{"Off","On"}},
+        {"Security","security.pin","Change Passcode","Set, change or remove the 4-digit OpenXMB passcode."},
+        {"Security","security.signin.lock","Sign-In Passcode","Require the passcode to sign in when OpenXMB starts.",{"Off","On"}},
+        {"Security","security.browser.lock","Internet Browser Start Control","Require the passcode before opening the Internet Browser.",{"Off","On"}},
         {"Remote Play","remoteplay.register","Register Device","Pair a remote Moonlight device with this PC's Sunshine host using a 4-digit PIN."},
         {"Remote Play","remoteplay.sunshine.toggle","Sunshine Host","Start or stop the local Sunshine Remote Play host on this computer."},
         {"Remote Play","remoteplay.sunshine.add_app","Add OpenXMB to Sunshine","Register OpenXMB in Sunshine so remote devices can stream the XMB directly."},
@@ -127,10 +130,12 @@ inline const std::vector<Entry>& entries() {
         {"Remote Play","remoteplay.codec","Video Codec","Video encoder preference for Moonlight Remote Play.",{"Auto","H.264","HEVC","AV1"}},
         {"Remote Play","remoteplay.controller","Controller Passthrough","Forward connected gamepads to the remote host PC.",{"On","Off"}},
         {"Remote Play","remoteplay.steam","Steam Remote Play","Open Steam Remote Play settings and stream Steam titles."},
-        {"Date and Time","date.format","Date Format","Order of year, month and day.",{"DD/MM/YYYY","MM/DD/YYYY","YYYY-MM-DD"}},
+        {"Date and Time","system.clock","Date and Time","Keep the clock in step with this computer, or set the date and time by hand.",{"Automatic","Set Manually"}},
+        {"Date and Time","date.format","Date Format","Order of day, month and year.",{"DD/MM/YYYY","MM/DD/YYYY","YYYY-MM-DD"}},
         {"Date and Time","time.format","Time Format","Choose a 12-hour or 24-hour clock.",{"24-hour","12-hour"}},
+        {"Date and Time","system.timezone","Time Zone","Choose the time zone you are in."},
+        {"Date and Time","system.timezone.daylight","Daylight Saving","Automatic follows the time zone's rules. Daylight Saving keeps the clock an hour ahead; Standard keeps winter time.",{"Automatic","Daylight Saving (Summer Time)","Standard (Winter Time)"}},
         {"Date and Time","time.seconds","Show Seconds","Show seconds in the clock.",{"Off","On"}},
-        {"Date and Time","time.offset","Time Zone Offset","Hours added to local system time for display.",{"-12","-8","-5","0","1","3","5.5","8","9","12"}},
         {"Power Save","power.dim","Idle Dimming","Dim the scene after inactivity.",{"Off","1 minute","5 minutes","10 minutes"}},
         {"Power Save","power.background.fps","Background Frame Limit","Reduce rendering while unfocused.",{"15","30","60"}},
         {"Power Save","power.reduced.motion","Reduced Motion","Reduce background movement and sparkles.",{"Off","On"}},
@@ -146,6 +151,7 @@ inline const std::vector<Entry>& entries() {
         {"Game","games.cores.download","Download Libretro Cores","Download and update RetroArch cores directly from OpenXMB."},
         {"Game","games.folder","Game Library Folder","Choose the folder scanned for games."},
         {"Game","games.rescan","Rescan Game Library","Refresh the configured game library."},
+        {"Game","games.discovery.automatic","Automatic Game Discovery","Add games found in Steam and installed emulators to the Game column.",{"On","Off"}},
         {"Game","games.launch","After Launching a Game","Choose how the shell behaves while a game runs.",{"Keep Running","Minimise"}},
         {"Game","games.emulation","Emulation Configuration","Select an installed core and game content."},
         {"Game","games.runners","Game Runners","Detect installed emulators and configure executable paths."},
@@ -217,6 +223,38 @@ inline void populate(openxmb::xmb::Catalog& catalog,
         return static_cast<std::size_t>(std::ranges::find(ps3_order,id)-ps3_order.begin());
     });
     catalog.strings["category.settings.system.settings.description"]="Adjust settings for the OpenXMB system.";
+    // Every Settings category carries the second line under its name, as the
+    // focused item expects; ones the catalog already describes keep theirs.
+    const std::vector<std::pair<std::string_view,std::string_view>> subtitles{
+        {"category.settings.system.update","Update OpenXMB to the latest version."},
+        {"category.settings.desktop.Game","Adjust settings for games, emulators and the game library."},
+        {"category.settings.desktop.Video","Adjust settings for video playback."},
+        {"category.settings.desktop.Music","Adjust settings for music playback and the music library."},
+        {"category.settings.desktop.Chat","Adjust settings for voice chat and microphones."},
+        {"category.settings.desktop.System","Adjust settings for the OpenXMB system."},
+        {"category.settings.theme.settings","Change the theme, background and colours."},
+        {"category.settings.desktop.Date and Time","Set the date, time and time zone."},
+        {"category.settings.desktop.Power Save","Adjust settings for saving power when idle."},
+        {"category.settings.desktop.Accessory","Adjust settings for controllers and other accessories."},
+        {"category.settings.desktop.Printer","Choose a printer and check its status."},
+        {"category.settings.desktop.Display","Adjust settings for the screen and picture."},
+        {"category.settings.desktop.Sound","Adjust settings for audio output."},
+        {"category.settings.desktop.Security","Set the passcode and restrict access."},
+        {"category.settings.desktop.Remote Play","Adjust settings for Remote Play."},
+        {"category.settings.desktop.Network","Adjust settings for the network and internet connection."}};
+    for(const auto& id:root.children) {
+        auto found=catalog.nodes.find(id);
+        if(found==catalog.nodes.end())continue;
+        auto& node=found->second;
+        if(!node.description_key.empty()) {
+            const auto text=catalog.strings.find(node.description_key);
+            if(text!=catalog.strings.end()&&!text->second.empty())continue;
+        }
+        const auto subtitle=std::ranges::find(subtitles,std::string_view{id},[](const auto& entry){return entry.first;});
+        if(subtitle==subtitles.end())continue;
+        if(node.description_key.empty())node.description_key=id+".description";
+        catalog.strings[node.description_key]=std::string(subtitle->second);
+    }
     // Replace the legacy console language selector with actual shipped locales.
     for(auto& [id,node]:catalog.nodes) if(node.action_id=="simulate.system.language") {
         node.action_id="desktop.language"; node.choices.clear(); node.default_selection=0;

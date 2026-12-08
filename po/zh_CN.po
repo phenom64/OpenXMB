@@ -3588,8 +3588,8 @@ msgstr " 上传字节"
 msgid " will be moved to a recovery folder. It will not be permanently deleted."
 msgstr " 将被移动到恢复文件夹。它不会被永久删除。"
 
-msgid "& © 2025-2026. Syndromatic Limited Britannia. All rights reserved."
-msgstr "& © 2025-2026. Syndromatic Limited Britannia. 版权所有。"
+msgid "& © 2025-2026. Syndromatic Limited Bharat Britannia. All rights reserved."
+msgstr "& © 2025-2026. Syndromatic Limited Bharat Britannia. 版权所有。"
 
 msgid ". Select it to apply."
 msgstr "。选择它来应用。"
@@ -5799,3 +5799,117 @@ msgstr "应用"
 
 msgid "Host IP Address or Hostname"
 msgstr "主机 IP 地址或主机名"
+
+msgid "1 game"
+msgstr "1 款游戏"
+
+msgid "{} games"
+msgstr "{} 款游戏"
+
+msgid "Installed"
+msgstr "已安装"
+
+msgid "Not found"
+msgstr "未找到"
+
+msgid "Not signed in"
+msgstr "未登录"
+
+msgid "Ready"
+msgstr "就绪"
+
+msgid "Set {} to show friends"
+msgstr "设置 {} 以显示朋友"
+
+msgid "Not installed"
+msgstr "未安装"
+
+msgid "OpenXMB added"
+msgstr "已添加 OpenXMB"
+
+msgid "Running"
+msgstr "正在运行"
+
+msgid "Searching…"
+msgstr "正在搜索…"
+
+msgid "Steam Account"
+msgstr "Steam 账户"
+
+msgid "Sunshine"
+msgstr "Sunshine"
+
+msgid "Moonlight"
+msgstr "Moonlight"
+
+msgid "Lets Moonlight devices stream the XMB directly. Restart Sunshine afterwards if it is running."
+msgstr "让 Moonlight 设备直接串流 XMB。如果 Sunshine 正在运行，之后请重新启动它。"
+
+msgid "Set up your controller."
+msgstr "请设置控制器。"
+
+msgid "Set up the display and sound."
+msgstr "请设置显示和声音。"
+
+msgid "Add your games."
+msgstr "请添加你的游戏。"
+
+msgid "Set up online features."
+msgstr "请设置在线功能。"
+
+msgid "Use {up} and {down} to select an item. Press {ok} to change it. Press {right} to continue."
+msgstr "使用 {up} 和 {down} 选择项目。按 {ok} 更改。按 {right} 继续。"
+
+msgid "Press {right} to continue."
+msgstr "按 {right} 继续。"
+
+msgid "Change"
+msgstr "更改"
+
+msgid "Button Prompts"
+msgstr "按键提示"
+
+msgid "PlayStation"
+msgstr "PlayStation"
+
+msgid "Xbox"
+msgstr "Xbox"
+
+msgid "Keyboard"
+msgstr "键盘"
+
+msgid "Use Guide / PS Button for In-Game XMB"
+msgstr "使用 Guide / PS 键打开游戏内 XMB"
+
+msgid "Lets the Guide button open OpenXMB instead of Game Bar or the Steam overlay. A backup is kept so it can be undone."
+msgstr "让 Guide 键打开 OpenXMB，而不是 Game Bar 或 Steam 覆盖界面。会保留备份，以便撤销。"
+
+msgid "Interface Font"
+msgstr "界面字体"
+
+msgid "Prelude"
+msgstr "Prelude"
+
+msgid "Console Square"
+msgstr "Console Square"
+
+msgid "Initial Setup keeps Prelude. The chosen font applies when setup finishes."
+msgstr "初始设置期间保持 Prelude。所选字体将在设置完成后应用。"
+
+msgid "Add Games to the Game Column"
+msgstr "将游戏添加到游戏栏"
+
+msgid "Games found in Steam and your emulators are added after setup. Nothing is installed or changed."
+msgstr "在 Steam 和模拟器中找到的游戏将在设置后添加。不会安装或更改任何内容。"
+
+msgid "Shows the game you are playing on Discord. Discord Chat & Voice is ready in the Friends column."
+msgstr "在 Discord 上显示你正在玩的游戏。Discord 聊天和语音位于朋友栏。"
+
+msgid "Automatic Game Discovery"
+msgstr "自动发现游戏"
+
+msgid "Add games found in Steam and installed emulators to the Game column."
+msgstr "将在 Steam 和已安装模拟器中找到的游戏添加到游戏栏。"
+
+msgid "Syndromatic Limited Bharat Britannia"
+msgstr "Syndromatic Limited Bharat Britannia"

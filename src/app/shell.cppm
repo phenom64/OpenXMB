@@ -25,6 +25,7 @@ module;
 #include "input_timing.hpp"
 #include "../localization/shell_locale.hpp"
 #include "openxmb/desktop/media_discs.hpp"
+#include "openxmb/desktop/discs.hpp"
 #include "openxmb/desktop/friends.hpp"
 
 #include <array>
@@ -44,6 +45,7 @@ namespace openxmb::desktop { struct Game; enum class TrackingQuality; }
 
 #include <glm/vec2.hpp>
 #include "openxmb/xmb/boot_timeline.hpp"
+#include "openxmb/xmb/earth_geometry.hpp"
 #include "openxmb/xmb/firmware_wave.hpp"
 #include "openxmb/xmb/gameboot_logo.hpp"
 
@@ -111,6 +113,15 @@ namespace app
             void set_font_file(const std::string& path);
             void reset_settings();
             void refresh_desktop_preferences();
+            // Rebuilds the swapchain (optionally at a new MSAA level) safely
+            // from anywhere, including tick() and overlays: the change is
+            // handed to the engine after this frame's submit, and it rebuilds
+            // before acquiring the next image. Headless runs rebuild at once.
+            void request_swapchain_rebuild(std::optional<vk::SampleCountFlagBits> samples = std::nullopt);
+            // Shows the real Earth behind the interface, turned to `place`
+            // and lit as it is at OpenXMB's current time: the background fades
+            // to black, then the Earth fades in. nullopt fades back again.
+            void set_globe_focus(std::optional<openxmb::xmb::GeoPoint> place);
             void reload_button_icons();
             void reload_theme_sounds();
             void reload_language();
@@ -121,7 +132,7 @@ namespace app
             const texture* game_preview_icon(std::string_view identity) const;
             result launch_game(const openxmb::desktop::Game& game);
             // Game discs currently inserted (transient; not part of the library).
-            std::vector<openxmb::desktop::Game> inserted_discs() const;
+            std::vector<openxmb::desktop::InsertedDisc> inserted_discs() const;
             void eject_game_disc(const openxmb::desktop::Game& game);
             // Audio CDs and DVD-Video/Blu-ray discs currently inserted; they head the Music and Video columns.
             std::vector<openxmb::desktop::MediaDisc> inserted_media_discs() const;
@@ -139,6 +150,11 @@ namespace app
             void show_game_launch_settings(const openxmb::desktop::Game& game);
             void show_game_artwork(const openxmb::desktop::Game& game);
             bool input_focused() const;
+            // True when the shell cannot be seen: minimised, or covered by
+            // the foreground window (a game, a full-screen app). Losing focus
+            // alone is not enough: Moonlight, a terminal or a second monitor
+            // can hold focus while the XMB is in full view.
+            bool shell_obscured() const;
             bool has_running_session() const;
             // Steam friends for the Friends column; null until a service exists.
             openxmb::desktop::social::FriendsService* friends_service() const;
@@ -288,9 +304,10 @@ namespace app
                 }
 
                 // Auto-enable background blur for modal message overlays + play question sound
-                if(dynamic_cast<app::message_overlay*>(ptr) != nullptr) {
+                if(const auto* message = dynamic_cast<app::message_overlay*>(ptr); message != nullptr) {
                     set_blur_background(true);
-                    if(question_sound && sdl::mix::PlayChannel(-1, question_sound.get(), 0) == -1) {
+                    auto* notice = message->is_error() && error_sound ? error_sound.get() : question_sound.get();
+                    if(notice && sdl::mix::PlayChannel(-1, notice, 0) == -1) {
                         spdlog::debug("PlayChannel(question): {}", sdl::mix::GetError());
                     }
                 }
@@ -311,9 +328,10 @@ namespace app
                     overlay_fade_time = std::chrono::steady_clock::now() - overlay_transition_duration;
                 }
 
-                if(dynamic_cast<app::message_overlay*>(ptr) != nullptr) {
+                if(const auto* message = dynamic_cast<app::message_overlay*>(ptr); message != nullptr) {
                     set_blur_background(true);
-                    if(question_sound && sdl::mix::PlayChannel(-1, question_sound.get(), 0) == -1) {
+                    auto* notice = message->is_error() && error_sound ? error_sound.get() : question_sound.get();
+                    if(notice && sdl::mix::PlayChannel(-1, notice, 0) == -1) {
                         spdlog::debug("PlayChannel(question): {}", sdl::mix::GetError());
                     }
                 }
@@ -371,6 +389,16 @@ namespace app
             bool input_prompt_refresh = false;
             void note_input_device(sdl::GameController* controller);
             bool setup_handoff_pending = false;
+            bool swapchain_rebuild_pending = false;
+            bool signin_pending = false;
+            struct globe_view {
+                std::optional<openxmb::xmb::GeoPoint> target;
+                openxmb::xmb::GeoPoint shown{};
+                bool placed = false;
+                float mix = 0.0F; // 0 background .. 1 Earth, through black
+                std::chrono::steady_clock::time_point stepped{};
+            } globe;
+            std::optional<vk::SampleCountFlagBits> pending_sample_count;
             friend class blur_layer;
 
             // Monotonic timing for input and fades
@@ -474,6 +502,8 @@ namespace app
 
             sdl::mix::unique_chunk ok_sound;
             sdl::mix::unique_chunk question_sound;
+            sdl::mix::unique_chunk error_sound;
+            sdl::mix::unique_chunk options_sound;
             sdl::mix::unique_chunk confirm_sound;
             sdl::mix::unique_chunk cancel_sound;
             sdl::mix::unique_chunk back_sound;
@@ -508,6 +538,7 @@ namespace app
 
             // state
             std::string active_audio_device;
+            int active_audio_channels = 2;
             bool desktop_preferences_applied=false;
             bool desktop_defaults_captured=false;
             unsigned desktop_default_flags{};

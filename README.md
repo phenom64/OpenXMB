@@ -133,7 +133,6 @@ When developing OpenXMB alongside a local AuroreEngine checkout, use the `window
 | `ENABLE_BROWSER` | `OFF` (`ON` in presets) | Embedded desktop web browser surface |
 | `ENABLE_DISC_MEDIA` | `OFF` (`ON` in presets) | Optical Audio CD, DVD, Blu-ray & PlayStation disc support |
 | `ENABLE_LIBRETRO` | `OFF` (`ON` in presets) | Built-in libretro core host & downloader |
-| `INTERFACE_FX_DEBUG` | `OFF` | UI graphics & font atlas debug overlays |
 | `OPENXMB_APPLE_PREFIXES` | *(empty)* | Extra macOS dependency prefixes outside default Homebrew paths |
 
 ---

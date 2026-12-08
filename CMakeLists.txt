@@ -149,9 +149,6 @@ set(OPENXMB_XMB_WEB_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/../xmb-web" CACHE PATH
 set(HWACCEL "auto" CACHE STRING "Preferred hardware video decode backend")
 set_property(CACHE HWACCEL PROPERTY STRINGS auto off vaapi d3d11 videotoolbox)
 
-# Interface/FX debug overlays (fonts, UI visuals)
-option(INTERFACE_FX_DEBUG "Enable interface/UI graphics debug overlays" OFF)
-
 # Set color for ENABLE_BROWSER
 if(ENABLE_BROWSER)
     set(BROWSER_COLOR "${COLOR_GREEN}")
@@ -180,14 +177,7 @@ else()
     set(LIBRETRO_COLOR "${COLOR_RED}")
 endif()
 
-# Set color for INTERFACE_FX_DEBUG
-if(INTERFACE_FX_DEBUG)
-    set(DEBUG_COLOR "${COLOR_GREEN}")
-else()
-    set(DEBUG_COLOR "${COLOR_RED}")
-endif()
-
-message(STATUS "${COLOR_YELLOW}Enabled features: ${COLOR_RESET}BROWSER=${BROWSER_COLOR}${ENABLE_BROWSER}${COLOR_RESET} VIDEO=${VIDEO_PLAYER_COLOR}${ENABLE_VIDEO_PLAYER}${COLOR_RESET} DISC=${DISC_MEDIA_COLOR}${ENABLE_DISC_MEDIA}${COLOR_RESET} LIBRETRO=${LIBRETRO_COLOR}${ENABLE_LIBRETRO}${COLOR_RESET} HWACCEL=${HWACCEL}${COLOR_RESET} DEBUG=${DEBUG_COLOR}${INTERFACE_FX_DEBUG}${COLOR_RESET}")
+message(STATUS "${COLOR_YELLOW}Enabled features: ${COLOR_RESET}BROWSER=${BROWSER_COLOR}${ENABLE_BROWSER}${COLOR_RESET} VIDEO=${VIDEO_PLAYER_COLOR}${ENABLE_VIDEO_PLAYER}${COLOR_RESET} DISC=${DISC_MEDIA_COLOR}${ENABLE_DISC_MEDIA}${COLOR_RESET} LIBRETRO=${LIBRETRO_COLOR}${ENABLE_LIBRETRO}${COLOR_RESET} HWACCEL=${HWACCEL}${COLOR_RESET}")
 
 set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 set(CMAKE_CXX_STANDARD 23)
@@ -294,7 +284,7 @@ if(AUROREENGINE_LOCAL)
 else()
   FetchContent_Declare(auroreengine
     GIT_REPOSITORY https://github.com/phenom64/AuroreEngine.git
-    GIT_TAG        80de156ec807b8d0314862231903f0852cd4840d
+    GIT_TAG        e4b1fd50316113d267966cb9ad36dfc37a01a009
     OVERRIDE_FIND_PACKAGE
   )
   FetchContent_GetProperties(auroreengine)
@@ -379,6 +369,7 @@ add_library(openxmb_shell_core STATIC
   src/xmb/presentation/background.cpp
   src/xmb/presentation/boot_pack.cpp
   src/xmb/presentation/boot_timeline.cpp
+  src/xmb/presentation/earth_geometry.cpp
   src/xmb/presentation/gameboot_logo.cpp
   src/xmb/presentation/layout.cpp
   src/xmb/presentation/ps2_logo_intro.cpp
@@ -579,7 +570,6 @@ set(XMS_MODULE_SOURCES
   src/xmb/renderer/status_bar_renderer.cppm
   src/utils.cppm
 )
-list(APPEND XMS_MODULE_SOURCES src/debug.cppm)
 
 if(ENABLE_VIDEO_PLAYER)
   list(APPEND XMS_MODULE_SOURCES src/programs/video_player.cppm)
@@ -761,6 +751,8 @@ target_sources(XMS PUBLIC FILE_SET CXX_MODULES FILES
   src/app/xmb_presentation.cppm
   src/app/components/dialog_chrome.cppm
   src/app/components/user_information.cppm
+  src/app/components/passcode_entry.cppm
+  src/app/components/date_time_settings.cppm
   src/programs/music_player.cppm
   src/programs/integration_center.cppm
   src/menu/live_menu.cppm
@@ -816,7 +808,7 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   add_test(NAME openxmb_startup_version COMMAND XMS --version)
   set_tests_properties(openxmb_startup_help openxmb_startup_version PROPERTIES
     TIMEOUT 30 ENVIRONMENT "OPENXMB_STARTUP_TRACE=1" LABELS "startup")
-  set_tests_properties(openxmb_startup_help PROPERTIES PASS_REGULAR_EXPRESSION "--open-panel")
+  set_tests_properties(openxmb_startup_help PROPERTIES PASS_REGULAR_EXPRESSION "--fresh.*--list-displays.*--system-info")
   set_tests_properties(openxmb_startup_version PROPERTIES PASS_REGULAR_EXPRESSION "${OPENXMB_RELEASE_VERSION}")
 
   function(openxmb_configure_native_test target_name)
@@ -858,6 +850,11 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   openxmb_configure_native_test(openxmb_layout_timeline_tests)
   add_test(NAME openxmb_layout_timeline_tests
     COMMAND openxmb_layout_timeline_tests)
+
+  add_executable(openxmb_earth_geometry_tests tests/xmb/earth_geometry_tests.cpp)
+  target_link_libraries(openxmb_earth_geometry_tests PRIVATE OpenXMB::ShellCore)
+  openxmb_configure_native_test(openxmb_earth_geometry_tests)
+  add_test(NAME openxmb_earth_geometry_tests COMMAND openxmb_earth_geometry_tests)
 
   add_executable(openxmb_procedural_wave_tests tests/xmb/procedural_wave_tests.cpp)
   target_link_libraries(openxmb_procedural_wave_tests PRIVATE OpenXMB::ShellCore)
@@ -1094,11 +1091,6 @@ foreach(stage IN ITEMS vert frag)
 endforeach()
 target_include_directories(XMS PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 
-# Wire the interface/FX debug option to a preprocessor define usable in code
-if(INTERFACE_FX_DEBUG)
-  target_compile_definitions(XMS PRIVATE IFXDEBUG=1)
-endif()
-
 # =============================================================================
 # --- Installation ---
 # =============================================================================
@@ -1259,6 +1251,12 @@ if(UNIX)
     # Startup jingle (used by startup overlay)
     openxmb_install_file_if_exists("${_snd_dir}/NSE.startup.ogg" "${OPENXMB_SHELL_INSTALL_DIR}/sounds" RENAME startup.ogg)
     openxmb_install_file_if_exists("${_snd_dir}/NSE.startup.GameBoot.wav" "${OPENXMB_SHELL_INSTALL_DIR}/sounds" RENAME startup.wav)
+    # The Original soundscape (Sound Settings > Interface Sounds); the files
+    # above are the Classic one.
+    file(GLOB _original_sounds "${_snd_dir}/Original/*.flac")
+    foreach(_snd IN LISTS _original_sounds)
+      openxmb_install_file_if_exists("${_snd}" "${OPENXMB_SHELL_INSTALL_DIR}/sounds/original")
+    endforeach()
     # Category icons mapping (use existing as placeholders where needed)
     set(_icon_src_dir "${CMAKE_CURRENT_SOURCE_DIR}/interfaceFX/GraphicsServer/HomeMenu")
     list(LENGTH OPENXMB_ICON_ASSET_MAP _icon_map_len)
@@ -1335,6 +1333,11 @@ if(UNIX)
     endforeach()
     openxmb_configure_copy_if_exists("${_snd_dir}/NSE.startup.ogg" "${_dev_shell_dir}/sounds/startup.ogg")
     openxmb_configure_copy_if_exists("${_snd_dir}/NSE.startup.GameBoot.wav" "${_dev_shell_dir}/sounds/startup.wav")
+    file(GLOB _original_sounds "${_snd_dir}/Original/*.flac")
+    foreach(_snd IN LISTS _original_sounds)
+      get_filename_component(_snd_name "${_snd}" NAME)
+      openxmb_configure_copy_if_exists("${_snd}" "${_dev_shell_dir}/sounds/original/${_snd_name}")
+    endforeach()
     # Icons (map available HomeMenu and settings placeholders)
     foreach(_icon_index RANGE 0 ${_icon_map_last} 2)
       math(EXPR _icon_name_index "${_icon_index} + 1")
@@ -1401,6 +1404,11 @@ if(WIN32)
     endforeach()
     openxmb_configure_copy_if_exists("${_win_snd_dir}/NSE.startup.ogg" "${_win_dev_shell_dir}/sounds/startup.ogg")
     openxmb_configure_copy_if_exists("${_win_snd_dir}/NSE.startup.GameBoot.wav" "${_win_dev_shell_dir}/sounds/startup.wav")
+    file(GLOB _win_original_sounds "${_win_snd_dir}/Original/*.flac")
+    foreach(_snd IN LISTS _win_original_sounds)
+      get_filename_component(_snd_name "${_snd}" NAME)
+      openxmb_configure_copy_if_exists("${_snd}" "${_win_dev_shell_dir}/sounds/original/${_snd_name}")
+    endforeach()
 
     list(LENGTH OPENXMB_ICON_ASSET_MAP _win_icon_map_len)
     math(EXPR _win_icon_map_last "${_win_icon_map_len} - 1")

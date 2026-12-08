@@ -115,6 +115,9 @@ BootSample sample_boot_timeline(double elapsed_seconds) noexcept {
       identity_sweep_curve(time, 1.98, 2.98, 4.70, 5.45),
   };
   sample.identity_opacity=*std::max_element(sample.identity_gradient.begin(),sample.identity_gradient.end());
+  // Fully written at 2.98 s (the last sweep's peak); the glow is gone by
+  // 3.9 s, ahead of the fade-out that starts at 4.05 s.
+  sample.identity_glow = sample.identity_opacity > 0.0 ? 1.0 - smooth(ramp(time, 2.98, 3.9)) : 0.0;
   sample.identity_scale=1.0;
   sample.identity_blur_px=0.0;
 

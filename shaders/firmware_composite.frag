@@ -46,6 +46,17 @@ vec3 sample_bg_bicubic(vec2 uv) {
     return (c00 * s0.x + c10 * s1.x) * s0.y + (c01 * s0.x + c11 * s1.x) * s1.y;
 }
 
+// Integer PCG hash for the dither: fract(sin(dot(...))) loses precision at
+// large pixel coordinates and draws diagonal streaks, which HDR makes visible.
+uint pcg_hash(uint v) {
+    uint s = v * 747796405u + 2891336453u;
+    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+float dither_hash(uvec2 p, uint seed) {
+    return float(pcg_hash(p.x + pcg_hash(p.y + pcg_hash(seed)))) * (1.0 / 4294967296.0);
+}
+
 void main() {
     // Ribbon lookup with exact _ScreenOffset = (0.25, 0.25) and PS3 8-bit rt_e163 hardware ceiling (17/32 = 0.53125)
     vec2 rib_uv = (gl_FragCoord.xy + vec2(0.25)) * pc.resolution.zw;
@@ -69,6 +80,6 @@ void main() {
     float A = (Tmax > 0.0) ? (Tmax - pc.hdr.z) * max(1.0, Tmax) / 8.0 : 0.0;
 
     // 3-bit sub-LSB dither matching preexpose_Noise * 0.125
-    float n3 = floor(fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) * 8.0) / 255.0;
+    float n3 = floor(dither_hash(uvec2(gl_FragCoord.xy), 0u) * 8.0) / 255.0;
     out_color = clamp(vec4(T + n3 * 0.125, A), 0.0, 1.0);
 }

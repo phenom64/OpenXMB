@@ -17,8 +17,7 @@
         "ENABLE_BROWSER": "ON",
         "ENABLE_VIDEO_PLAYER": "ON",
         "ENABLE_DISC_MEDIA": "ON",
-        "ENABLE_LIBRETRO": "ON",
-        "INTERFACE_FX_DEBUG": "OFF"
+        "ENABLE_LIBRETRO": "ON"
       }
     },
     {

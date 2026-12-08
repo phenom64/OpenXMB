@@ -105,6 +105,7 @@ result startup_overlay::tick(app::shell* xmb) {
 
     std::vector<std::filesystem::path> sound_paths;
     if(!active_pack.audio_path.empty()) sound_paths.push_back(active_pack.audio_path);
+    if(const auto original=config::CONFIG.soundscape_sound("coldboot")) sound_paths.push_back(*original);
     sound_paths.push_back(config::CONFIG.asset_directory/"sounds/startup.ogg");
     sound_paths.push_back(config::CONFIG.asset_directory/"sounds/startup.wav");
     sound_paths.push_back(config::CONFIG.asset_directory/"sounds/NSE.startup.ogg");
@@ -218,6 +219,7 @@ void startup_overlay::render(auroreengine::gui_renderer& renderer, app::shell* x
     // Replicate coldboot.raf's soft-blur halo plane (new_logo_blur) behind
     // OpenXMB's preserved startup identity string using font atlas glow + wide halo.
     const float glow_scale = renderer.frame_size.height / 1080.0F;
+    const auto glow = static_cast<float>(sample.identity_glow);
     const float gx = 3.0F * glow_scale;
     const float gy = 1.8F * glow_scale;
     const std::array<glm::vec2, 4> glow_offsets{{
@@ -225,10 +227,10 @@ void startup_overlay::render(auroreengine::gui_renderer& renderer, app::shell* x
     }};
     for(const auto& off : glow_offsets) {
       renderer.draw_text_pixels(identity, right - width + off.x, baseline + off.y, pixels,
-          {1.0F, 0.96F, 0.88F, 0.16F}, 0.0F, 0.95F, false, id_grad);
+          {1.0F, 0.96F, 0.88F, 0.16F * glow}, 0.0F, 0.95F * glow, false, id_grad);
     }
     renderer.draw_text_pixels(identity, right - width, baseline, pixels,
-        {1.0F, 0.96F, 0.88F, 1.0F}, 0.0F, 0.65F, false, id_grad);
+        {1.0F, 0.96F, 0.88F, 1.0F}, 0.0F, 0.65F * glow, false, id_grad);
   }
 
   const float warning_alpha =

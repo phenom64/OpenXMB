@@ -52,6 +52,9 @@ class game_icon_cache {
   std::unique_ptr<auroreengine::texture> fallback_;
   std::map<std::string,item,std::less<>> items_;
   std::map<std::string,request,std::less<>> requests_;
+  // Disc and missing-artwork placeholders from icons/discs, loaded with the
+  // fallback so get_icon() never waits on them.
+  std::map<std::string,std::unique_ptr<auroreengine::texture>,std::less<>> stock_;
   std::uint64_t sequence_{};
 public:
   game_icon_cache(auroreengine::resource_loader& loader,app::shell* host)
@@ -66,17 +69,35 @@ public:
       // its unloaded flag makes the renderer omit the empty texture.
       fallback_=std::make_unique<auroreengine::texture>(loader.getDevice(),loader.getAllocator(),1,1);
     }
+    for(const auto* name:{"disc_ps1","disc_ps2_cd","disc_dvd","disc_bd","disc_unknown","default_ps2","default_ps3"}) {
+      try {
+        auto texture=std::make_unique<auroreengine::texture>(loader.getDevice(),loader.getAllocator());
+        loader_.loadTexture(texture.get(),config::CONFIG.resolve_icon(config::CONFIG.asset_directory/"icons/discs"/(std::string(name)+".png"))).get();
+        if(texture->loaded) stock_.emplace(name,std::move(texture));
+      } catch(...) {}
+    }
   }
+  // A placeholder by name, or nullptr when the asset is unavailable.
+  const auroreengine::texture* stock(std::string_view name) const {
+    const auto found=stock_.find(name);
+    return found==stock_.end()?nullptr:found->second.get();
+  }
+  const auroreengine::texture& fallback() const {return *fallback_;}
   ~game_icon_cache() {
     for(auto& [key,value]:items_) if(value.ready.valid()) value.ready.wait();
     try {if(host_&&host_->get_window()) host_->get_window()->waitIdle();else loader_.getDevice().waitIdle();} catch(...) {}
   }
   const auroreengine::texture& icon(const desktop::Game& game) {
+    const auto* found=loaded_icon(game);
+    return found?*found:*fallback_;
+  }
+  // The game's own icon once it is ready; queues it otherwise.
+  const auroreengine::texture* loaded_icon(const desktop::Game& game) {
     auto it=items_.find(game.id);
     if(it!=items_.end()) {
       it->second.touched=++sequence_;
-      if(it->second.published&&it->second.texture&&it->second.texture->loaded) return *it->second.texture;
-      return *fallback_;
+      if(it->second.published&&it->second.texture&&it->second.texture->loaded) return it->second.texture.get();
+      return nullptr;
     }
     if(!game.icon.empty()||!game.background.empty()) {
       auto [request_it,inserted]=requests_.try_emplace(game.id);
@@ -88,7 +109,7 @@ public:
         if(oldest!=requests_.end())requests_.erase(oldest);
       }
     }
-    return *fallback_;
+    return nullptr;
   }
   void request_selected(const desktop::Game& game) {static_cast<void>(icon(game));}
   void prepare(std::string_view selected) {
@@ -167,16 +188,30 @@ public:
   }
 };
 
+// Which game row holds focus, and since when (the PS3 disc icon morph).
+struct game_focus {
+  std::string id;
+  std::chrono::steady_clock::time_point since{};
+};
+
 class game_entry final : public menu_entry {
   std::shared_ptr<const desktop::Game> game_;
   std::shared_ptr<game_icon_cache> cache_;
   app::shell* host_;
   fs::path origin_root_;
   std::string origin_profile_;
+  std::shared_ptr<const game_focus> focus_;
+  std::string disc_icon_;
+  bool held_long_enough() const {
+    return focus_&&focus_->id==game_->id&&
+      std::chrono::duration<double>(std::chrono::steady_clock::now()-focus_->since).count()>=desktop::ps3_disc_icon_reveal_seconds;
+  }
 public:
   game_entry(std::shared_ptr<const desktop::Game> game,std::shared_ptr<game_icon_cache> cache,
-             app::shell* host,fs::path root,std::string profile)
-      :game_(std::move(game)),cache_(std::move(cache)),host_(host),origin_root_(std::move(root)),origin_profile_(std::move(profile)) {}
+             app::shell* host,fs::path root,std::string profile,std::shared_ptr<const game_focus> focus,
+             std::string disc_icon={})
+      :game_(std::move(game)),cache_(std::move(cache)),host_(host),origin_root_(std::move(root)),origin_profile_(std::move(profile)),
+       focus_(std::move(focus)),disc_icon_(std::move(disc_icon)) {}
   std::string_view get_name() const override {return game_->title;}
   std::string_view get_description() const override {
     if (game_->runner == "steam") return "Steam";
@@ -184,8 +219,24 @@ public:
     return game_->platform;
   }
   const auroreengine::texture& get_icon() const override {
+    if(!disc_icon_.empty()) {
+      // A disc rests on its disc icon. An inserted PS3 disc reveals its
+      // ICON0 (or animated ICON1) once focus has settled on it, and returns
+      // to the Blu-ray disc as soon as focus leaves.
+      const auto* own=desktop::reveals_disc_icon(*game_)?cache_->loaded_icon(*game_):nullptr;
+      if(desktop::reveals_disc_icon(*game_)&&held_long_enough()) {
+        if(host_)if(const auto* animated=host_->game_preview_icon(game_->id))return *animated;
+        if(own)return *own;
+      }
+      if(const auto* disc=cache_->stock(disc_icon_))return *disc;
+      return own?*own:cache_->icon(*game_);
+    }
     if(host_)if(const auto* animated=host_->game_preview_icon(game_->id))return *animated;
-    return cache_->icon(*game_);
+    if(const auto* own=cache_->loaded_icon(*game_))return *own;
+    // Installed games with no ICON0 or artwork use their platform placeholder.
+    if(game_->icon.empty()&&game_->background.empty())
+      if(const auto* placeholder=cache_->stock(desktop::missing_artwork_icon(*game_)))return *placeholder;
+    return cache_->fallback();
   }
   const auroreengine::texture* get_glass_icon() const override {return nullptr;}
   bool preserve_icon_colour() const override {return true;}
@@ -266,10 +317,11 @@ export class games_menu final : public simple_menu {
   std::vector<std::shared_ptr<const desktop::Game>> row_games_;
   fs::path origin_root_;
   std::string origin_profile_;
+  std::shared_ptr<game_focus> focus_=std::make_shared<game_focus>();
 public:
   games_menu(std::string name,auroreengine::texture&& category_icon,app::shell* host,
              auroreengine::resource_loader& loader,
-             std::vector<desktop::Game> disc_games,
+             std::vector<desktop::InsertedDisc> disc_games,
              std::vector<std::unique_ptr<menu_entry>> top_rows,
              std::vector<desktop::Game> library_games)
       :simple_menu(std::move(name),std::move(category_icon)),host_(host),cache_(std::make_shared<game_icon_cache>(loader,host)) {
@@ -287,11 +339,12 @@ public:
       });
     }
     games_.reserve(disc_games.size() + library_games.size());
-    for(auto& game : disc_games) {
-      auto value = std::make_shared<const desktop::Game>(std::move(game));
+    for(auto& disc : disc_games) {
+      const auto icon = std::string(desktop::inserted_disc_icon(disc.game.runner, disc.medium));
+      auto value = std::make_shared<const desktop::Game>(std::move(disc.game));
       games_.push_back(value);
       row_games_.push_back(value);
-      entries.push_back(std::make_unique<game_entry>(value,cache_,host_,origin_root_,origin_profile_));
+      entries.push_back(std::make_unique<game_entry>(value,cache_,host_,origin_root_,origin_profile_,focus_,icon));
     }
     for(auto& row : top_rows) {
       if(!row) continue;
@@ -302,11 +355,11 @@ public:
       auto value = std::make_shared<const desktop::Game>(std::move(game));
       games_.push_back(value);
       row_games_.push_back(value);
-      entries.push_back(std::make_unique<game_entry>(value,cache_,host_,origin_root_,origin_profile_));
+      entries.push_back(std::make_unique<game_entry>(value,cache_,host_,origin_root_,origin_profile_,focus_));
     }
   }
   void on_open() override {simple_menu::on_open();update_selection();}
-  void on_close() override {simple_menu::on_close();if(host_)host_->highlight_game(nullptr);}
+  void on_close() override {simple_menu::on_close();focus_->id.clear();if(host_)host_->highlight_game(nullptr);}
   void select_submenu(unsigned int index) override {
     simple_menu::select_submenu(index);
     if(is_open)update_selection();
@@ -339,8 +392,11 @@ private:
     return is_open && selected_submenu < row_games_.size() ? row_games_[selected_submenu] : nullptr;
   }
   void update_selection() {
+    const auto game = selected_game();
+    const std::string id = game ? game->id : std::string{};
+    if(id != focus_->id) {focus_->id = id;focus_->since = std::chrono::steady_clock::now();}
     if(!host_) return;
-    if(const auto game = selected_game()) {cache_->request_selected(*game);host_->highlight_game(game);}
+    if(game) {cache_->request_selected(*game);host_->highlight_game(game);}
     else host_->highlight_game(nullptr);
   }
 };

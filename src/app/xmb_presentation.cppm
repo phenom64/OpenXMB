@@ -37,7 +37,28 @@ struct xmb_canvas {
         const auto localized=detail::localize_ui_literal(literal);
         text(std::string_view(localized),x,baseline,size,color,glow,centered);
     }
+    // The visible frame in canvas units. Content lives in the centred
+    // 1920x1080 safe area; on 16:10, 4:3 or ultrawide screens the frame
+    // reaches past it on two sides.
+    [[nodiscard]] float left() const {return -ox/scale;}
+    [[nodiscard]] float top() const {return -oy/scale;}
+    [[nodiscard]] float right() const {return 1920.0f+ox/scale;}
+    [[nodiscard]] float bottom() const {return 1080.0f+oy/scale;}
+    // A square-cornered rect spanning the whole safe area along one axis is
+    // a full-bleed element (a shade, a bar, a divider line): it spans the
+    // whole screen on that axis, and an edge it touches on the other axis
+    // follows the screen edge, so nothing stops short on other aspect ratios.
+    void bleed(float& x,float& y,float& w,float& h) const {
+        const bool across=x<=0.0f&&x+w>=1920.0f,down=y<=0.0f&&y+h>=1080.0f;
+        if(across||down) {
+            if(x<=0.0f){w+=x-left();x=left();}
+            if(x+w>=1920.0f)w=right()-x;
+            if(y<=0.0f){h+=y-top();y=top();}
+            if(y+h>=1080.0f)h=bottom()-y;
+        }
+    }
     void rect(float x,float y,float w,float h,glm::vec4 color,float radius=0) const {
+        if(radius<=0)bleed(x,y,w,h);
         auroreengine::simple_params parameters{};
         if(radius>0&&h>0) {parameters.aspect_ratio=w/h;parameters.border_radius.fill(std::min(radius/h,0.5f));}
         renderer.draw_rect({(ox+x*scale)/renderer.frame_size.width,(oy+y*scale)/renderer.frame_size.height},
@@ -79,6 +100,8 @@ struct xmb_canvas {
         renderer.draw_generic(vertices,parameters);
     }
     void gradient(float x,float y,float w,float h,glm::vec4 top,glm::vec4 bottom) const {
+        // A vertical gradient keeps its profile, so only its width bleeds.
+        if(x<=0.0f&&x+w>=1920.0f){x=left();w=right()-left();}
         using V=auroreengine::simple_renderer::vertex_data;
         const float left=(ox+x*scale)/renderer.frame_size.width,right=(ox+(x+w)*scale)/renderer.frame_size.width;
         const float upper=(oy+y*scale)/renderer.frame_size.height,lower=(oy+(y+h)*scale)/renderer.frame_size.height;
@@ -86,6 +109,7 @@ struct xmb_canvas {
         renderer.draw_quad(vertices);
     }
     void hgradient(float x,float y,float w,float h,glm::vec4 left_color,glm::vec4 right_color) const {
+        if(y<=0.0f&&y+h>=1080.0f){y=top();h=bottom()-top();}
         using V=auroreengine::simple_renderer::vertex_data;
         const float left=(ox+x*scale)/renderer.frame_size.width,right=(ox+(x+w)*scale)/renderer.frame_size.width;
         const float upper=(oy+y*scale)/renderer.frame_size.height,lower=(oy+(y+h)*scale)/renderer.frame_size.height;

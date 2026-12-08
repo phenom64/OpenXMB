@@ -3588,8 +3588,8 @@ msgstr " загрузить байты"
 msgid " will be moved to a recovery folder. It will not be permanently deleted."
 msgstr " будет перемещен в папку восстановления. Он не будет удален навсегда."
 
-msgid "& © 2025-2026. Syndromatic Limited Britannia. All rights reserved."
-msgstr "& © 2025-2026. Syndromatic Limited Britannia. Все права защищены."
+msgid "& © 2025-2026. Syndromatic Limited Bharat Britannia. All rights reserved."
+msgstr "& © 2025-2026. Syndromatic Limited Bharat Britannia. Все права защищены."
 
 msgid ". Select it to apply."
 msgstr ". Выберите его, чтобы применить."
@@ -5799,3 +5799,117 @@ msgstr "Приложения"
 
 msgid "Host IP Address or Hostname"
 msgstr "IP-адрес или имя хоста"
+
+msgid "1 game"
+msgstr "1 игра"
+
+msgid "{} games"
+msgstr "Игр: {}"
+
+msgid "Installed"
+msgstr "Установлено"
+
+msgid "Not found"
+msgstr "Не найдено"
+
+msgid "Not signed in"
+msgstr "Вход не выполнен"
+
+msgid "Ready"
+msgstr "Готово"
+
+msgid "Set {} to show friends"
+msgstr "Задайте {}, чтобы показывать друзей"
+
+msgid "Not installed"
+msgstr "Не установлено"
+
+msgid "OpenXMB added"
+msgstr "OpenXMB добавлен"
+
+msgid "Running"
+msgstr "Запущено"
+
+msgid "Searching…"
+msgstr "Поиск…"
+
+msgid "Steam Account"
+msgstr "Аккаунт Steam"
+
+msgid "Sunshine"
+msgstr "Sunshine"
+
+msgid "Moonlight"
+msgstr "Moonlight"
+
+msgid "Lets Moonlight devices stream the XMB directly. Restart Sunshine afterwards if it is running."
+msgstr "Устройства Moonlight смогут транслировать XMB напрямую. Если Sunshine запущен, перезапустите его после этого."
+
+msgid "Set up your controller."
+msgstr "Настройте контроллер."
+
+msgid "Set up the display and sound."
+msgstr "Настройте изображение и звук."
+
+msgid "Add your games."
+msgstr "Добавьте свои игры."
+
+msgid "Set up online features."
+msgstr "Настройте сетевые функции."
+
+msgid "Use {up} and {down} to select an item. Press {ok} to change it. Press {right} to continue."
+msgstr "Используйте {up} и {down} для выбора пункта. Нажмите {ok}, чтобы изменить его. Для продолжения нажмите {right}."
+
+msgid "Press {right} to continue."
+msgstr "Для продолжения нажмите {right}."
+
+msgid "Change"
+msgstr "Изменить"
+
+msgid "Button Prompts"
+msgstr "Значки кнопок"
+
+msgid "PlayStation"
+msgstr "PlayStation"
+
+msgid "Xbox"
+msgstr "Xbox"
+
+msgid "Keyboard"
+msgstr "Клавиатура"
+
+msgid "Use Guide / PS Button for In-Game XMB"
+msgstr "Кнопка Guide / PS для XMB в игре"
+
+msgid "Lets the Guide button open OpenXMB instead of Game Bar or the Steam overlay. A backup is kept so it can be undone."
+msgstr "Кнопка Guide открывает OpenXMB вместо Game Bar или оверлея Steam. Сохраняется резервная копия, чтобы это можно было отменить."
+
+msgid "Interface Font"
+msgstr "Шрифт интерфейса"
+
+msgid "Prelude"
+msgstr "Prelude"
+
+msgid "Console Square"
+msgstr "Console Square"
+
+msgid "Initial Setup keeps Prelude. The chosen font applies when setup finishes."
+msgstr "Во время первоначальной настройки используется Prelude. Выбранный шрифт применится после её завершения."
+
+msgid "Add Games to the Game Column"
+msgstr "Добавлять игры в столбец «Игра»"
+
+msgid "Games found in Steam and your emulators are added after setup. Nothing is installed or changed."
+msgstr "Игры, найденные в Steam и ваших эмуляторах, добавятся после настройки. Ничего не устанавливается и не изменяется."
+
+msgid "Shows the game you are playing on Discord. Discord Chat & Voice is ready in the Friends column."
+msgstr "Показывает в Discord, во что вы играете. Чат и голос Discord доступны в столбце «Друзья»."
+
+msgid "Automatic Game Discovery"
+msgstr "Автоматический поиск игр"
+
+msgid "Add games found in Steam and installed emulators to the Game column."
+msgstr "Добавлять в столбец «Игра» игры, найденные в Steam и установленных эмуляторах."
+
+msgid "Syndromatic Limited Bharat Britannia"
+msgstr "Syndromatic Limited Bharat Britannia"

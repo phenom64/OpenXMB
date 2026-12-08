@@ -108,7 +108,7 @@ public:
             c.text("Credits",960,700,23,{1,1,1,0.75F},0,true);
             c.text(std::string_view("SVG Keyboard Icons — George Black (MIT)"),960,736,22,{1,1,1,1},0,true);
             icons_.draw(c,"branding/syndromatic",960,817,104);
-            const auto footer=::openxmb::localization::shell_locale::translate("& © 2025-2026. Syndromatic Limited Britannia. All rights reserved.");
+            const auto footer=::openxmb::localization::shell_locale::translate("& © 2025-2026. Syndromatic Limited Bharat Britannia. All rights reserved.");
             const auto footer_width=renderer.text_width_pixels(footer,24*c.scale)/c.scale;
             c.text("TM",960-footer_width*0.5F-22,919,11,{1,1,1,1});
             c.text(footer,960,929,24,{1,1,1,1},0,true);

@@ -3588,8 +3588,8 @@ msgstr " cargar bytes"
 msgid " will be moved to a recovery folder. It will not be permanently deleted."
 msgstr " se moverá a una carpeta de recuperación. No se eliminará permanentemente."
 
-msgid "& © 2025-2026. Syndromatic Limited Britannia. All rights reserved."
-msgstr "& © 2025-2026. Syndromatic Limited Britannia. Reservados todos los derechos."
+msgid "& © 2025-2026. Syndromatic Limited Bharat Britannia. All rights reserved."
+msgstr "& © 2025-2026. Syndromatic Limited Bharat Britannia. Reservados todos los derechos."
 
 msgid ". Select it to apply."
 msgstr ". Selecciónelo para aplicar."
@@ -5799,3 +5799,117 @@ msgstr "Aplicaciones"
 
 msgid "Host IP Address or Hostname"
 msgstr "Dirección IP o nombre del host"
+
+msgid "1 game"
+msgstr "1 juego"
+
+msgid "{} games"
+msgstr "{} juegos"
+
+msgid "Installed"
+msgstr "Instalado"
+
+msgid "Not found"
+msgstr "No encontrado"
+
+msgid "Not signed in"
+msgstr "Sin iniciar sesión"
+
+msgid "Ready"
+msgstr "Listo"
+
+msgid "Set {} to show friends"
+msgstr "Define {} para mostrar amigos"
+
+msgid "Not installed"
+msgstr "No instalado"
+
+msgid "OpenXMB added"
+msgstr "OpenXMB añadido"
+
+msgid "Running"
+msgstr "En ejecución"
+
+msgid "Searching…"
+msgstr "Buscando…"
+
+msgid "Steam Account"
+msgstr "Cuenta de Steam"
+
+msgid "Sunshine"
+msgstr "Sunshine"
+
+msgid "Moonlight"
+msgstr "Moonlight"
+
+msgid "Lets Moonlight devices stream the XMB directly. Restart Sunshine afterwards if it is running."
+msgstr "Permite que los dispositivos Moonlight transmitan el XMB directamente. Reinicia Sunshine después si está en ejecución."
+
+msgid "Set up your controller."
+msgstr "Configura tu mando."
+
+msgid "Set up the display and sound."
+msgstr "Configura la pantalla y el sonido."
+
+msgid "Add your games."
+msgstr "Añade tus juegos."
+
+msgid "Set up online features."
+msgstr "Configura las funciones en línea."
+
+msgid "Use {up} and {down} to select an item. Press {ok} to change it. Press {right} to continue."
+msgstr "Usa {up} y {down} para seleccionar un elemento. Pulsa {ok} para cambiarlo. Pulsa {right} para continuar."
+
+msgid "Press {right} to continue."
+msgstr "Pulsa {right} para continuar."
+
+msgid "Change"
+msgstr "Cambiar"
+
+msgid "Button Prompts"
+msgstr "Iconos de botones"
+
+msgid "PlayStation"
+msgstr "PlayStation"
+
+msgid "Xbox"
+msgstr "Xbox"
+
+msgid "Keyboard"
+msgstr "Teclado"
+
+msgid "Use Guide / PS Button for In-Game XMB"
+msgstr "Usar el botón Guía/PS para el XMB en el juego"
+
+msgid "Lets the Guide button open OpenXMB instead of Game Bar or the Steam overlay. A backup is kept so it can be undone."
+msgstr "El botón Guía abre OpenXMB en lugar de Game Bar o la superposición de Steam. Se guarda una copia de seguridad para poder deshacerlo."
+
+msgid "Interface Font"
+msgstr "Fuente de la interfaz"
+
+msgid "Prelude"
+msgstr "Prelude"
+
+msgid "Console Square"
+msgstr "Console Square"
+
+msgid "Initial Setup keeps Prelude. The chosen font applies when setup finishes."
+msgstr "La configuración inicial mantiene Prelude. La fuente elegida se aplica al terminar la configuración."
+
+msgid "Add Games to the Game Column"
+msgstr "Añadir juegos a la columna Juego"
+
+msgid "Games found in Steam and your emulators are added after setup. Nothing is installed or changed."
+msgstr "Los juegos encontrados en Steam y en tus emuladores se añaden después de la configuración. No se instala ni se cambia nada."
+
+msgid "Shows the game you are playing on Discord. Discord Chat & Voice is ready in the Friends column."
+msgstr "Muestra en Discord el juego al que estás jugando. El chat y la voz de Discord están en la columna Amigos."
+
+msgid "Automatic Game Discovery"
+msgstr "Detección automática de juegos"
+
+msgid "Add games found in Steam and installed emulators to the Game column."
+msgstr "Añade a la columna Juego los juegos encontrados en Steam y en los emuladores instalados."
+
+msgid "Syndromatic Limited Bharat Britannia"
+msgstr "Syndromatic Limited Bharat Britannia"

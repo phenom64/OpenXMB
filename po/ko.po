@@ -3588,8 +3588,8 @@ msgstr " 업로드 바이트"
 msgid " will be moved to a recovery folder. It will not be permanently deleted."
 msgstr " 복구 폴더로 이동됩니다. 영구적으로 삭제되지는 않습니다."
 
-msgid "& © 2025-2026. Syndromatic Limited Britannia. All rights reserved."
-msgstr "& © 2025-2026. Syndromatic Limited Britannia. 모든 권리 보유."
+msgid "& © 2025-2026. Syndromatic Limited Bharat Britannia. All rights reserved."
+msgstr "& © 2025-2026. Syndromatic Limited Bharat Britannia. 모든 권리 보유."
 
 msgid ". Select it to apply."
 msgstr ". 선택하여 적용하세요."
@@ -5799,3 +5799,117 @@ msgstr "애플리케이션"
 
 msgid "Host IP Address or Hostname"
 msgstr "호스트 IP 주소 또는 호스트 이름"
+
+msgid "1 game"
+msgstr "게임 1개"
+
+msgid "{} games"
+msgstr "게임 {}개"
+
+msgid "Installed"
+msgstr "설치됨"
+
+msgid "Not found"
+msgstr "찾을 수 없음"
+
+msgid "Not signed in"
+msgstr "로그인하지 않음"
+
+msgid "Ready"
+msgstr "준비됨"
+
+msgid "Set {} to show friends"
+msgstr "친구를 표시하려면 {}을(를) 설정하세요"
+
+msgid "Not installed"
+msgstr "설치되지 않음"
+
+msgid "OpenXMB added"
+msgstr "OpenXMB 추가됨"
+
+msgid "Running"
+msgstr "실행 중"
+
+msgid "Searching…"
+msgstr "검색 중…"
+
+msgid "Steam Account"
+msgstr "Steam 계정"
+
+msgid "Sunshine"
+msgstr "Sunshine"
+
+msgid "Moonlight"
+msgstr "Moonlight"
+
+msgid "Lets Moonlight devices stream the XMB directly. Restart Sunshine afterwards if it is running."
+msgstr "Moonlight 기기에서 XMB를 바로 스트리밍할 수 있습니다. Sunshine이 실행 중이면 나중에 다시 시작하세요."
+
+msgid "Set up your controller."
+msgstr "컨트롤러를 설정하세요."
+
+msgid "Set up the display and sound."
+msgstr "디스플레이와 사운드를 설정하세요."
+
+msgid "Add your games."
+msgstr "게임을 추가하세요."
+
+msgid "Set up online features."
+msgstr "온라인 기능을 설정하세요."
+
+msgid "Use {up} and {down} to select an item. Press {ok} to change it. Press {right} to continue."
+msgstr "{up} 및 {down}을 사용하여 항목을 선택하세요. {ok}을 눌러 변경하세요. {right}을 눌러 계속하세요."
+
+msgid "Press {right} to continue."
+msgstr "{right}을 눌러 계속하세요."
+
+msgid "Change"
+msgstr "변경"
+
+msgid "Button Prompts"
+msgstr "버튼 표시"
+
+msgid "PlayStation"
+msgstr "PlayStation"
+
+msgid "Xbox"
+msgstr "Xbox"
+
+msgid "Keyboard"
+msgstr "키보드"
+
+msgid "Use Guide / PS Button for In-Game XMB"
+msgstr "게임 중 XMB에 가이드 / PS 버튼 사용"
+
+msgid "Lets the Guide button open OpenXMB instead of Game Bar or the Steam overlay. A backup is kept so it can be undone."
+msgstr "가이드 버튼으로 Game Bar나 Steam 오버레이 대신 OpenXMB를 엽니다. 되돌릴 수 있도록 백업이 보관됩니다."
+
+msgid "Interface Font"
+msgstr "인터페이스 글꼴"
+
+msgid "Prelude"
+msgstr "Prelude"
+
+msgid "Console Square"
+msgstr "Console Square"
+
+msgid "Initial Setup keeps Prelude. The chosen font applies when setup finishes."
+msgstr "초기 설정에서는 Prelude가 유지됩니다. 선택한 글꼴은 설정이 끝나면 적용됩니다."
+
+msgid "Add Games to the Game Column"
+msgstr "게임 열에 게임 추가"
+
+msgid "Games found in Steam and your emulators are added after setup. Nothing is installed or changed."
+msgstr "Steam과 에뮬레이터에서 찾은 게임은 설정 후에 추가됩니다. 아무것도 설치하거나 변경하지 않습니다."
+
+msgid "Shows the game you are playing on Discord. Discord Chat & Voice is ready in the Friends column."
+msgstr "플레이 중인 게임을 Discord에 표시합니다. Discord 채팅 및 음성은 친구 열에서 사용할 수 있습니다."
+
+msgid "Automatic Game Discovery"
+msgstr "게임 자동 검색"
+
+msgid "Add games found in Steam and installed emulators to the Game column."
+msgstr "Steam과 설치된 에뮬레이터에서 찾은 게임을 게임 열에 추가합니다."
+
+msgid "Syndromatic Limited Bharat Britannia"
+msgstr "Syndromatic Limited Bharat Britannia"

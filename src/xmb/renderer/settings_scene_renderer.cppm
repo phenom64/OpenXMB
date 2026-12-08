@@ -128,16 +128,27 @@ void draw_focused_label(auroreengine::gui_renderer &renderer,
 
 }
 
+// Left edge of the option list's panel (choice_overlay.cpp), in canvas units.
+constexpr double kChoicePanelLeft = 1322.0;
+constexpr double kChoicePanelGap = 32.0;
+
 void draw_wrapped_description(auroreengine::gui_renderer &renderer,
                               const ContainedLayout &layout,
-                              const SettingsRowVisual &row) {
+                              const SettingsRowVisual &row,
+                              bool choice_panel_open) {
   if (!row.has_description || row.description_alpha <= 0.001 ||
       row.description_max_width <= 0.0)
     return;
 
-  const auto size = layout.text_size(row.description_size);
-  const auto max_width = static_cast<float>(
-      row.description_max_width * layout.scale / layout.framebuffer_width);
+  // Measured at the size it is drawn, in pixels; with the option list open
+  // the description stops short of its panel instead of running under it.
+  const auto pixels = 22.0F * layout.scale;
+  auto logical_width = row.description_max_width;
+  if (choice_panel_open)
+    logical_width = std::min(logical_width, kChoicePanelLeft - kChoicePanelGap - row.description_x);
+  if (logical_width <= 0.0)
+    return;
+  const auto max_width = static_cast<float>(logical_width * layout.scale);
   auto cursor = std::size_t{};
   auto line = std::size_t{};
   while (cursor < row.description.size() &&
@@ -160,7 +171,7 @@ void draw_wrapped_description(auroreengine::gui_renderer &renderer,
           row.description.substr(line_start, candidate_end - line_start);
       // Aurore's measurement consumes the pre-geometry half scale.
       if (accepted_end != line_start &&
-          renderer.measure_text(candidate, size * 0.5F).x > max_width) {
+          renderer.text_width_pixels(candidate, pixels) > max_width) {
         cursor = word_start;
         break;
       }
@@ -178,7 +189,7 @@ void draw_wrapped_description(auroreengine::gui_renderer &renderer,
         row.description.substr(line_start, accepted_end - line_start);
     renderer.draw_text_pixels(text,layout.offset_x+row.description_x*layout.scale,
         layout.offset_y+(row.description_y+static_cast<double>(line)*row.description_line_height)*layout.scale,
-        22.0F*layout.scale,{0.92F,0.92F,0.92F,static_cast<float>(row.description_alpha)},0.65F);
+        pixels,{0.92F,0.92F,0.92F,static_cast<float>(row.description_alpha)},0.65F);
     ++line;
   }
 }
@@ -200,7 +211,7 @@ void SettingsSceneRenderer::render(auroreengine::gui_renderer &renderer,
 
     if (row.focused) {
       draw_focused_label(renderer, layout, row);
-      draw_wrapped_description(renderer, layout, row);
+      draw_wrapped_description(renderer, layout, row, options.suppress_value_labels);
     } else {
       const auto value = 235.0F / 255.0F;
       renderer.draw_text_pixels(row.label,layout.offset_x+row.label_x*layout.scale,

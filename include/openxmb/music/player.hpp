@@ -78,7 +78,9 @@ public:
   // Global mixer operation: destroy other video/audio sinks before calling;
   // reload effects if their original mixer format differed from S16 stereo.
   // On failure the previous device is reopened and music transport restored.
-  bool set_output_device(std::string device);
+  // `channels` is the speaker layout to mix for: 1 mono, 2 stereo, 4 quad,
+  // 6 for 5.1 or 8 for 7.1. The device is reopened when either changes.
+  bool set_output_device(std::string device, int channels = 2);
   void set_muted(bool enabled);
   void set_background_enabled(bool enabled);
   void set_ducking_enabled(bool enabled);
@@ -99,4 +101,7 @@ private:
   std::unique_ptr<Impl> impl_;
 };
 Player &service();
+// The speaker layout an output reports (empty name: the system default):
+// 1, 2, 4, 6 or 8 channels, or 2 when it cannot be read.
+int output_channels(const std::string &device);
 } // namespace openxmb::music
