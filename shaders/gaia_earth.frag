@@ -183,6 +183,17 @@ float cityLightsMask(vec3 nrm, vec3 groundRgb, float waterMask) {
     return temp * (dotGlow * (0.45 + 0.95 * cluster) + fine * cluster);
 }
 
+// Integer PCG hash for the dither: fract(sin(dot(...))) loses precision at
+// large pixel coordinates and draws diagonal streaks, which HDR makes visible.
+uint pcg_hash(uint v) {
+    uint s = v * 747796405u + 2891336453u;
+    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+float dither_hash(uvec2 p, uint seed) {
+    return float(pcg_hash(p.x + pcg_hash(p.y + pcg_hash(seed)))) * (1.0 / 4294967296.0);
+}
+
 void main() {
     // Reconstruct camera basis (Vulkan Y-down UV -> Y-up screen space)
     vec2 ndc = in_uv * 2.0 - 1.0;
@@ -324,6 +335,6 @@ void main() {
     );
 
     // Subtle 1/255 tri-dither to eliminate sky-to-space banding (HDR.mnu DITHER)
-    float dither = (fract(sin(dot(gl_FragCoord.xy + pc.cam_right_time.w * 17.3, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+    float dither = (dither_hash(uvec2(gl_FragCoord.xy), uint(pc.cam_right_time.w * 60.0)) - 0.5) / 255.0;
     out_color = vec4(clamp(srgb + dither, 0.0, 1.0), clamp(pc.atm_params.w, 0.0, 1.0));
 }

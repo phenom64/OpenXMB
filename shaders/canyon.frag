@@ -129,6 +129,17 @@ vec3 renderSky(vec3 rd, float bass, float treble) {
     return sky;
 }
 
+// Integer PCG hash for the dither: fract(sin(dot(...))) loses precision at
+// large pixel coordinates and draws diagonal streaks, which HDR makes visible.
+uint pcg_hash(uint v) {
+    uint s = v * 747796405u + 2891336453u;
+    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+float dither_hash(uvec2 p, uint seed) {
+    return float(pcg_hash(p.x + pcg_hash(p.y + pcg_hash(seed)))) * (1.0 / 4294967296.0);
+}
+
 void main() {
     vec2 ndc = in_uv * 2.0 - 1.0;
     ndc.y = -ndc.y;
@@ -270,6 +281,6 @@ void main() {
         step(vec3(0.0031308), color)
     );
 
-    float dither = (fract(sin(dot(gl_FragCoord.xy + ubo.time_aspect_zoom_speed.x * 13.7, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
+    float dither = (dither_hash(uvec2(gl_FragCoord.xy), uint(ubo.time_aspect_zoom_speed.x * 60.0)) - 0.5) / 255.0;
     out_color = vec4(clamp(srgb + dither, 0.0, 1.0), clamp(ubo.audio_energy.w, 0.0, 1.0));
 }

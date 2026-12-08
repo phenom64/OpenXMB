@@ -12,11 +12,22 @@ layout(push_constant) uniform Push {
     vec4 corner_geom;  // xy=center UV, zw=inv-radii
 } pc;
 
+// Integer PCG hash for the dither: fract(sin(dot(...))) loses precision at
+// large pixel coordinates and draws diagonal streaks, which HDR makes visible.
+uint pcg_hash(uint v) {
+    uint s = v * 747796405u + 2891336453u;
+    uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
+float dither_hash(uvec2 p, uint seed) {
+    return float(pcg_hash(p.x + pcg_hash(p.y + pcg_hash(seed)))) * (1.0 / 4294967296.0);
+}
+
 void main() {
     vec3 scene = texture(u_Scene, in_uv).rgb;
     vec3 glare = texture(u_Glare, in_uv).rgb * pc.glare_params.x;
     // ToneApplyDisplay: additive max(glare * glareWeight - n3 * 0.125, 0)
-    float n3 = floor(fract(sin(dot(floor(gl_FragCoord.xy), vec2(12.9898, 78.233))) * 43758.5453) * 8.0) / 255.0;
+    float n3 = floor(dither_hash(uvec2(gl_FragCoord.xy), 0u) * 8.0) / 255.0;
     vec3 rgb = clamp(scene + max(glare - n3 * 0.125, vec3(0.0)), 0.0, 1.0);
 
     if (pc.glare_params.y > 0.5) {
