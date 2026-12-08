@@ -2968,7 +2968,10 @@ namespace app
         std::uint32_t width{}, height{};
         float wordmark_width{}, wordmark_height{};
         std::filesystem::path pcsx2;
+        std::shared_ptr<std::atomic<bool>> done;
         void operator()() const {
+            // Tells the gameboot to stop waiting for the frames, loaded or not.
+            struct mark_done { const std::shared_ptr<std::atomic<bool>>& flag; ~mark_done() { if(flag) flag->store(true, std::memory_order_release); } } finish{done};
             try {
                 const auto dirs = openxmb::desktop::pcsx2_data_directories(pcsx2);
                 const auto bios_path = openxmb::xmb::find_ps2_bios(dirs);
@@ -3025,6 +3028,7 @@ namespace app
         std::shared_ptr<texture> logo;
         std::vector<std::shared_ptr<texture>> intro;
         std::shared_ptr<texture> ps2_wordmark;
+        std::shared_ptr<std::atomic<bool>> ps2_intro_done;
         if(brand == openxmb::xmb::GamebootBrand::ps3) {
             logo = ensure_ps3_gameboot_logo(rpcs3_hint);
         } else if(brand == openxmb::xmb::GamebootBrand::ps2_native && !content_path.empty() && loader) {
@@ -3054,7 +3058,8 @@ namespace app
                     const std::string pcsx2_pref = config::CONFIG.preference("runner.pcsx2.path");
                     ps2GamebootIntroReady = std::async(std::launch::async, render_ps2_intro_job{
                         loader, intro, ps2_wordmark, fit, intro_w, intro_h, word_w, word_h,
-                        std::filesystem::path(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end()))});
+                        std::filesystem::path(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end())),
+                        ps2_intro_done = std::make_shared<std::atomic<bool>>(false)});
                     auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
                     auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
                     ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
@@ -3087,7 +3092,7 @@ namespace app
             }
         }
         emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(intro),
-                                               std::move(ps2_wordmark));
+                                               std::move(ps2_wordmark), std::move(ps2_intro_done));
     }
 
     std::vector<openxmb::desktop::InsertedDisc> shell::inserted_discs() const {

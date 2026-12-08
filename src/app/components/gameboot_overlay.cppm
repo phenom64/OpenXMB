@@ -19,6 +19,7 @@
 module;
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -66,9 +67,10 @@ public:
       std::shared_ptr<auroreengine::texture> logo_texture = {},
       openxmb::xmb::BootPack pack = {},
       std::vector<std::shared_ptr<auroreengine::texture>> ps2_intro = {},
-      std::shared_ptr<auroreengine::texture> ps2_wordmark = {})
+      std::shared_ptr<auroreengine::texture> ps2_wordmark = {},
+      std::shared_ptr<const std::atomic<bool>> ps2_intro_done = {})
       : start_(start), brand_(brand), logo_texture_(std::move(logo_texture)), ps2_intro_(std::move(ps2_intro)),
-        ps2_wordmark_(std::move(ps2_wordmark)), pack_(std::move(pack)) {
+        ps2_wordmark_(std::move(ps2_wordmark)), ps2_intro_done_(std::move(ps2_intro_done)), pack_(std::move(pack)) {
     if(has_ps2_disc_logo()) {
       const std::string pcsx2_pref = config::CONFIG.preference("runner.pcsx2.path");
       std::filesystem::path pcsx2(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end()));
@@ -113,7 +115,7 @@ public:
     ++ticks_;
     if(!started_audio_) {
       if(has_ps2_disc_logo()) {
-        if(elapsed() >= openxmb::xmb::GamebootTimeline::ps2_logo_onset) {
+        if(logo_clock() >= openxmb::xmb::GamebootTimeline::ps2_logo_onset) {
           started_audio_ = true;
           play_ps2_cue();
         }
@@ -148,7 +150,7 @@ public:
     if(ps2_logo_on_black) {
       if(logo_texture_ && logo_texture_->loaded.load(std::memory_order_acquire) &&
          logo_texture_->width > 0 && logo_texture_->height > 0) {
-        if(s.logo_alpha > 0.0) draw_ps2_logo(renderer, w, h, elapsed() - openxmb::xmb::GamebootTimeline::ps2_logo_onset);
+        if(s.logo_alpha > 0.0) draw_ps2_logo(renderer, w, h, logo_clock() - openxmb::xmb::GamebootTimeline::ps2_logo_onset);
       }
     } else if(s.logo_alpha > 0.001) {
       const float unit = h / 1080.0F;
@@ -213,9 +215,36 @@ private:
   [[nodiscard]] bool has_ps2_disc_logo() const noexcept {
     return brand_ == openxmb::xmb::GamebootBrand::ps2_native && logo_texture_ != nullptr;
   }
+  // The BIOS intro frames are rendered and uploaded while the crossbar fades,
+  // which takes about 0.6 s, a little longer than the fade to black. The PS2
+  // logo screen waits on black for them, up to kPs2IntroMaxWait, so the smoke
+  // plays from its start instead of being skipped. The wait is decided once;
+  // afterwards the logo's clock runs that much behind elapsed().
+  static constexpr double kPs2IntroMaxWait = 0.5;
+  [[nodiscard]] bool ps2_intro_ready() const {
+    return !ps2_intro_.empty() && std::all_of(ps2_intro_.begin(), ps2_intro_.end(), [](const auto& f) {
+      return f && f->loaded.load(std::memory_order_acquire);
+    });
+  }
+  [[nodiscard]] static bool real_time_clock() {
+    const char* pinned = std::getenv("OPENXMB_FIXED_GAMEBOOT_SECONDS");
+    return !(pinned && *pinned) && !openxmb::harness::frame_seconds();
+  }
+  [[nodiscard]] double logo_clock() const {
+    const double t = elapsed();
+    if(!has_ps2_disc_logo() || ps2_intro_.empty() || !real_time_clock()) return t;
+    constexpr double onset = openxmb::xmb::GamebootTimeline::ps2_logo_onset;
+    if(!ps2_logo_delay_) {
+      if(t < onset) return t;
+      const bool gave_up = (ps2_intro_done_ && ps2_intro_done_->load(std::memory_order_acquire)) || t - onset >= kPs2IntroMaxWait;
+      if(!ps2_intro_ready() && !gave_up) return onset - 1e-3;
+      ps2_logo_delay_ = t - onset;
+    }
+    return t - *ps2_logo_delay_;
+  }
   [[nodiscard]] openxmb::xmb::GamebootSample sample() const {
     return openxmb::xmb::sample_gameboot(
-        elapsed(),
+        logo_clock(),
         openxmb::xmb::gameboot_is_emulator_native(brand_),
         pack_.style == openxmb::xmb::BootStyle::prototype_090,
         has_ps2_disc_logo());
@@ -251,11 +280,8 @@ private:
     // Decided once, on the first lit frame: frames that finish rendering
     // later are skipped rather than cutting in halfway through. A pinned
     // harness clock has no real first frame, so it just waits for them.
-    const bool ready = !ps2_intro_.empty() && std::all_of(ps2_intro_.begin(), ps2_intro_.end(), [](const auto& f) {
-      return f && f->loaded.load(std::memory_order_acquire);
-    });
-    const char* pinned = std::getenv("OPENXMB_FIXED_GAMEBOOT_SECONDS");
-    const bool real_time = !(pinned && *pinned) && !openxmb::harness::frame_seconds();
+    const bool ready = ps2_intro_ready();
+    const bool real_time = real_time_clock();
     if(!ps2_intro_shown_ && real_time) ps2_intro_shown_ = ready;
     const bool have_intro = real_time ? *ps2_intro_shown_ : ready;
     if(have_intro) {
@@ -367,7 +393,9 @@ private:
   std::shared_ptr<auroreengine::texture> logo_texture_;
   std::vector<std::shared_ptr<auroreengine::texture>> ps2_intro_;
   std::shared_ptr<auroreengine::texture> ps2_wordmark_;
+  std::shared_ptr<const std::atomic<bool>> ps2_intro_done_;
   mutable std::optional<bool> ps2_intro_shown_;
+  mutable std::optional<double> ps2_logo_delay_;
   openxmb::xmb::BootPack pack_{};
   long long ticks_{0};
   void* sound_{nullptr};
