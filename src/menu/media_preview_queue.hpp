@@ -20,36 +20,53 @@ struct Request {
 
 // One CPU decoder per open folder; only visible entries enqueue work. Weak
 // requests discard closed entries without retaining their textures or menus.
+// The worker owns the queue's state with it, so closing a folder stops the
+// queue at once: a decode under way finishes on the worker, which then exits,
+// instead of holding up the menu (videos and large photos take ~0.5 s).
 class Queue {
 public:
     using Decoder = std::function<photos::Bitmap(const std::filesystem::path&,Kind,int)>;
     explicit Queue(Decoder decoder=decode, std::size_t capacity=24)
-        : decoder_(std::move(decoder)),capacity_(capacity),worker_([this]{run();}) {}
-    ~Queue() {
-        { std::lock_guard lock(mutex_); stopping_=true; }
-        changed_.notify_all(); worker_.join();
+        : shared_(std::make_shared<Shared>(std::move(decoder),capacity)) {
+        std::thread([shared=shared_]{run(*shared);}).detach();
     }
+    ~Queue() {
+        { std::lock_guard lock(shared_->mutex); shared_->stopping=true; shared_->pending.clear(); }
+        shared_->changed.notify_all();
+    }
+    Queue(const Queue&)=delete;
+    Queue& operator=(const Queue&)=delete;
     bool enqueue(const std::shared_ptr<Request>& request) {
-        std::lock_guard lock(mutex_);
-        std::erase_if(pending_,[](const auto& weak){return weak.expired();});
-        if(stopping_ || pending_.size()>=capacity_) return false;
+        auto& self=*shared_;
+        std::lock_guard lock(self.mutex);
+        std::erase_if(self.pending,[](const auto& weak){return weak.expired();});
+        if(self.stopping || self.pending.size()>=self.capacity) return false;
         auto expected=State::idle;
         if(!request->state.compare_exchange_strong(expected,State::queued)) return false;
-        pending_.push_back(request); changed_.notify_one(); return true;
+        self.pending.push_back(request); self.changed.notify_one(); return true;
     }
 private:
-    void run() {
+    struct Shared {
+        Shared(Decoder d,std::size_t c):decoder(std::move(d)),capacity(c) {}
+        Decoder decoder;
+        std::size_t capacity;
+        std::mutex mutex;
+        std::condition_variable changed;
+        std::deque<std::weak_ptr<Request>> pending;
+        bool stopping{};
+    };
+    static void run(Shared& self) {
         for(;;) {
             std::shared_ptr<Request> request;
             {
-                std::unique_lock lock(mutex_);
-                changed_.wait(lock,[this]{return stopping_ || !pending_.empty();});
-                if(stopping_) return;
-                request=pending_.front().lock();pending_.pop_front();
+                std::unique_lock lock(self.mutex);
+                self.changed.wait(lock,[&self]{return self.stopping || !self.pending.empty();});
+                if(self.stopping) return;
+                request=self.pending.front().lock();self.pending.pop_front();
             }
             if(!request) continue;
             try {
-                request->image=decoder_(request->path,request->kind,256);
+                request->image=self.decoder(request->path,request->kind,256);
                 const auto& image=request->image;
                 const bool valid=image.width>0 && image.height>0 && image.width<=256 && image.height<=256 &&
                     image.rgba.size()==static_cast<std::size_t>(image.width)*image.height*4;
@@ -57,12 +74,6 @@ private:
             } catch(...) {request->state.store(State::failed,std::memory_order_release);}
         }
     }
-    Decoder decoder_;
-    std::size_t capacity_;
-    std::mutex mutex_;
-    std::condition_variable changed_;
-    std::deque<std::weak_ptr<Request>> pending_;
-    bool stopping_{};
-    std::thread worker_;
+    std::shared_ptr<Shared> shared_;
 };
 }

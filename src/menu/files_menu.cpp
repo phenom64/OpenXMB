@@ -46,6 +46,7 @@ module;
 #include "../programs/music_reentry.hpp"
 #include "media_preview_queue.hpp"
 #include <cstring>
+#include <format>
 #include <future>
 
 module openxmb.app;
@@ -73,18 +74,35 @@ namespace menu {
         openxmb::menu_preview::Queue queue;
         auroreengine::resource_loader& loader;
         std::map<std::filesystem::path,std::shared_ptr<auroreengine::texture>> defaults;
+        std::vector<std::future<void>> loads;
         explicit file_preview_context(auroreengine::resource_loader& value):loader(value) {}
+        ~file_preview_context() {for(auto& load:loads)if(load.valid())load.wait();}
+        // The default icon for a kind of file, shared by every entry showing
+        // it. It loads on the loader thread; the menu draws nothing for it
+        // until it is ready rather than waiting for it mid-frame.
         std::shared_ptr<auroreengine::texture> fallback(const std::filesystem::path& path) {
             auto& texture=defaults[path];
             if(!texture) {
                 texture=std::make_shared<auroreengine::texture>(loader.getDevice(),loader.getAllocator());
-                loader.loadTexture(texture.get(),path).get();
+                try {loads.push_back(loader.loadTexture(texture.get(),path));}
+                catch(const std::exception& error) {spdlog::debug("Failed to load {}: {}",path.string(),error.what());}
             }
             return texture;
         }
     };
 
     namespace {
+
+    // A row showing one of the shared default icons (the Loading... row).
+    class shared_icon_entry final : public action_menu_entry {
+    public:
+        shared_icon_entry(std::string name,auroreengine::resource_loader& loader,std::shared_ptr<auroreengine::texture> icon)
+            : action_menu_entry(std::move(name),auroreengine::texture(loader.getDevice(),loader.getAllocator()),[] {return result::success;}),
+              icon_(std::move(icon)) {}
+        const auroreengine::texture& get_icon() const override {return *icon_;}
+    private:
+        std::shared_ptr<auroreengine::texture> icon_;
+    };
 
     class media_preview_entry final : public action_menu_entry {
     public:
@@ -502,14 +520,36 @@ namespace menu {
     : simple_menu(std::move(name), std::move(icon)), xmb(xmb), path(std::move(path)), loader(loader), profile(profile)
     {
         filter = normal_filter_for(profile);
+        // Load the column's default icons now, while the shell starts, so the
+        // first visit has them.
+        if(profile==files_menu_profile::photo||profile==files_menu_profile::video||profile==files_menu_profile::music) {
+            previews=std::make_shared<file_preview_context>(loader);
+            const auto theme=config::CONFIG.asset_directory/"icons/theme";
+            const auto kind=profile==files_menu_profile::photo?"photo":profile==files_menu_profile::video?"video":"music";
+            for(const auto* icon:{"icon_{}_default.png","icon_{}_album_default.png"})
+                if(const auto file=theme/std::vformat(icon,std::make_format_args(kind));std::filesystem::is_regular_file(file))
+                    (void)previews->fallback(file);
+        }
     }
 
-    files_menu::~files_menu() {stop_scan();clear_entries();}
+    files_menu::~files_menu() {
+        stop_scan();
+        if(!entries.empty()||!retired.empty())xmb->get_window()->waitIdle();
+        entries.clear();retired.clear();
+    }
 
+    // Rows leaving the menu may still be drawn by frames the GPU has not
+    // finished. They are kept a moment and freed on a later frame instead of
+    // stopping the CPU until the GPU is idle.
     void files_menu::clear_entries() {
-        if(!entries.empty())xmb->get_window()->waitIdle();
+        release_retired();
+        if(entries.empty())return;
+        retired.push_back({std::chrono::steady_clock::now(),std::move(entries)});
         entries.clear();
-        previews.reset();
+    }
+    void files_menu::release_retired() const {
+        const auto now=std::chrono::steady_clock::now();
+        std::erase_if(retired,[now](const auto& batch){return now-batch.at>std::chrono::milliseconds{500};});
     }
 
     std::unique_ptr<menu_entry> files_menu::make_media_entry(const file_info& info,
@@ -677,14 +717,11 @@ namespace menu {
         clear_entries();
         extra_data_entries.clear();
         {
-            auroreengine::texture icon_texture(loader.getDevice(), loader.getAllocator());
-            entries.push_back(std::make_unique<action_menu_entry>(
-                std::string{"Loading..."}, std::move(icon_texture), [] { return result::success; }
-            ));
             if(!previews)previews=std::make_shared<file_preview_context>(loader);
             const auto fallback=profile==files_menu_profile::photo?"icon_photo_default.png":
                 profile==files_menu_profile::video?"icon_video_default.png":"icon_music_default.png";
-            loader.loadTexture(const_cast<auroreengine::texture*>(&entries.back()->get_icon()),config::CONFIG.asset_directory/"icons/theme"/fallback).get();
+            entries.push_back(std::make_unique<shared_icon_entry>(std::string{"Loading..."},loader,
+                previews->fallback(config::CONFIG.asset_directory/"icons/theme"/fallback)));
         }
 
         // Launch background scan
@@ -732,6 +769,7 @@ namespace menu {
     }
 
     void files_menu::ensure_built() const {
+        if(!retired.empty())release_retired();
         if (needs_rebuild.load() && !scanning.load()) {
             needs_rebuild = false;
             const_cast<files_menu*>(this)->rebuild_entries_from_cache();

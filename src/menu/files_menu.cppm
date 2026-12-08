@@ -153,6 +153,12 @@ class files_menu : public simple_menu {
         auroreengine::resource_loader& loader;
         files_menu_profile profile = files_menu_profile::generic;
         std::shared_ptr<file_preview_context> previews;
+        struct retired_entries {
+            std::chrono::steady_clock::time_point at;
+            std::vector<std::unique_ptr<menu_entry>> entries;
+        };
+        mutable std::vector<retired_entries> retired;
+        void release_retired() const;
 
         struct extra_data {
             std::filesystem::path path;

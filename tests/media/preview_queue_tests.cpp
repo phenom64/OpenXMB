@@ -36,5 +36,29 @@ int main() try {
     require(first->state.load()==State::ready&&first->image.rgba[0]==255&&first->image.rgba[6]==255,"release/acquire publishes actual pixels");
     require(queue.enqueue(bad),"bad image accepted");complete(bad);
     require(bad->state.load()==State::failed,"decode exception leaves fallback state");
+    {
+        // Closing a folder while a slow file decodes must not wait for it:
+        // the menu closes the folder on the frame the column changes.
+        std::promise<void> busy,finish;
+        auto finished=finish.get_future().share();
+        auto slow=std::make_unique<Queue>([finished,&busy](const auto&,Kind,int) {
+            busy.set_value();finished.wait();
+            return openxmb::photos::Bitmap{1,1,{0,0,0,255}};
+        });
+        auto pending=request("slow");
+        require(slow->enqueue(pending),"slow request enqueued");
+        require(busy.get_future().wait_for(3s)==std::future_status::ready,"slow decode started");
+        const auto closing=std::chrono::steady_clock::now();
+        std::atomic<bool> closed{};
+        std::thread closer([&]{slow.reset();closed=true;});
+        const bool returned_at_once=[&]{
+            while(!closed&&std::chrono::steady_clock::now()-closing<500ms)std::this_thread::yield();
+            return closed.load();
+        }();
+        finish.set_value();
+        closer.join();
+        require(returned_at_once,"destroying a busy queue returns without waiting for the decode");
+        complete(pending);
+    }
     std::cout<<"Preview queue passed: bounded/nonblocking requests, cancellation, retry, pixel publication, decode failure\n";
 } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}
