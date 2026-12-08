@@ -54,9 +54,11 @@ struct GamebootTimeline {
   static constexpr double fast_native_black_begin = 0.55;
   static constexpr double fast_native_black_end = 0.95;
   static constexpr double fast_native_finished = 0.95;
-  // PS2 disc logo: appears on black, coalesces for ps2_logo_settle, then the
-  // console holds it until a hard cut 2.80 s after it first appeared.
-  static constexpr double ps2_logo_onset = 0.55;
+  // PS2 disc logo: the fast handoff above (crossbar out, wave and sparkles
+  // sweep to black), a brief black gap, then the logo appears on black,
+  // coalesces for ps2_logo_settle, and the console holds it until a hard cut
+  // 2.80 s after it first appeared.
+  static constexpr double ps2_logo_onset = fast_native_black_end + 0.10;
   static constexpr double ps2_logo_settle = 0.30;
   static constexpr double ps2_logo_cut = ps2_logo_onset + 2.80;
 };
@@ -80,11 +82,12 @@ struct GamebootSample {
   const double menu = std::clamp(t / (fast_native ? 0.25 : T::menu_fade), 0.0, 1.0);
   s.menu_visibility = (1.0 - menu) * (1.0 - menu);
   if(ps2_disc_logo) {
-    // The PS2 disc-logo screen (rom0:PS2LOGO), timed against a 60 fps capture of
-    // the BIOS: the crossbar fades to black, the logo coalesces out of a blue
-    // haze over 0.30 s (drawn by the overlay from ps2_logo_onset), holds crisp,
-    // then cuts straight to black 2.80 s after it appeared, as the console does.
-    s.black_alpha = ease_in_out(unit(t, 0.20, 0.50));
+    // The fast native handoff (the crossbar fades, the wave and sparkles sweep
+    // to black), then the PS2 disc-logo screen (rom0:PS2LOGO), timed against a
+    // 60 fps capture of the BIOS: the logo coalesces out of a blue haze over
+    // 0.30 s (drawn by the overlay from ps2_logo_onset), holds crisp, then cuts
+    // straight to black 2.80 s after it appeared, as the console does.
+    s.black_alpha = ease_in_out(unit(t, T::fast_native_black_begin, T::fast_native_black_end));
     const bool shown = t >= T::ps2_logo_onset && t < T::ps2_logo_cut;
     s.logo_alpha = shown ? 1.0 : 0.0;
     s.logo_scale = 1.0;
