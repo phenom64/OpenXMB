@@ -47,6 +47,9 @@ module;
 #include "media_preview_queue.hpp"
 #include <cstring>
 #include <format>
+#include <list>
+#include <optional>
+#include <unordered_map>
 #include <future>
 
 module openxmb.app;
@@ -70,8 +73,46 @@ import i18n;
 namespace menu {
     using namespace mfk::i18n::literals;
 
+    // Decoded thumbnails, kept while the column lives so a return visit
+    // uploads them again instead of decoding every file anew. Keyed by path
+    // and modification time; the least recently used go first past 12 MiB.
+    // The decoder thread fills it, so a thumbnail finished after its row has
+    // gone is kept too.
+    class thumbnail_cache {
+    public:
+        std::optional<openxmb::photos::Bitmap> find(const std::string& key) {
+            std::lock_guard lock(mutex_);
+            const auto found=index_.find(key);
+            if(found==index_.end())return std::nullopt;
+            images_.splice(images_.begin(),images_,found->second);
+            return found->second->second;
+        }
+        void store(const std::string& key,const openxmb::photos::Bitmap& image) {
+            if(key.empty()||image.rgba.empty())return;
+            std::lock_guard lock(mutex_);
+            if(index_.contains(key))return;
+            images_.emplace_front(key,image);
+            index_.emplace(key,images_.begin());
+            bytes_+=image.rgba.size();
+            while(bytes_>budget&&images_.size()>1) {
+                bytes_-=images_.back().second.rgba.size();
+                index_.erase(images_.back().first);
+                images_.pop_back();
+            }
+        }
+    private:
+        static constexpr std::size_t budget=12u*1024*1024;
+        using entry=std::pair<std::string,openxmb::photos::Bitmap>;
+        std::mutex mutex_;
+        std::list<entry> images_;
+        std::unordered_map<std::string,std::list<entry>::iterator> index_;
+        std::size_t bytes_{};
+    };
+
     struct file_preview_context {
-        openxmb::menu_preview::Queue queue;
+        std::shared_ptr<thumbnail_cache> thumbnails=std::make_shared<thumbnail_cache>();
+        openxmb::menu_preview::Queue queue{openxmb::menu_preview::decode,24,
+            [cache=thumbnails](const openxmb::menu_preview::Request& request) {cache->store(request.key,request.image);}};
         auroreengine::resource_loader& loader;
         std::map<std::filesystem::path,std::shared_ptr<auroreengine::texture>> defaults;
         std::vector<std::future<void>> loads;
@@ -108,10 +149,15 @@ namespace menu {
     public:
         media_preview_entry(std::string name, std::shared_ptr<file_preview_context> context,
             std::shared_ptr<auroreengine::texture> fallback, std::filesystem::path path,
-            openxmb::menu_preview::Kind kind, std::function<result(action)> activate)
+            openxmb::menu_preview::Kind kind, std::function<result(action)> activate, std::string key={})
             : action_menu_entry(std::move(name),auroreengine::texture(context->loader.getDevice(),context->loader.getAllocator()),{},std::move(activate)),
-              context_(std::move(context)),fallback_(std::move(fallback)),request_(std::make_shared<openxmb::menu_preview::Request>()) {
-            request_->path=std::move(path);request_->kind=kind;
+              context_(std::move(context)),fallback_(std::move(fallback)),request_(std::make_shared<openxmb::menu_preview::Request>()),
+              key_(std::move(key)) {
+            request_->path=std::move(path);request_->kind=kind;request_->key=key_;
+            if(auto image=key_.empty()?std::nullopt:context_->thumbnails->find(key_)) {
+                request_->image=std::move(*image);
+                request_->state.store(openxmb::menu_preview::State::ready,std::memory_order_release);
+            }
         }
         ~media_preview_entry() override {if(upload_.valid())upload_.wait();}
         const auroreengine::texture& get_icon() const override {
@@ -141,6 +187,7 @@ namespace menu {
         std::shared_ptr<openxmb::menu_preview::Request> request_;
         mutable std::unique_ptr<auroreengine::texture> candidate_;
         mutable std::future<void> upload_;
+        std::string key_;
         mutable bool published_{},failed_{};
     };
 
@@ -543,6 +590,7 @@ namespace menu {
     // stopping the CPU until the GPU is idle.
     void files_menu::clear_entries() {
         release_retired();
+        if(previews)previews->queue.cancel_pending();
         if(entries.empty())return;
         retired.push_back({std::chrono::steady_clock::now(),std::move(entries)});
         entries.clear();
@@ -558,7 +606,8 @@ namespace menu {
         auto fallback=previews->fallback(icon_for_file(source,info,profile));
         const auto kind=is_photo_file(info)?openxmb::menu_preview::Kind::photo:
             is_video_file(info)?openxmb::menu_preview::Kind::video:openxmb::menu_preview::Kind::music;
-        return std::make_unique<media_preview_entry>(info.display_name,previews,std::move(fallback),source,kind,std::move(activate));
+        const auto key=source.string()+"|"+std::to_string(info.modification_time.time_since_epoch().count());
+        return std::make_unique<media_preview_entry>(info.display_name,previews,std::move(fallback),source,kind,std::move(activate),key);
     }
 
     unsigned int files_menu::get_submenus_count() const {

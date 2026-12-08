@@ -3,6 +3,8 @@
 #include <iostream>
 #include <stdexcept>
 #include <chrono>
+#include <mutex>
+#include <vector>
 using namespace openxmb::menu_preview;
 using namespace std::chrono_literals;
 void require(bool value,const char* message) {if(!value)throw std::runtime_error(message);}
@@ -59,6 +61,31 @@ int main() try {
         closer.join();
         require(returned_at_once,"destroying a busy queue returns without waiting for the decode");
         complete(pending);
+    }
+    {
+        // A thumbnail finished after its row is gone still reaches the cache,
+        // and leaving a folder drops the requests not yet started.
+        std::promise<void> busy,finish;
+        auto finished=finish.get_future().share();
+        std::mutex lock;std::vector<std::string> stored;std::atomic<int> decoded{};
+        Queue cached([finished,&busy,&decoded](const auto&,Kind,int) {
+            if(decoded.fetch_add(1)==0) {busy.set_value();finished.wait();}
+            return openxmb::photos::Bitmap{1,1,{0,0,0,255}};
+        },24,[&](const Request& done) {std::lock_guard guard(lock);stored.push_back(done.key);});
+        auto shown=request("shown");shown->key="shown|1";
+        auto waiting=request("waiting");waiting->key="waiting|1";
+        require(cached.enqueue(shown)&&cached.enqueue(waiting),"both requests enqueued");
+        require(busy.get_future().wait_for(3s)==std::future_status::ready,"first decode started");
+        cached.cancel_pending();
+        require(waiting->state.load()==State::idle,"a cancelled request can be asked for again");
+        std::weak_ptr<Request> gone=shown;shown.reset();
+        finish.set_value();
+        const auto deadline=std::chrono::steady_clock::now()+3s;
+        while(std::chrono::steady_clock::now()<deadline) {{std::lock_guard guard(lock);if(!stored.empty())break;}std::this_thread::yield();}
+        std::this_thread::sleep_for(50ms);
+        std::lock_guard guard(lock);
+        require(stored==std::vector<std::string>{"shown|1"},"the finished decode is stored after its row went, the cancelled one never decodes");
+        require(decoded==1,"cancelled request was not decoded");
     }
     std::cout<<"Preview queue passed: bounded/nonblocking requests, cancellation, retry, pixel publication, decode failure\n";
 } catch(const std::exception& error) {std::cerr<<error.what()<<'\n';return 1;}

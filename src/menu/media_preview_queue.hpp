@@ -7,12 +7,14 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 
 namespace openxmb::menu_preview {
 enum class State { idle, queued, ready, failed };
 struct Request {
     std::filesystem::path path;
+    std::string key; // identifies the decoded image for a cache; may be empty
     Kind kind;
     std::atomic<State> state{State::idle};
     photos::Bitmap image;
@@ -26,8 +28,11 @@ struct Request {
 class Queue {
 public:
     using Decoder = std::function<photos::Bitmap(const std::filesystem::path&,Kind,int)>;
-    explicit Queue(Decoder decoder=decode, std::size_t capacity=24)
-        : shared_(std::make_shared<Shared>(std::move(decoder),capacity)) {
+    // Called on the worker with each image it decodes, whether or not the row
+    // that asked for it is still shown, so a cache keeps work already done.
+    using Decoded = std::function<void(const Request&)>;
+    explicit Queue(Decoder decoder=decode, std::size_t capacity=24, Decoded decoded={})
+        : shared_(std::make_shared<Shared>(std::move(decoder),capacity,std::move(decoded))) {
         std::thread([shared=shared_]{run(*shared);}).detach();
     }
     ~Queue() {
@@ -36,6 +41,14 @@ public:
     }
     Queue(const Queue&)=delete;
     Queue& operator=(const Queue&)=delete;
+    // Drops requests not yet started (the folder was left); the one being
+    // decoded finishes.
+    void cancel_pending() {
+        std::lock_guard lock(shared_->mutex);
+        for(const auto& weak:shared_->pending)
+            if(const auto request=weak.lock()) {auto queued=State::queued;request->state.compare_exchange_strong(queued,State::idle);}
+        shared_->pending.clear();
+    }
     bool enqueue(const std::shared_ptr<Request>& request) {
         auto& self=*shared_;
         std::lock_guard lock(self.mutex);
@@ -47,8 +60,9 @@ public:
     }
 private:
     struct Shared {
-        Shared(Decoder d,std::size_t c):decoder(std::move(d)),capacity(c) {}
+        Shared(Decoder d,std::size_t c,Decoded done):decoder(std::move(d)),capacity(c),decoded(std::move(done)) {}
         Decoder decoder;
+        Decoded decoded;
         std::size_t capacity;
         std::mutex mutex;
         std::condition_variable changed;
@@ -70,6 +84,7 @@ private:
                 const auto& image=request->image;
                 const bool valid=image.width>0 && image.height>0 && image.width<=256 && image.height<=256 &&
                     image.rgba.size()==static_cast<std::size_t>(image.width)*image.height*4;
+                if(valid&&self.decoded) try {self.decoded(*request);} catch(...) {}
                 request->state.store(valid?State::ready:State::failed,std::memory_order_release);
             } catch(...) {request->state.store(State::failed,std::memory_order_release);}
         }
