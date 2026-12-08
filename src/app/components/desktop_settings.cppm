@@ -333,7 +333,7 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
         const auto samples=static_cast<vk::SampleCountFlagBits>(std::stoi(selected));
         const auto supported=window->physicalDevice.getProperties().limits.framebufferColorSampleCounts;
         if(!(supported&samples)) {show_error(shell,"This sample count is unavailable on the active GPU.");return;}
-        window->waitIdle();c.setSampleCount(samples);window->config.sampleCount=samples;window->recreateSwapchain();
+        c.setSampleCount(samples);shell->request_swapchain_rebuild(samples);
     }
     else if(key=="theme.icon.style") c.setIconStyle(selected);
     else if(key=="theme.icon.color") c.setIconColor(selected);

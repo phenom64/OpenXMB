@@ -112,6 +112,11 @@ namespace app
             void set_font_file(const std::string& path);
             void reset_settings();
             void refresh_desktop_preferences();
+            // Rebuilds the swapchain (optionally at a new MSAA level) safely
+            // from anywhere, including tick() and overlays: the change is
+            // handed to the engine after this frame's submit, and it rebuilds
+            // before acquiring the next image. Headless runs rebuild at once.
+            void request_swapchain_rebuild(std::optional<vk::SampleCountFlagBits> samples = std::nullopt);
             void reload_button_icons();
             void reload_theme_sounds();
             void reload_language();
@@ -372,6 +377,8 @@ namespace app
             bool input_prompt_refresh = false;
             void note_input_device(sdl::GameController* controller);
             bool setup_handoff_pending = false;
+            bool swapchain_rebuild_pending = false;
+            std::optional<vk::SampleCountFlagBits> pending_sample_count;
             friend class blur_layer;
 
             // Monotonic timing for input and fades

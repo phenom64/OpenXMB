@@ -797,7 +797,7 @@ namespace app
         config::CONFIG.addCallback("vsync", [this](const std::string&){
             spdlog::info("VSync changed to {}", config::CONFIG.preferredPresentMode == vk::PresentModeKHR::eFifoRelaxed ? "on" : "off");
             win->config.preferredPresentMode = config::CONFIG.preferredPresentMode;
-            win->recreateSwapchain();
+            request_swapchain_rebuild();
         });
 
         reload_background();
@@ -2417,6 +2417,23 @@ namespace app
         vk::PipelineStageFlags waitFlags = vk::PipelineStageFlagBits::eColorAttachmentOutput;
         vk::SubmitInfo submit_info(imageAvailable, waitFlags, commandBuffer, renderFinished);
         submit_graphics(submit_info, fence);
+        // This frame was recorded against the current swapchain; a rebuild
+        // asked for while recording it happens before the next acquire.
+        if(std::exchange(swapchain_rebuild_pending, false)) {
+            if(const auto samples = std::exchange(pending_sample_count, std::nullopt)) win->config.sampleCount = *samples;
+            win->swapchainDirty = true;
+        }
+    }
+
+    void shell::request_swapchain_rebuild(std::optional<vk::SampleCountFlagBits> samples) {
+        if(win->config.headless || win->config.workaround_no_swapchain) {
+            win->waitIdle();
+            if(samples) win->config.sampleCount = *samples;
+            win->recreateSwapchain();
+            return;
+        }
+        if(samples) pending_sample_count = samples;
+        swapchain_rebuild_pending = true;
     }
 
     void shell::render_gui(gui_renderer& renderer) {
@@ -4609,7 +4626,7 @@ namespace app
         // acquires a swapchain image. Rebuild here, never inside render/tick.
             if(win->config.sampleCount!=config::CONFIG.sampleCount) {
                 const auto supported=win->physicalDevice.getProperties().limits.framebufferColorSampleCounts;
-                if(supported&config::CONFIG.sampleCount) {win->waitIdle();win->config.sampleCount=config::CONFIG.sampleCount;win->recreateSwapchain();}
+                if(supported&config::CONFIG.sampleCount) request_swapchain_rebuild(config::CONFIG.sampleCount);
                 else {spdlog::warn("Restored MSAA level is unsupported; retaining active level");config::CONFIG.sampleCount=win->config.sampleCount;}
             }
     }
@@ -4712,6 +4729,15 @@ namespace app
             model.set_choices(Page::online,std::move(page));
         }
         setup.set_input_probe(&setup_input_device);
+        // What can be seen or heard changes as soon as it is chosen; the rest
+        // waits for confirmation. Guide takeover and Sunshine change other
+        // programs, so they are never applied early.
+        setup.set_live_apply([&shell](const std::string& key,const std::string& value) {
+            static constexpr std::array<std::string_view,5> live{"controller.type","display.mode","display.monitor","vsync","samples"};
+            if(std::ranges::find(live,key)==live.end()) return;
+            try {app::desktop_settings::apply_setting(&shell,key,value);}
+            catch(const std::exception& error) {spdlog::warn("Initial Setup could not preview {}: {}",key,error.what());}
+        });
         app::setup_probe::Inputs inputs;
         try {
             openxmb::desktop::Library library;

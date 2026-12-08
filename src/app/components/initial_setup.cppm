@@ -136,6 +136,9 @@ public:
     // opens on the requested capture page (if any) with those choices in place.
     [[nodiscard]] openxmb::setup::Model& model() {return model_;}
     void set_input_probe(std::function<std::string()> probe) {input_probe_=std::move(probe);refresh_input();}
+    // Called with (key, value) whenever cycling changes a choice, so its
+    // effect shows straight away (button prompts, window mode, monitor...).
+    void set_live_apply(std::function<void(const std::string&,const std::string&)> apply) {live_apply_=std::move(apply);}
     void start_probes(setup_probe::Inputs inputs) {
         model_.set_details(Page::games,searching_rows());
         auto job=std::make_shared<setup_probe::Job>();job_=job;
@@ -173,17 +176,19 @@ public:
         refresh_input();
         collect_probes();
         if(model_.page()==Page::date_time)update_date(model_.current_time(now()),0);
-        if(model_.page()==Page::complete) {
-            try {
-                const auto& zones=model_.zones();
-                if(zones.empty()||model_.draft().zone_index>=zones.size()) throw std::runtime_error("No time zone is available.");
-                accept_(model_.draft(),zones[model_.draft().zone_index]);
-                return result::close;
-            } catch(const std::exception& e) {
-                error_=e.what();model_.show_page(Page::summary);previous_=Page::summary;
-            } catch(...) {
-                error_="Could not save settings. Please try again.";model_.show_page(Page::summary);previous_=Page::summary;
-            }
+        if(model_.page()==Page::complete) return finish();
+        return result::success;
+    }
+    result finish() {
+        try {
+            const auto& zones=model_.zones();
+            if(zones.empty()||model_.draft().zone_index>=zones.size()) throw std::runtime_error("No time zone is available.");
+            accept_(model_.draft(),zones[model_.draft().zone_index]);
+            return result::close;
+        } catch(const std::exception& e) {
+            error_=e.what();model_.show_page(Page::summary);previous_=Page::summary;
+        } catch(...) {
+            error_="Could not save settings. Please try again.";model_.show_page(Page::summary);previous_=Page::summary;
         }
         return result::success;
     }
@@ -214,6 +219,9 @@ public:
         const auto prior_time=model_.current_time(now());
         const bool was_confirming=model_.confirmation();
         const auto prior_device=choice_value("audio.device");
+        std::vector<std::pair<std::string,std::string>> prior_values;
+        if(const auto* content=model_.choices(page))
+            for(const auto& choice:content->choices) prior_values.emplace_back(choice.key,choice.value());
         model_.command(*command,now());changed_page(page,reverse);
         if(page==Page::date_time&&model_.page()==Page::date_time) {
             if(!date_value_)date_value_=prior_time;
@@ -227,6 +235,14 @@ public:
         // that confirms the change plays on the device just chosen.
         if(const auto device=choice_value("audio.device");host_&&device!=prior_device&&!device.empty())
             static_cast<void>(host_->set_audio_device(device=="System Default"?std::string{}:device));
+        if(live_apply_)
+            for(const auto& [key,before]:prior_values)
+                if(key!="audio.device")
+                    if(const auto after=choice_value(key);after!=before) live_apply_(key,after);
+        // Setup finishes on the button press itself, while input is being
+        // handled: settings that rebuild the swapchain must not run while a
+        // frame is being recorded.
+        if(model_.page()==Page::complete) return finish()|result::ok_sound;
         return result::success|result::ok_sound;
     }
     void render(auroreengine::gui_renderer& renderer,shell* host) override {
@@ -533,6 +549,7 @@ private:
     openxmb::setup::Model model_;
     std::function<void(const openxmb::setup::Draft&,const openxmb::setup::Zone&)> accept_;
     std::function<std::string()> input_probe_;
+    std::function<void(const std::string&,const std::string&)> live_apply_;
     std::string input_device_;
     std::shared_ptr<setup_probe::Job> job_;
     std::string requested_page_;
