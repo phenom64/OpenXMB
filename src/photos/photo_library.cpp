@@ -17,6 +17,7 @@
  */
 
 #include <openxmb/photos/photo_library.hpp>
+#include "scaled_decode.hpp"
 
 #include <SDL2/SDL.h>
 #include <SDL2/SDL_image.h>
@@ -39,6 +40,7 @@
 #include <fstream>
 #include <iomanip>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 
@@ -46,6 +48,18 @@ namespace openxmb::photos {
 namespace {
 constexpr std::uintmax_t maximum_file_bytes = 128ULL * 1024 * 1024;
 constexpr std::uint64_t maximum_pixels = 32ULL * 1024 * 1024;
+// Devices with 2 GiB or less (H700 handhelds) refuse full-size decodes past
+// 16 megapixels: a 32 megapixel RGBA frame alone is 128 MiB.
+std::uint64_t pixel_limit() {
+    static const std::uint64_t limit = SDL_GetSystemRAM() > 0 && SDL_GetSystemRAM() <= 2048 ? maximum_pixels / 2 : maximum_pixels;
+    return limit;
+}
+std::string limit_message() {
+    return "Image exceeds the " + std::to_string(pixel_limit() / (1024 * 1024)) + " megapixel decoding limit";
+}
+// Formats without a scaled decoder decode at full size; one at a time, so the
+// Photo, Music and Video columns cannot stack those peaks.
+std::mutex full_size_decode;
 using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>;
 std::atomic_uint64_t sequence{};
 
@@ -122,8 +136,8 @@ Surface windows_jpeg(const std::filesystem::path& path) {
     checked(decoder->GetFrame(0, &frame));
     UINT width{}, height{};
     checked(frame->GetSize(&width, &height));
-    if(width == 0 || height == 0 || static_cast<std::uint64_t>(width)*height > maximum_pixels) {
-        throw std::runtime_error("Image exceeds the 32 megapixel decoding limit");
+    if(width == 0 || height == 0 || static_cast<std::uint64_t>(width)*height > pixel_limit()) {
+        throw std::runtime_error(limit_message());
     }
     ComPtr<IWICFormatConverter> converter;
     checked(factory->CreateFormatConverter(&converter));
@@ -138,8 +152,28 @@ Surface windows_jpeg(const std::filesystem::path& path) {
     return image;
 }
 #endif
-Surface surface(const std::filesystem::path& path) {
+std::vector<std::uint8_t> read_source(const std::filesystem::path& path) {
     validate_source(path);
+    std::ifstream input(path, std::ios::binary);
+    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(std::filesystem::file_size(path)));
+    if(!input.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size())))
+        throw std::runtime_error("Cannot read image file");
+    return bytes;
+}
+// The image as SDL_image decodes it, in whatever format it chose. The size in
+// the header is checked first so an oversized file never allocates.
+Surface loaded_surface(const std::filesystem::path& path) {
+    validate_source(path);
+    {
+        std::ifstream input(path, std::ios::binary);
+        std::vector<std::uint8_t> header(64 * 1024);
+        input.read(reinterpret_cast<char*>(header.data()), static_cast<std::streamsize>(header.size()));
+        header.resize(static_cast<std::size_t>(input.gcount()));
+        if(const auto size = detail::header_size(header);
+           size && (size->first <= 0 || size->second <= 0 ||
+                    static_cast<std::uint64_t>(size->first) * size->second > pixel_limit()))
+            throw std::runtime_error(limit_message());
+    }
     // SDL filenames are UTF-8; path.string() uses the Windows ANSI code page
     // and can either lose characters or throw before the decoder is reached.
     const auto filename = path.u8string();
@@ -149,9 +183,13 @@ Surface surface(const std::filesystem::path& path) {
 #endif
     if(!loaded) throw std::runtime_error(std::string("Cannot decode image: ") + IMG_GetError());
     if(loaded->w <= 0 || loaded->h <= 0 ||
-       static_cast<std::uint64_t>(loaded->w) * loaded->h > maximum_pixels) {
-        throw std::runtime_error("Image exceeds the 32 megapixel decoding limit");
+       static_cast<std::uint64_t>(loaded->w) * loaded->h > pixel_limit()) {
+        throw std::runtime_error(limit_message());
     }
+    return loaded;
+}
+Surface surface(const std::filesystem::path& path) {
+    auto loaded = loaded_surface(path);
     Surface converted{SDL_ConvertSurfaceFormat(loaded.get(), SDL_PIXELFORMAT_RGBA32, 0), SDL_FreeSurface};
     if(!converted) throw std::runtime_error(SDL_GetError());
     return converted;
@@ -274,19 +312,47 @@ static Metadata image_metadata(const std::filesystem::path& path,int width,int h
     return info;
 }
 Metadata metadata(const std::filesystem::path& path) {
-    auto image=surface(path);
+    validate_source(path);
+    {
+        std::ifstream input(path, std::ios::binary);
+        std::vector<std::uint8_t> header(64 * 1024);
+        input.read(reinterpret_cast<char*>(header.data()), static_cast<std::streamsize>(header.size()));
+        header.resize(static_cast<std::size_t>(input.gcount()));
+        if(const auto size = detail::header_size(header); size && size->first > 0 && size->second > 0)
+            return image_metadata(path, size->first, size->second);
+    }
+    std::lock_guard lock(full_size_decode);
+    auto image=loaded_surface(path);
     return image_metadata(path,image->w,image->h);
 }
 LoadedPhoto load_photo(const std::filesystem::path& path,int maximum_edge) {
-    auto decoded = surface(path);
+    {
+        const auto bytes = read_source(path);
+        auto scaled = detail::decode_scaled(bytes, maximum_edge, pixel_limit());
+        if(scaled.too_large) throw std::runtime_error(limit_message());
+        if(scaled.image) {
+            auto info = image_metadata(path, scaled.source_width, scaled.source_height);
+            auto result = oriented(std::move(*scaled.image), info.orientation);
+            return {std::move(result), std::move(info)};
+        }
+    }
+    std::unique_lock lock(full_size_decode);
+    auto decoded = loaded_surface(path);
     auto info=image_metadata(path,decoded->w,decoded->h);
     if(maximum_edge > 0 && std::max(decoded->w, decoded->h) > maximum_edge) {
-        const double factor = static_cast<double>(maximum_edge) / std::max(decoded->w, decoded->h);
+        // Scale straight from the decoded format: converting to RGBA first
+        // would hold a second full-size copy.
+        const auto [width, height] = detail::fit(decoded->w, decoded->h, maximum_edge);
         SDL_SetSurfaceBlendMode(decoded.get(), SDL_BLENDMODE_NONE);
-        Surface resized{SDL_CreateRGBSurfaceWithFormat(0, std::max(1, static_cast<int>(std::lround(decoded->w*factor))), std::max(1, static_cast<int>(std::lround(decoded->h*factor))), 32, SDL_PIXELFORMAT_RGBA32), SDL_FreeSurface};
+        Surface resized{SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGBA32), SDL_FreeSurface};
         if(!resized || SDL_BlitScaled(decoded.get(), nullptr, resized.get(), nullptr) != 0) throw std::runtime_error(SDL_GetError());
         decoded = std::move(resized);
+    } else if(decoded->format->format != SDL_PIXELFORMAT_RGBA32) {
+        Surface converted{SDL_ConvertSurfaceFormat(decoded.get(), SDL_PIXELFORMAT_RGBA32, 0), SDL_FreeSurface};
+        if(!converted) throw std::runtime_error(SDL_GetError());
+        decoded = std::move(converted);
     }
+    lock.unlock();
     Bitmap result{decoded->w, decoded->h, std::vector<std::uint8_t>(static_cast<std::size_t>(decoded->w)*decoded->h*4)};
     if(SDL_LockSurface(decoded.get()) != 0) throw std::runtime_error(SDL_GetError());
     for(int y=0; y<decoded->h; ++y) std::memcpy(result.rgba.data()+static_cast<std::size_t>(y)*decoded->w*4, static_cast<unsigned char*>(decoded->pixels)+static_cast<std::size_t>(y)*decoded->pitch, static_cast<std::size_t>(decoded->w)*4);
