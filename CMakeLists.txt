@@ -750,6 +750,7 @@ target_sources(XMS PUBLIC FILE_SET CXX_MODULES FILES
   src/app/xmb_presentation.cppm
   src/app/components/dialog_chrome.cppm
   src/app/components/user_information.cppm
+  src/app/components/passcode_entry.cppm
   src/programs/music_player.cppm
   src/programs/integration_center.cppm
   src/menu/live_menu.cppm

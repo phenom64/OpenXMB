@@ -136,6 +136,7 @@ import openxmb.xmb.firmware_wave_renderer;
 import openxmb.xmb.gaia_visualizer;
 import openxmb.xmb.monthly_background_renderer;
 import :startup_overlay;
+import :passcode_entry;
 import :message_overlay;
 import :progress_overlay;
 import :programs;
@@ -952,6 +953,7 @@ namespace app
             config::CONFIG.asset_directory/"icons/icon_cursor.png",
             config::CONFIG.asset_directory/"icons/icon_category_settings.png"));
 
+        app::migrate_legacy_passcode();
         // Push startup splash overlay (plays jingle, fades text). Headless
         // runs keep their settled-scene default unless visual verification
         // explicitly opts into the real boot overlay.
@@ -973,6 +975,10 @@ namespace app
         } else if(!win->config.headless || force_headless_startup_overlay()) {
             shader_time_zero = std::chrono::steady_clock::now();
             startup_timeline.reset();
+            // The sign-in screen waits beneath the coldboot, which hides it
+            // and takes all input until the intro finishes.
+            if(app::sign_in_locked() && (!win->config.headless || truthy_environment_flag("OPENXMB_FORCE_SIGNIN")))
+                emplace_overlay<app::sign_in_overlay>();
             emplace_overlay<app::startup_overlay>();
         }
         reload_trophy_sound();
@@ -4616,7 +4622,7 @@ namespace app
         } else if(name == "remoteplay") {
             open_remote_play();
         } else if(name == "browser") {
-            emplace_overlay<programs::integration_center>(name, *loader);
+            open_browser_url({});
         } else {
             // Every other tool is a nested XMB list in its category.
             const auto tool = name == "runners" ? std::string("games") : name == "libretro" ? std::string("emulation") :
@@ -4625,7 +4631,14 @@ namespace app
         }
     }
     void shell::open_browser_url(const std::string& url) {
-        emplace_overlay<programs::integration_center>("browser", *loader, url);
+        const auto open=[this,url] {
+            if(url.empty())emplace_overlay<programs::integration_center>("browser", *loader);
+            else emplace_overlay<programs::integration_center>("browser", *loader, url);
+        };
+        // Internet Browser Start Control (PS3 Security Settings).
+        if(config::CONFIG.preference("security.browser.lock","Off")=="On")
+            app::require_passcode(this,"Enter the passcode to start the Internet Browser.",open);
+        else open();
     }
 
     void shell::open_remote_play() {

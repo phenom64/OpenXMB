@@ -19,6 +19,7 @@ add_library(openxmb_desktop_core STATIC
   "${PROJECT_SOURCE_DIR}/src/desktop/discord_presence.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/friends.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/signature.cpp"
+  "${PROJECT_SOURCE_DIR}/src/desktop/passcode.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/updater.cpp"
   "${PROJECT_SOURCE_DIR}/src/desktop/remote_play.cpp")
 add_library(OpenXMB::DesktopCore ALIAS openxmb_desktop_core)
@@ -60,7 +61,7 @@ if(CURL_FOUND)
   target_link_libraries(openxmb_desktop_core PRIVATE CURL::libcurl)
 endif()
 if(OPENXMB_BUILD_NATIVE_TESTS)
-  foreach(_feature IN ITEMS discs memory_cards media_discs steam http rpcs3_trophy trophy_watch trophy_sound rpcs3_session retroachievements async_job youtube libretro_cores steamgriddb discord_presence friends signature updater remote_play)
+  foreach(_feature IN ITEMS discs memory_cards media_discs steam http rpcs3_trophy trophy_watch trophy_sound rpcs3_session retroachievements async_job youtube libretro_cores steamgriddb discord_presence friends signature passcode updater remote_play)
     add_executable(openxmb_${_feature}_tests "${PROJECT_SOURCE_DIR}/tests/desktop/${_feature}_tests.cpp")
     target_link_libraries(openxmb_${_feature}_tests PRIVATE OpenXMB::DesktopCore)
     set_target_properties(openxmb_${_feature}_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)

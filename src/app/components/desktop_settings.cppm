@@ -51,6 +51,7 @@ import :component;
 import :main;
 import :choice_overlay;
 import :message_overlay;
+import :passcode_entry;
 import :text_entry;
 import :xmb_presentation;
 
@@ -227,8 +228,8 @@ export std::string value(const std::string& key,shell* host=nullptr) {
         return saved_mic.empty() ? "System Default" : saved_mic;
     }
     if(key=="chat.mic.volume") { const auto v = c.preference(key); return v.empty() ? "100" : v; }
-    if(key=="chat.ptt" || key=="security.browser.lock") { const auto v = c.preference(key); return v.empty() ? "Off" : v; }
-    if(key=="security.pin") return c.preference(key).empty() ? "Not Set" : "Set (••••)";
+    if(key=="chat.ptt" || key=="security.browser.lock" || key=="security.signin.lock") { const auto v = c.preference(key); return v.empty() ? "Off" : v; }
+    if(key=="security.pin") return passcode_set() ? "Set" : "Not Set";
     if(key=="music.crossfade") { const auto v = c.preference(key); return v.empty() ? "Off" : v; }
     if(key=="music.frequency") { const auto v = c.preference(key); return v.empty() ? "48 kHz" : v; }
     const auto saved=c.preference(key);if(!saved.empty()) return saved;
@@ -307,6 +308,21 @@ void show_error(shell* shell,const std::string& message) {
 }
 void apply(shell* shell,const std::string& key,const std::string& selected) {
     auto& c=config::CONFIG;auto* window=shell->get_window();
+    // The locks are changed only by someone who knows the passcode, as with
+    // the PS3's Internet Browser Start Control. Turning one on with no
+    // passcode yet sets one first.
+    if(key=="security.signin.lock"||key=="security.browser.lock") {
+        if(selected==value(key,shell))return;
+        const auto store=[key,selected]{config::CONFIG.preferences[key]=selected;config::CONFIG.save_config();};
+        if(!passcode_set()) {
+            if(selected!="On") {store();return;}
+            shell->emplace_overlay<message_overlay>("Security Settings","A passcode is needed first. Set one now?",
+                std::vector<std::string>{"Yes","No"},[shell,store](unsigned i){if(i==0)choose_new_passcode(shell,store);});
+            return;
+        }
+        require_passcode(shell,"Enter the passcode.",store);
+        return;
+    }
     if(key=="audio.trophy.mode") {
         if(selected!="Off"&&selected!="User-supplied") {show_error(shell,"Choose Off or User-supplied.");return;}
         if(selected=="User-supplied") {
@@ -518,15 +534,7 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
         return;
     }
     if(key=="security.pin") {
-        shell->emplace_overlay<text_entry_overlay>("4-Digit Passcode (blank to clear)", "", [shell](std::string pin) {
-            if(!pin.empty() && (pin.size() != 4 || !std::all_of(pin.begin(), pin.end(), [](unsigned char ch){ return std::isdigit(ch) != 0; }))) {
-                show_error(shell, "Enter exactly four digits (0-9), or leave blank to clear.");
-                return;
-            }
-            config::CONFIG.preferences["security.pin"] = pin;
-            config::CONFIG.save_config();
-            show_error(shell, pin.empty() ? "Passcode cleared." : "Passcode updated.");
-        });
+        change_passcode(shell);
         return;
     }
     if(key=="remoteplay.register") {
