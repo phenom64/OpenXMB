@@ -1417,7 +1417,19 @@ std::filesystem::path config::resolve_sound(const std::filesystem::path& path) c
         name == "startup" || name == "NSE.startup.GameBoot" ? "coldboot" :
         name == "NSE.questionMark" ? "options" : name;
     if(auto it = themeSounds.find(semantic); it != themeSounds.end()) return it->second;
+    const auto role = name == "ok" ? "cursor" : name == "NSE.ui.Confirm" || name == "confirm" ? "enter" :
+        name == "NSE.ui.Cancel" ? "cancel" : name == "NSE.clicker.Cancel" ? "back" :
+        name == "NSE.questionMark" ? "notify" : name == "NSE.ui.Error" ? "error" : std::string_view{name};
+    if(auto original = soundscape_sound(role)) return *original;
     return path;
+}
+
+std::optional<std::filesystem::path> config::soundscape_sound(std::string_view role) const {
+    if(preference("audio.soundscape", "Original") != "Original") return std::nullopt;
+    auto file = asset_directory / "sounds" / "original" / (std::string(role) + ".flac");
+    std::error_code error;
+    if(!std::filesystem::is_regular_file(file, error)) return std::nullopt;
+    return file;
 }
 
 std::string config::shell_snapshot() const {

@@ -26,6 +26,8 @@ module;
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <optional>
+#include <string_view>
 #include <stdexcept>
 #include <unordered_set>
 #include <version>
@@ -201,6 +203,10 @@ export namespace config
 
             std::filesystem::path resolve_icon(const std::filesystem::path& path) const;
             std::filesystem::path resolve_sound(const std::filesystem::path& path) const;
+            // The Original soundscape's file for a role (cursor, enter,
+            // cancel, back, notify, error, coldboot, gameboot), or nothing
+            // when Interface Sounds is set to Classic or the file is missing.
+            std::optional<std::filesystem::path> soundscape_sound(std::string_view role) const;
             void reset_to_defaults();
             void switch_profile(const std::filesystem::path& path);
             std::string shell_snapshot() const;

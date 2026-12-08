@@ -105,6 +105,7 @@ result startup_overlay::tick(app::shell* xmb) {
 
     std::vector<std::filesystem::path> sound_paths;
     if(!active_pack.audio_path.empty()) sound_paths.push_back(active_pack.audio_path);
+    if(const auto original=config::CONFIG.soundscape_sound("coldboot")) sound_paths.push_back(*original);
     sound_paths.push_back(config::CONFIG.asset_directory/"sounds/startup.ogg");
     sound_paths.push_back(config::CONFIG.asset_directory/"sounds/startup.wav");
     sound_paths.push_back(config::CONFIG.asset_directory/"sounds/NSE.startup.ogg");

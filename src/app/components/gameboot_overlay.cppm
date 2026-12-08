@@ -130,7 +130,7 @@ public:
     const bool waiting = host != nullptr && host->launch_pending();
     const bool cue_playing = !openxmb::xmb::gameboot_is_emulator_native(brand_) &&
         channel_ >= 0 && sdl::mix::Playing(channel_) &&
-        elapsed() < openxmb::xmb::GamebootTimeline::cue + 0.1;
+        elapsed() < std::max(openxmb::xmb::GamebootTimeline::cue, cue_length_) + 0.1;
     if((waiting || cue_playing) && elapsed() < kMaxBlackHold) return result::success;
     return result::close;
   }
@@ -208,6 +208,8 @@ public:
 
 private:
   static constexpr double kMaxBlackHold = 15.0;
+  // The loaded gameboot cue's length; the black hold waits for it to end.
+  double cue_length_ = 0.0;
   [[nodiscard]] bool has_ps2_disc_logo() const noexcept {
     return brand_ == openxmb::xmb::GamebootBrand::ps2_native && logo_texture_ != nullptr;
   }
@@ -315,9 +317,20 @@ private:
     channel_ = sdl::mix::PlayChannel(-1, chunk, 0);
   }
 
+  // How long a loaded chunk plays, from the mixer's output format.
+  [[nodiscard]] static double chunk_seconds(const sdl::mix::Chunk* chunk) {
+    int frequency = 0, channels = 0;
+    std::uint16_t format = 0;
+    if(chunk == nullptr || !sdl::mix::QuerySpec(&frequency, &format, &channels) || frequency <= 0 || channels <= 0)
+      return 0.0;
+    const int bytes = (format & 0xFF) / 8;
+    return bytes > 0 ? static_cast<double>(chunk->alen) / (frequency * channels * bytes) : 0.0;
+  }
+
   void play_cue() {
     std::vector<std::filesystem::path> candidates;
     if(!pack_.audio_path.empty()) candidates.push_back(pack_.audio_path);
+    if(const auto original = config::CONFIG.soundscape_sound("gameboot")) candidates.push_back(*original);
     candidates.push_back(config::CONFIG.asset_directory / "sounds/NSE.startup.GameBoot.wav");
     candidates.push_back(config::CONFIG.asset_directory / "sounds/gameboot.wav");
     candidates.push_back(config::CONFIG.asset_directory / "sounds/startup.wav");
@@ -341,6 +354,7 @@ private:
                           std::clamp(config::CONFIG.number("audio.effects", 100) / 100.0, 0.0, 1.0);
     sdl::mix::VolumeChunk(chunk, static_cast<int>(112 * volume));
     channel_ = sdl::mix::PlayChannel(-1, chunk, 0);
+    cue_length_ = chunk_seconds(chunk);
     if(channel_ == -1) {
       spdlog::warn("gameboot_overlay: PlayChannel failed for {}: {}", loaded_path, sdl::mix::GetError());
     } else {

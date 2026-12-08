@@ -954,6 +954,10 @@ namespace app
             load_sound_multi(confirm_sound,  {"NSE.ui.Confirm.wav",   "NSE.ui.Confirm.ogg"});
             load_sound_multi(cancel_sound,   {"NSE.ui.Cancel.wav",    "NSE.ui.Cancel.ogg"});
             load_sound_multi(back_sound,     {"NSE.clicker.Cancel.wav","NSE.clicker.Cancel.ogg"});
+            // Only the Original soundscape has an error notification; with
+            // Classic, errors open with the ordinary question sound.
+            if(const auto error_file=config::CONFIG.soundscape_sound("error"))
+                error_sound=sdl::mix::unique_chunk{sdl::mix::LoadWAV(error_file->string().c_str())};
         }
 
         reload_button_icons();
@@ -4624,6 +4628,9 @@ namespace app
         load(confirm_sound,{"NSE.ui.Confirm.wav","NSE.ui.Confirm.ogg","confirm.wav"});
         load(cancel_sound,{"NSE.ui.Cancel.wav","NSE.ui.Cancel.ogg","cancel.wav"});
         load(back_sound,{"NSE.clicker.Cancel.wav","NSE.clicker.Cancel.ogg","back.wav"});
+        load(question_sound,{"NSE.questionMark.wav","NSE.questionMark.ogg"});
+        const auto error_file=config::CONFIG.soundscape_sound("error");
+        error_sound=error_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(error_file->string().c_str())}:sdl::mix::unique_chunk{};
     }
     void shell::reload_trophy_sound() {
         const auto result=games->trophy_sound.configure({config::CONFIG.preference("audio.trophy.mode","Off")=="User-supplied",
@@ -5024,6 +5031,8 @@ namespace app
             load(ok_sound, dir/"ok.wav"); load(confirm_sound, dir/"NSE.ui.Confirm.wav");
             load(back_sound, dir/"NSE.clicker.Cancel.wav"); load(cancel_sound, dir/"NSE.ui.Cancel.wav");
             load(question_sound, dir/"NSE.questionMark.wav");
+            const auto error_file=config::CONFIG.soundscape_sound("error");
+            error_sound=error_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(error_file->string().c_str())}:sdl::mix::unique_chunk{};
             reload_menu();
         }
         config::CONFIG.save_config();
@@ -5600,7 +5609,7 @@ namespace app
         const auto& music=openxmb::music::service().snapshot();
         const float quiet=music.status==openxmb::music::Status::playing && config::CONFIG.enabled("audio.duck")?0.22F:1.0F;
         const int effect_volume=static_cast<int>(128*quiet*config::CONFIG.number("audio.master",100)*config::CONFIG.number("audio.effects",100)/10000.0);
-        for(auto* sound:{ok_sound.get(),confirm_sound.get(),cancel_sound.get(),back_sound.get(),question_sound.get()}) if(sound)sdl::mix::VolumeChunk(sound,effect_volume);
+        for(auto* sound:{ok_sound.get(),confirm_sound.get(),cancel_sound.get(),back_sound.get(),question_sound.get(),error_sound.get()}) if(sound)sdl::mix::VolumeChunk(sound,effect_volume);
         if(result & result::error_rumble) {
             if(config::CONFIG.controllerRumble) {
                 for(const auto& [id, controller] : win->controllers) {

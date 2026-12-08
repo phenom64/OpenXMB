@@ -27,6 +27,7 @@ module;
 #include <future>
 #include <memory>
 #include <ranges>
+#include <cctype>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -53,6 +54,11 @@ namespace app {
     ) : title(std::move(title)), message(std::move(message)), choices(std::move(choices)),
         confirm_callback(std::move(confirm_callback)), cancelable(cancelable), cancel_callback(std::move(cancel_callback))
     {
+        {
+            std::string lower=this->title;
+            for(auto& ch:lower)ch=static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            error=lower.starts_with("cannot")||lower.ends_with("failed")||lower=="unavailable"||lower.find("error")!=std::string::npos;
+        }
         this->title=openxmb::localization::shell_locale::translate(this->title);
         this->message=openxmb::localization::shell_locale::translate(this->message);
         for(auto& label:this->choices) label=openxmb::localization::shell_locale::translate(label);

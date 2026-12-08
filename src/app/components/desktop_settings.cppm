@@ -182,6 +182,7 @@ bool set_default_printer(const std::string&) { return false; }
 
 export std::string value(const std::string& key,shell* host=nullptr) {
     const auto& c=config::CONFIG;
+    if(key=="audio.soundscape") return c.preference(key, "Original")=="Classic" ? "Classic" : "Original";
     if(key=="system.clock") return date_time::automatic_clock() ? "Automatic" : "Set Manually";
     if(key=="system.timezone") return date_time::current_zone().label();
     if(key=="system.timezone.daylight") return date_time::daylight_label();
@@ -411,6 +412,7 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
     c.preferences[key]=selected;c.save_config();
     if(key=="theme.sounds")shell->reload_theme_sounds();
     if(key=="audio.trophy.mode"||key=="audio.trophy.file")shell->reload_trophy_sound();
+    if(key=="audio.soundscape")shell->reload_theme_sounds();
     if(key=="music.group"||key=="music.sort"||key.ends_with(".folder")) shell->reload_menu();
 }
 // Applies one setting chosen outside the Settings column (Initial Setup),

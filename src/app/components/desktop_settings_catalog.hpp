@@ -70,6 +70,7 @@ inline const std::vector<Entry>& entries() {
         {"Sound","audio.device","Audio Output Device","Select an available playback device."},
         {"Sound","audio.master","Master Volume","Volume for all OpenXMB audio.",{"0","25","50","75","100"}},
         {"Sound","audio.effects","Interface Volume","Volume of navigation and confirmation sounds.",{"0","25","50","75","100"}},
+        {"Sound","audio.soundscape","Interface Sounds","Original is the calmer OpenXMB soundscape; Classic is the earlier, louder one.",{"Original","Classic"}},
         {"Sound","audio.trophy.mode","Trophy Notification Sound","Play your own WAV with OpenXMB trophy notices. Leave Off if RPCS3 already plays a trophy sound.",{"Off","User-supplied"}},
         {"Sound","audio.trophy.file","Trophy Sound File","Choose your own PCM WAV (up to 5 seconds and 2 MiB). No original PS3 sound is included."},
         {"Sound","audio.music","Music Volume","Default volume for music playback.",{"0","25","50","75","100"}},

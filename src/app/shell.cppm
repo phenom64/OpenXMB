@@ -304,9 +304,10 @@ namespace app
                 }
 
                 // Auto-enable background blur for modal message overlays + play question sound
-                if(dynamic_cast<app::message_overlay*>(ptr) != nullptr) {
+                if(const auto* message = dynamic_cast<app::message_overlay*>(ptr); message != nullptr) {
                     set_blur_background(true);
-                    if(question_sound && sdl::mix::PlayChannel(-1, question_sound.get(), 0) == -1) {
+                    auto* notice = message->is_error() && error_sound ? error_sound.get() : question_sound.get();
+                    if(notice && sdl::mix::PlayChannel(-1, notice, 0) == -1) {
                         spdlog::debug("PlayChannel(question): {}", sdl::mix::GetError());
                     }
                 }
@@ -327,9 +328,10 @@ namespace app
                     overlay_fade_time = std::chrono::steady_clock::now() - overlay_transition_duration;
                 }
 
-                if(dynamic_cast<app::message_overlay*>(ptr) != nullptr) {
+                if(const auto* message = dynamic_cast<app::message_overlay*>(ptr); message != nullptr) {
                     set_blur_background(true);
-                    if(question_sound && sdl::mix::PlayChannel(-1, question_sound.get(), 0) == -1) {
+                    auto* notice = message->is_error() && error_sound ? error_sound.get() : question_sound.get();
+                    if(notice && sdl::mix::PlayChannel(-1, notice, 0) == -1) {
                         spdlog::debug("PlayChannel(question): {}", sdl::mix::GetError());
                     }
                 }
@@ -500,6 +502,7 @@ namespace app
 
             sdl::mix::unique_chunk ok_sound;
             sdl::mix::unique_chunk question_sound;
+            sdl::mix::unique_chunk error_sound;
             sdl::mix::unique_chunk confirm_sound;
             sdl::mix::unique_chunk cancel_sound;
             sdl::mix::unique_chunk back_sound;

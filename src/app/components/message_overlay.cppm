@@ -52,6 +52,11 @@ export class message_overlay : public component, public action_receiver {
         // Turns the message into the PS3 name prompt: the title is the prompt,
         // a focusable field opens the on-screen keyboard and OK confirms.
         void set_text_field(std::string keyboard_title, std::string value, std::function<void(std::string)> accept);
+        // An error message opens with the error notification sound rather
+        // than the ordinary one. Titles that read as failures ("Cannot ...",
+        // "... failed", "Unavailable", "Error") are marked automatically.
+        void set_error(bool value) { error = value; }
+        [[nodiscard]] bool is_error() const { return error; }
         // Turns the message into the reusable PS3 app/component installer prompt:
         // icon displayed on the left, wrapped description on the right, choices below.
         void set_icon(std::filesystem::path icon_path);
@@ -68,6 +73,7 @@ export class message_overlay : public component, public action_receiver {
         result tick(class shell* xmb) override;
         result on_action(action action) override;
     private:
+        bool error = false;
         std::string title;
         std::string message;
         std::vector<std::string> choices;
