@@ -975,10 +975,10 @@ namespace app
         } else if(!win->config.headless || force_headless_startup_overlay()) {
             shader_time_zero = std::chrono::steady_clock::now();
             startup_timeline.reset();
-            // The sign-in screen waits beneath the coldboot, which hides it
-            // and takes all input until the intro finishes.
-            if(app::sign_in_locked() && (!win->config.headless || truthy_environment_flag("OPENXMB_FORCE_SIGNIN")))
-                emplace_overlay<app::sign_in_overlay>();
+            // The sign-in screen appears when the intro would reveal the
+            // XMB (see tick), not before: nothing of it shows during the
+            // coldboot, and the XMB never appears ahead of it.
+            signin_pending = app::sign_in_locked() && (!win->config.headless || truthy_environment_flag("OPENXMB_FORCE_SIGNIN"));
             emplace_overlay<app::startup_overlay>();
         }
         reload_trophy_sound();
@@ -5316,6 +5316,10 @@ namespace app
             handle(res);
         }
         if(std::exchange(setup_requested,false)) begin_initial_setup();
+        if(signin_pending && startup_sample().ui_reveal > 0.0) {
+            signin_pending = false;
+            emplace_overlay<app::sign_in_overlay>();
+        }
         if(std::exchange(setup_handoff_pending,false)) {
             initial_setup_active=false;
             reload_language();

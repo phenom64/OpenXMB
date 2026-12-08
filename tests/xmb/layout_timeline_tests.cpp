@@ -133,6 +133,11 @@ void test_boot_timeline() {
                "identity full at 3.5s");
   require_near(identity_full.identity_blur_px, 0.0, 1e-12,
                "identity sharp at 3.5s");
+  require_near(sample_boot_timeline(2.5).identity_glow, 1.0, 1e-12, "the identity glows while it writes on");
+  require(sample_boot_timeline(3.4).identity_glow > 0.1 && sample_boot_timeline(3.4).identity_glow < 0.9,
+          "the glow eases away once the identity is written");
+  require_near(sample_boot_timeline(3.95).identity_glow, 0.0, 1e-12, "the glow is gone before the identity fades");
+  require_near(sample_boot_timeline(0.5).identity_glow, 0.0, 1e-12, "no glow before the identity appears");
   require_near(sample_boot_timeline(4.05).identity_opacity, 1.0, 1e-12,
                "identity fade starts at 4.05s");
   const auto partial_exit = sample_boot_timeline(4.75);

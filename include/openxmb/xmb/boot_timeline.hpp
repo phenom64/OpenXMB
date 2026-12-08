@@ -43,6 +43,9 @@ struct BootSample {
   // Identity layer. The host draws kStartupIdentity using these values.
   double identity_opacity{};
   std::array<double,3> identity_gradient{};
+  // Strength of the identity's glow: full while the line writes on, then
+  // easing away once it is fully written, before the line itself fades.
+  double identity_glow{};
   double identity_blur_px{};
   double identity_scale{1.0};
 

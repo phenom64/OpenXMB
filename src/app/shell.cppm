@@ -383,6 +383,7 @@ namespace app
             void note_input_device(sdl::GameController* controller);
             bool setup_handoff_pending = false;
             bool swapchain_rebuild_pending = false;
+            bool signin_pending = false;
             std::optional<vk::SampleCountFlagBits> pending_sample_count;
             friend class blur_layer;
 

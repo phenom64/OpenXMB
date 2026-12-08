@@ -219,6 +219,38 @@ inline void populate(openxmb::xmb::Catalog& catalog,
         return static_cast<std::size_t>(std::ranges::find(ps3_order,id)-ps3_order.begin());
     });
     catalog.strings["category.settings.system.settings.description"]="Adjust settings for the OpenXMB system.";
+    // Every Settings category carries the second line under its name, as the
+    // focused item expects; ones the catalog already describes keep theirs.
+    const std::vector<std::pair<std::string_view,std::string_view>> subtitles{
+        {"category.settings.system.update","Update OpenXMB to the latest version."},
+        {"category.settings.desktop.Game","Adjust settings for games, emulators and the game library."},
+        {"category.settings.desktop.Video","Adjust settings for video playback."},
+        {"category.settings.desktop.Music","Adjust settings for music playback and the music library."},
+        {"category.settings.desktop.Chat","Adjust settings for voice chat and microphones."},
+        {"category.settings.desktop.System","Adjust settings for the OpenXMB system."},
+        {"category.settings.theme.settings","Change the theme, background and colours."},
+        {"category.settings.desktop.Date and Time","Set the date, time and time zone."},
+        {"category.settings.desktop.Power Save","Adjust settings for saving power when idle."},
+        {"category.settings.desktop.Accessory","Adjust settings for controllers and other accessories."},
+        {"category.settings.desktop.Printer","Choose a printer and check its status."},
+        {"category.settings.desktop.Display","Adjust settings for the screen and picture."},
+        {"category.settings.desktop.Sound","Adjust settings for audio output."},
+        {"category.settings.desktop.Security","Set the passcode and restrict access."},
+        {"category.settings.desktop.Remote Play","Adjust settings for Remote Play."},
+        {"category.settings.desktop.Network","Adjust settings for the network and internet connection."}};
+    for(const auto& id:root.children) {
+        auto found=catalog.nodes.find(id);
+        if(found==catalog.nodes.end())continue;
+        auto& node=found->second;
+        if(!node.description_key.empty()) {
+            const auto text=catalog.strings.find(node.description_key);
+            if(text!=catalog.strings.end()&&!text->second.empty())continue;
+        }
+        const auto subtitle=std::ranges::find(subtitles,std::string_view{id},[](const auto& entry){return entry.first;});
+        if(subtitle==subtitles.end())continue;
+        if(node.description_key.empty())node.description_key=id+".description";
+        catalog.strings[node.description_key]=std::string(subtitle->second);
+    }
     // Replace the legacy console language selector with actual shipped locales.
     for(auto& [id,node]:catalog.nodes) if(node.action_id=="simulate.system.language") {
         node.action_id="desktop.language"; node.choices.clear(); node.default_selection=0;

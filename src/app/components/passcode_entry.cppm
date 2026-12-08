@@ -367,9 +367,11 @@ inline void change_passcode(shell* xmb) {
 // The sign-in screen shown after the coldboot while the sign-in lock is on:
 // the user's avatar with the name beside it; choosing it asks for the
 // passcode. Nothing closes it but the right passcode.
-class sign_in_overlay final : public message_overlay, public event_receiver {
+// A plain opaque screen rather than a message: the background is not
+// blurred until the keypad, a message, opens over it.
+class sign_in_overlay final : public component, public event_receiver {
 public:
-    sign_in_overlay() : message_overlay("", "") {}
+    sign_in_overlay() = default;
 
     result tick(shell* xmb) override {
         icon_.load(*xmb->get_window()->loader);
@@ -387,7 +389,6 @@ public:
         return result::success | result::confirm_sound;
     }
 
-    result on_action(action a) override { return handle(a); }
     result on_event(const event& input) override { return handle(input.action); }
 
     void render(auroreengine::gui_renderer& r, shell* xmb) override {
@@ -407,8 +408,11 @@ public:
         xmb->render_message_footer(r, std::array{std::pair{action::ok, "Sign In"}}, dialog_chrome::smooth01(age / 0.2F));
     }
 
-    // Whatever lies beneath (the XMB) stays hidden until signed in.
+    // Whatever lies beneath (the XMB) stays hidden until signed in; it
+    // fades away when the right passcode is entered.
     [[nodiscard]] bool is_opaque() const override { return true; }
+    [[nodiscard]] bool do_fade_out() const override { return true; }
+    [[nodiscard]] float fade_zoom() const override { return 1.0F; }
 
 private:
     result handle(action a) {
