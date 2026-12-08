@@ -333,6 +333,8 @@ namespace app
             std::string session;
             bool minimize{},focused{};
             std::chrono::steady_clock::time_point started,next_attempt{},hold_until{},covered_since{};
+            bool placed{};  // on OpenXMB's display
+            std::optional<bool> fills;  // it filled the display it opened on
         };
         std::optional<LaunchHandoff> launch_handoff;
         struct DeferredAppLaunch {
@@ -3764,6 +3766,10 @@ namespace app
             } else if(!gameboot_holding&&active&&active->capabilities.focus&&active->window&&now>=handoff.next_attempt) {
                 handoff.next_attempt=now+std::chrono::milliseconds(100);
                 const auto& target=*active->window;
+                // A game that opens on another display (an emulator restoring
+                // its last position) follows OpenXMB to the one it is shown on.
+                if(!handoff.placed && openxmb::integrations::place_session_window_with(target, games->shell_handle, handoff.fills))
+                    handoff.placed = true;
                 const bool covers = openxmb::integrations::session_window_covers(target, games->shell_handle);
                 bool visible_non_iconic = true;
 #ifdef _WIN32

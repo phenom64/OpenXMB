@@ -30,6 +30,14 @@ struct SessionWindowBounds {int x{},y{};unsigned width{},height{};};
 // True only when the session client covers a visible window owned by this
 // process. Windowed applications keep the XMB backdrop behind them.
 [[nodiscard]] bool session_window_covers(const SessionWindowTarget& target,std::uintptr_t own_window);
+// Brings a session window that opened on another display onto the display
+// showing own_window: a window filling its display (borderless fullscreen) is
+// resized to fill OpenXMB's, any other is centred there at its size. `fills`
+// records which on the first move; call again until it returns true, as an
+// application may rescale itself for the new display's DPI after the move and
+// need resizing once more. Returns true once the window is placed, false while
+// it is not (not yet visible, still settling, or unsupported platform).
+[[nodiscard]] bool place_session_window_with(const SessionWindowTarget& target,std::uintptr_t own_window,std::optional<bool>& fills);
 // PNG capture of the foreground client. Windows Graphics Capture isolates the
 // exact HWND; unsupported systems and X11 require an unobstructed visible client.
 // A valid hidden/minimized

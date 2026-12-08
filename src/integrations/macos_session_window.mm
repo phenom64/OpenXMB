@@ -184,6 +184,8 @@ bool session_window_covers(const SessionWindowTarget& target,std::uintptr_t own_
   }
 }
 
+bool place_session_window_with(const SessionWindowTarget&,std::uintptr_t,std::optional<bool>&) {return false;}
+
 SessionCaptureResult capture_session_window(const SessionWindowTarget& target,const std::filesystem::path& destination,std::uintptr_t,std::stop_token cancellation) {
   if(cancellation.stop_requested())return {CaptureState::unavailable,"Screenshot capture cancelled."};
   @autoreleasepool {

@@ -175,6 +175,35 @@ bool session_window_covers(const SessionWindowTarget& target,std::uintptr_t own_
      !client_geometry(reinterpret_cast<HWND>(target.handle),client,width,height))return false;
   return client.left<=source.left&&client.top<=source.top&&client.right>=source.right&&client.bottom>=source.bottom;
 }
+bool place_session_window_with(const SessionWindowTarget& target,std::uintptr_t own_window,std::optional<bool>& fills) {
+  PhysicalCoordinates coordinates;
+  const HWND own=reinterpret_cast<HWND>(own_window),hwnd=reinterpret_cast<HWND>(target.handle);
+  if(!valid_target(target)||!own||!IsWindow(own)||!IsWindowVisible(hwnd)||IsIconic(hwnd))return false;
+  const HMONITOR home=MonitorFromWindow(own,MONITOR_DEFAULTTONEAREST),current=MonitorFromWindow(hwnd,MONITOR_DEFAULTTONEAREST);
+  MONITORINFO to{},from{};to.cbSize=from.cbSize=sizeof(MONITORINFO);
+  RECT window{};
+  if(!GetMonitorInfoW(home,&to)||!GetMonitorInfoW(current,&from)||!GetWindowRect(hwnd,&window))return false;
+  const auto covers=[&](const RECT& r){return window.left<=r.left&&window.top<=r.top&&window.right>=r.right&&window.bottom>=r.bottom;};
+  if(home==current) {
+    // Already here: done, unless it was moved filling its display and has
+    // since been rescaled short of filling this one.
+    if(!fills||!*fills||covers(to.rcMonitor))return true;
+  } else if(!fills) {
+    fills=covers(from.rcMonitor);
+  }
+  RECT dst{};
+  if(*fills) {
+    dst=to.rcMonitor;
+  } else {
+    // Keep the size, clamped to the work area, and centre it there.
+    const auto& area=to.rcWork;
+    const LONG w=std::min(window.right-window.left,area.right-area.left),h=std::min(window.bottom-window.top,area.bottom-area.top);
+    dst.left=area.left+(area.right-area.left-w)/2;dst.top=area.top+(area.bottom-area.top-h)/2;
+    dst.right=dst.left+w;dst.bottom=dst.top+h;
+  }
+  SetWindowPos(hwnd,nullptr,dst.left,dst.top,dst.right-dst.left,dst.bottom-dst.top,SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+  return false;  // confirmed on a later call, after the window has settled
+}
 Result validate_session_window(const SessionWindowTarget& target) {
   return valid_target(target)?Result{true,"Session window identity is current."}:Result{false,"The session window identity is no longer valid."};
 }
@@ -398,6 +427,7 @@ bool session_window_covers(const SessionWindowTarget& target,std::uintptr_t own_
   return source&&client&&client->x<=source->x&&client->y<=source->y&&
     client->x+client->width>=source->x+source->width&&client->y+client->height>=source->y+source->height;
 }
+bool place_session_window_with(const SessionWindowTarget&,std::uintptr_t,std::optional<bool>&) {return false;}
 SessionCaptureResult capture_session_window(const SessionWindowTarget& target,const std::filesystem::path& destination,std::uintptr_t excluded_shell_handle,std::stop_token cancellation) {
   if(cancellation.stop_requested())return {CaptureState::unavailable,"Screenshot capture cancelled."};
   Connection x;if(!x||!valid_target(x,target))return {CaptureState::unavailable,"A native local X11 session window is required for capture."};
@@ -434,6 +464,7 @@ Result focus_session_window(const SessionWindowTarget&) { return {false, "Sessio
 Result request_session_window_focus(const SessionWindowTarget&) {return {false,"Session window switching is unavailable on this platform."};}
 bool session_window_focused(const SessionWindowTarget&) {return false;}
 bool session_window_covers(const SessionWindowTarget&,std::uintptr_t) {return false;}
+bool place_session_window_with(const SessionWindowTarget&,std::uintptr_t,std::optional<bool>&) {return false;}
 SessionCaptureResult capture_session_window(const SessionWindowTarget&, const std::filesystem::path&, std::uintptr_t,std::stop_token cancellation) { return {CaptureState::unavailable,cancellation.stop_requested()?"Screenshot capture cancelled.":"Session window capture is unavailable on this platform."}; }
 } // namespace openxmb::integrations
 #endif
