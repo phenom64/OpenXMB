@@ -62,6 +62,7 @@ module;
 
 #include <glm/vec2.hpp>
 
+#include "openxmb/xmb/earth_geometry.hpp"
 #include "openxmb/xmb/boot_pack.hpp"
 #include "openxmb/xmb/boot_timeline.hpp"
 #include "openxmb/xmb/gameboot_logo.hpp"
@@ -385,14 +386,23 @@ namespace app
     };
 
     namespace {
-        std::optional<openxmb::setup::CivilTime> shell_civil_time() {
+        // OpenXMB's own clock: the computer's, unless the time was set by hand.
+        std::chrono::system_clock::time_point shell_instant() {
             auto now=openxmb::xmb::wall_clock_now();
+            if(!config::CONFIG.preference("system.timezone").empty()&&!config::CONFIG.enabled("system.clock.automatic"))
+                now+=std::chrono::seconds{static_cast<std::int64_t>(std::clamp(config::CONFIG.number("system.clock.offset-seconds",0),-6311433600.0,6311433600.0))};
+            return now;
+        }
+        std::optional<openxmb::setup::CivilTime> shell_civil_time() {
+            const auto now=shell_instant();
             const auto zone_id=config::CONFIG.preference("system.timezone");
             if(!zone_id.empty()) {
-                if(!config::CONFIG.enabled("system.clock.automatic"))
-                    now+=std::chrono::seconds{static_cast<std::int64_t>(std::clamp(config::CONFIG.number("system.clock.offset-seconds",0),-6311433600.0,6311433600.0))};
-                const openxmb::setup::Zone zone{zone_id,{},static_cast<int>(std::clamp(config::CONFIG.number("system.timezone.standard-minutes",0),-720.0,840.0)),true,true};
-                return openxmb::setup::local_time(zone,now,config::CONFIG.enabled("system.timezone.daylight"));
+                // Daylight Saving: "On" follows the zone's rules, "Summer"
+                // keeps summer time (an hour ahead) and "Off" winter time.
+                const auto daylight=config::CONFIG.preference("system.timezone.daylight","On");
+                const int standard=static_cast<int>(std::clamp(config::CONFIG.number("system.timezone.standard-minutes",0),-720.0,840.0));
+                const openxmb::setup::Zone zone{zone_id,{},standard+(daylight=="Summer"?60:0),true,true};
+                return openxmb::setup::local_time(zone,now,daylight=="On");
             }
             const auto raw=std::chrono::system_clock::to_time_t(now);
             std::tm local{};
@@ -1411,7 +1421,24 @@ namespace app
             const bool reactive_scene=preview_scene||std::any_of(overlays.begin(),overlays.end(),[](const auto& overlay){return overlay->music_reactive();});
             const std::string visualizer_pref=preview_vis.value_or(config::CONFIG.preference("music.visualizer","Wave"));
             const bool vis_or_fading = reactive_scene || procedural_wave_render->music_mix() > 0.001F;
-            if(vis_or_fading && visualizer_pref=="Gaia" && gaia_visualizer && !gaia_visualizer->ready() && !gaia_visualizer_failed) {
+            // The Time Zone globe: through black from the background to the
+            // Earth over ~1.1 s, gliding between places as the zone changes.
+            {
+                const auto stepped=std::chrono::steady_clock::now();
+                const float dt=globe.stepped==std::chrono::steady_clock::time_point{}?0.0F
+                    :std::clamp(std::chrono::duration<float>(stepped-globe.stepped).count(),0.0F,0.1F);
+                globe.stepped=stepped;
+                const bool reduced=config::CONFIG.enabled("power.reduced.motion",false);
+                const float goal=globe.target?1.0F:0.0F;
+                const float step=reduced?1.0F:dt/(globe.target?1.1F:1.4F);
+                globe.mix=goal>globe.mix?std::min(goal,globe.mix+step):std::max(goal,globe.mix-step);
+                if(globe.target) {
+                    if(!globe.placed||reduced||globe.mix<0.4F) {globe.shown=*globe.target;globe.placed=true;}
+                    else globe.shown=openxmb::xmb::approach(globe.shown,*globe.target,1.0-std::exp(-static_cast<double>(dt)*4.5));
+                } else if(globe.mix<=0.0F) globe.placed=false;
+            }
+            const bool globe_wanted=globe.target||globe.mix>0.0F;
+            if((globe_wanted||(vis_or_fading && visualizer_pref=="Gaia")) && gaia_visualizer && !gaia_visualizer->ready() && !gaia_visualizer_failed) {
                 try {
                     gaia_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
                 } catch(const std::exception& error) {
@@ -1420,6 +1447,12 @@ namespace app
                 }
             }
             const bool gaia_scene=vis_or_fading&&visualizer_pref=="Gaia"&&gaia_visualizer&&gaia_visualizer->ready()&&!gaia_visualizer_failed;
+            const bool globe_scene=globe_wanted&&gaia_visualizer&&gaia_visualizer->ready()&&!gaia_visualizer_failed;
+            const float globe_black=globe_scene?std::clamp(globe.mix/0.45F,0.0F,1.0F):0.0F;
+            const float globe_earth=globe_scene?std::clamp((globe.mix-0.4F)/0.6F,0.0F,1.0F):0.0F;
+            const auto ease=[](float v){return v*v*(3.0F-2.0F*v);};
+            // The wave keeps running beneath the globe: stopping it while
+            // covered made it restart its own fade on the way back.
             const bool canyon_scene=vis_or_fading&&(visualizer_pref=="Canyon"||visualizer_pref=="Flow")&&canyon_visualizer&&canyon_visualizer->ready()&&!canyon_visualizer_failed;
             const bool music_vis_off=reactive_scene&&visualizer_pref=="Off";
             const bool flow_scene=false;
@@ -1703,7 +1736,7 @@ namespace app
                 if(fw_input.use_scene_override) glass_scene_icons = fw_input.scene_override.icons;
                 firmware_wave_render->prerender(commandBuffer, frame, fw_input);
             }
-            if(!composited && gaia_scene) {
+            if(!composited && (gaia_scene || globe_scene)) {
                 gaia_visualizer->ensure_uploaded(commandBuffer);
             }
             std::array<vk::ClearValue, 3> background_clears{color, color, color};
@@ -1828,6 +1861,20 @@ namespace app
                     for(const auto& v:draw.vertices) vertices.push_back({{v.x,v.y,v.z,v.w},{v.u,v.v},{v.color[0],v.color[1],v.color[2],v.color[3]}});
                     theme_gui.draw_textured_triangles(*it->second,vertices,draw.additive,draw.depth);
                 }
+            }
+            if(globe_scene && !composited && globe_black>0.001F) {
+                openxmb::xmb::GaiaRenderInput gi{};
+                gi.time_seconds = config::CONFIG.enabled("power.reduced.motion", false) ? 0.0 : launch_seconds;
+                gi.fade_alpha = ease(globe_black);
+                gi.exposure_scale = ease(globe_earth);
+                openxmb::xmb::GaiaGeoView geo{};
+                geo.focus = openxmb::xmb::earth_direction(globe.shown);
+                geo.sun = openxmb::xmb::earth_direction(openxmb::xmb::subsolar_point(shell_instant()));
+                // The value list sits on the right; the place sits left of it.
+                geo.screen_x = -0.36F;
+                gi.geo = geo;
+                gi.extent = win->swapchainExtent;
+                gaia_visualizer->render(commandBuffer, backgroundRenderPass.get(), gi);
             }
             if(games->presentation && !composited) {
                 gui_renderer game_gui(commandBuffer,frame,backgroundRenderPass.get(),win->swapchainExtent,font_render.get(),image_render.get(),simple_render.get());
@@ -4677,6 +4724,10 @@ namespace app
         config::CONFIG.reset_to_defaults();
         refresh_desktop_preferences();reload_background();reload_fonts();reload_menu();reload_button_icons();reload_theme_sounds();
         setup_requested = true;
+    }
+
+    void shell::set_globe_focus(std::optional<openxmb::xmb::GeoPoint> place) {
+        globe.target=place;
     }
 
     bool shell::render_status_clock(gui_renderer& renderer) {

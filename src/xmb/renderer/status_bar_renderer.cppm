@@ -285,7 +285,6 @@ void StatusBarRenderer::render(auroreengine::gui_renderer &renderer,
 bool StatusBarRenderer::render_local(
     auroreengine::gui_renderer &renderer,
     std::chrono::system_clock::time_point time, float opacity) const {
-  time+=std::chrono::seconds(static_cast<int>(config::CONFIG.number("time.offset",0)*3600));
   const auto local = resolve_local_status_bar_time(time);
   if (!local.has_value()) {
     return false;

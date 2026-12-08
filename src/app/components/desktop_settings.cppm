@@ -50,6 +50,7 @@ import openxmb.config;
 import :component;
 import :main;
 import :choice_overlay;
+import :date_time_settings;
 import :message_overlay;
 import :passcode_entry;
 import :text_entry;
@@ -181,6 +182,9 @@ bool set_default_printer(const std::string&) { return false; }
 
 export std::string value(const std::string& key,shell* host=nullptr) {
     const auto& c=config::CONFIG;
+    if(key=="system.clock") return date_time::automatic_clock() ? "Automatic" : "Set Manually";
+    if(key=="system.timezone") return date_time::current_zone().label();
+    if(key=="system.timezone.daylight") return date_time::daylight_label();
     const auto hex=[](const auto& color) {std::string value="#000000";constexpr char digits[]="0123456789abcdef";for(int i=0;i<3;++i){const auto byte=std::clamp(static_cast<int>(color[i]*255+0.5F),0,255);value[1+i*2]=digits[byte>>4];value[2+i*2]=digits[byte&15];}return value;};
     if(key=="theme.icon.color")return c.iconColorAuto?"auto":hex(c.iconColor);
     if(key=="theme.text.color")return hex(c.textColor);
@@ -249,7 +253,6 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     if(key=="video.subtitle.size"||key=="display.brightness"||key=="browser.zoom") return "1.0";
     if(key=="video.audio.language") return "Default";
     if(key=="video.subtitle.language") return "Off";
-    if(key=="time.offset") return "0";
     if(key=="time.format") return "24-hour";
     if(key=="date.format") return "DD/MM/YYYY";
     if(key=="input.repeat") return "180";
@@ -308,6 +311,12 @@ void show_error(shell* shell,const std::string& message) {
 }
 void apply(shell* shell,const std::string& key,const std::string& selected) {
     auto& c=config::CONFIG;auto* window=shell->get_window();
+    if(key=="system.clock") {
+        if(selected=="Set Manually") shell->emplace_overlay<date_time::date_time_entry_overlay>();
+        else date_time::set_automatic_clock();
+        return;
+    }
+    if(key=="system.timezone.daylight") {date_time::set_daylight(selected);return;}
     // The locks are changed only by someone who knows the passcode, as with
     // the PS3's Internet Browser Start Control. Turning one on with no
     // passcode yet sets one first.
@@ -414,6 +423,7 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
     if(key=="theme.preset.save") {shell->emplace_overlay<text_entry_overlay>("Preset name","",[shell](std::string name){try {auto library=shell->theme_library();const auto theme=library->create_custom_theme(name,nlohmann::json::parse(config::CONFIG.shell_snapshot()));library->save_preset(name,theme.id,{});}catch(const std::exception& e){show_error(shell,e.what());}});return;}
     if(key=="theme.preset.load") {const auto names=shell->theme_library()->presets();if(names.empty()){show_error(shell,"No saved theme presets.");return;}shell->emplace_overlay<choice_overlay>(names,0,[shell,names](unsigned i){try{shell->apply_theme(shell->theme_library()->load_preset(names.at(i)));}catch(const std::exception& e){show_error(shell,e.what());}});return;}
     if(key=="theme.reset") {shell->emplace_overlay<message_overlay>("Restore Original Theme?","Restore the original theme appearance?",std::vector<std::string>{"No","Yes"},[shell](unsigned i){if(i)shell->apply_theme(shell->theme_library()->revert());});return;}
+    if(key=="system.timezone") {date_time::open_time_zone_list(shell);return;}
     if(key=="about") {shell->open_panel("about");return;}
     if(key=="licenses") {shell->open_panel("licenses");return;}
     if(key=="browser.clear") {shell->emplace_overlay<message_overlay>("Clear Browsing Data?","Remove browser cookies, site storage and cached pages?",std::vector<std::string>{"No","Yes"},[](unsigned i){if(i) {config::CONFIG.preferences["browser.clear_site_data"]=std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());config::CONFIG.save_config();}});return;}

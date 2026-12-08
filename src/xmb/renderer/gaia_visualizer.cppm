@@ -28,6 +28,7 @@ module;
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -40,6 +41,19 @@ import vma;
 
 export namespace openxmb::xmb {
 
+// A fixed, real Earth for the Time Zone list: no spin, the camera over
+// `focus`, and sunlight from `sun` (the subsolar point), so the place shows
+// in daylight or at night as it is now. Directions are in the ground
+// cubemap's frame (see openxmb::xmb::earth_direction).
+struct GaiaGeoView {
+  std::array<float, 3> focus{0.0F, 0.0F, 1.0F};
+  std::array<float, 3> sun{0.0F, 0.0F, 1.0F};
+  // Camera distance from the Earth's centre, in Earth radii.
+  float distance{3.3F};
+  // Where the focused place sits across the screen, -1 left edge .. 1 right.
+  float screen_x{0.0F};
+};
+
 struct GaiaRenderInput {
   double time_seconds{0.0};
   float bass{0.0F};
@@ -49,6 +63,10 @@ struct GaiaRenderInput {
   float orbit_yaw_offset{0.0F};
   float orbit_pitch_offset{0.0F};
   float fade_alpha{1.0F};
+  // Scales the scene's light: 0 draws black at fade_alpha, so the view can
+  // fade through black (the wave out, then the Earth in).
+  float exposure_scale{1.0F};
+  std::optional<GaiaGeoView> geo;
   vk::Extent2D extent{1920, 1080};
 };
 
@@ -73,6 +91,8 @@ public:
   static constexpr int preset_count = 6;
 
 private:
+  void render_geo(vk::CommandBuffer cmd, vk::Pipeline pipeline, const GaiaRenderInput &input,
+                  const GaiaGeoView &geo, float t, float aspect);
   struct CubemapTexture {
     vma::UniqueImage image;
     vma::UniqueAllocation allocation;
@@ -516,6 +536,13 @@ void GaiaVisualizer::render(vk::CommandBuffer cmd, vk::RenderPass render_pass,
   if (it == pipelines_.end()) return;
 
   const float t = static_cast<float>(input.time_seconds);
+  const float aspect_ratio =
+      static_cast<float>(std::max(1u, input.extent.width)) /
+      static_cast<float>(std::max(1u, input.extent.height));
+  if (input.geo) {
+    render_geo(cmd, it->second.get(), input, *input.geo, t, aspect_ratio);
+    return;
+  }
   const int idx = ((input.preset_index % preset_count) + preset_count) % preset_count;
   const auto &preset = kGaiaPresets[static_cast<std::size_t>(idx)];
 
@@ -564,9 +591,51 @@ void GaiaVisualizer::render(vk::CommandBuffer cmd, vk::RenderPass render_pass,
       std::clamp(input.treble, 0.0F, 1.5F),
       planet_spin,
   };
-  pc.atm_params = {0.86F, preset.glare_boost, 1.05F, std::clamp(input.fade_alpha, 0.0F, 1.0F)};
+  pc.atm_params = {0.86F * std::max(input.exposure_scale, 0.0F), preset.glare_boost, 1.05F,
+                   std::clamp(input.fade_alpha, 0.0F, 1.0F)};
 
   cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, it->second.get());
+  cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_.get(),
+                         0u, descriptor_set_, {});
+  cmd.pushConstants(pipeline_layout_.get(), vk::ShaderStageFlagBits::eFragment,
+                    0u, sizeof(PushConstants), &pc);
+  cmd.draw(3u, 1u, 0u, 0u);
+}
+
+void GaiaVisualizer::render_geo(vk::CommandBuffer cmd, vk::Pipeline pipeline,
+                                const GaiaRenderInput &input, const GaiaGeoView &geo,
+                                float t, float aspect) {
+  constexpr float kFovyDegrees = 40.0F;
+  constexpr float kDegToRad = 3.14159265359F / 180.0F;
+  const float tan_half_fov = std::tan(kFovyDegrees * 0.5F * kDegToRad);
+  const Vec3 focus = vnorm({geo.focus[0], geo.focus[1], geo.focus[2]});
+  const Vec3 cam_pos = focus * std::max(geo.distance, 1.2F);
+  // North stays up on screen: the camera's right is east at the focus.
+  Vec3 world_up{0.0F, 1.0F, 0.0F};
+  if (std::abs(vdot(focus, world_up)) > 0.98F) world_up = {0.0F, 0.0F, 1.0F};
+  const Vec3 toward = focus * -1.0F;
+  const Vec3 east = vnorm(vcross(toward, world_up));
+  // Turning the view right moves the focused place left on screen; aim so
+  // it lands at screen_x.
+  const float turn = std::atan(-geo.screen_x * tan_half_fov * aspect);
+  const Vec3 fwd = vnorm(Vec3{toward.x * std::cos(turn) + east.x * std::sin(turn),
+                              toward.y * std::cos(turn) + east.y * std::sin(turn),
+                              toward.z * std::cos(turn) + east.z * std::sin(turn)});
+  const Vec3 right = vnorm(vcross(fwd, world_up));
+  const Vec3 sun = vnorm({geo.sun[0], geo.sun[1], geo.sun[2]});
+
+  PushConstants pc{};
+  pc.cam_pos_fov = {cam_pos.x, cam_pos.y, cam_pos.z, tan_half_fov};
+  pc.cam_fwd_aspect = {fwd.x, fwd.y, fwd.z, aspect};
+  pc.cam_right_time = {right.x, right.y, right.z, t};
+  // The ground is not spun (it is sampled in its own frame); only the
+  // clouds drift.
+  pc.sun_dir_cloud_rot = {sun.x, sun.y, sun.z, t * 0.004F};
+  pc.audio_spin = {0.0F, 0.0F, 0.0F, 0.0F};
+  pc.atm_params = {0.86F * std::max(input.exposure_scale, 0.0F), 1.0F, 1.05F,
+                   std::clamp(input.fade_alpha, 0.0F, 1.0F)};
+
+  cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
   cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_.get(),
                          0u, descriptor_set_, {});
   cmd.pushConstants(pipeline_layout_.get(), vk::ShaderStageFlagBits::eFragment,

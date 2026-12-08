@@ -45,6 +45,7 @@ namespace openxmb::desktop { struct Game; enum class TrackingQuality; }
 
 #include <glm/vec2.hpp>
 #include "openxmb/xmb/boot_timeline.hpp"
+#include "openxmb/xmb/earth_geometry.hpp"
 #include "openxmb/xmb/firmware_wave.hpp"
 #include "openxmb/xmb/gameboot_logo.hpp"
 
@@ -117,6 +118,10 @@ namespace app
             // handed to the engine after this frame's submit, and it rebuilds
             // before acquiring the next image. Headless runs rebuild at once.
             void request_swapchain_rebuild(std::optional<vk::SampleCountFlagBits> samples = std::nullopt);
+            // Shows the real Earth behind the interface, turned to `place`
+            // and lit as it is at OpenXMB's current time: the background fades
+            // to black, then the Earth fades in. nullopt fades back again.
+            void set_globe_focus(std::optional<openxmb::xmb::GeoPoint> place);
             void reload_button_icons();
             void reload_theme_sounds();
             void reload_language();
@@ -384,6 +389,13 @@ namespace app
             bool setup_handoff_pending = false;
             bool swapchain_rebuild_pending = false;
             bool signin_pending = false;
+            struct globe_view {
+                std::optional<openxmb::xmb::GeoPoint> target;
+                openxmb::xmb::GeoPoint shown{};
+                bool placed = false;
+                float mix = 0.0F; // 0 background .. 1 Earth, through black
+                std::chrono::steady_clock::time_point stepped{};
+            } globe;
             std::optional<vk::SampleCountFlagBits> pending_sample_count;
             friend class blur_layer;
 

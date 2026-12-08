@@ -369,6 +369,7 @@ add_library(openxmb_shell_core STATIC
   src/xmb/presentation/background.cpp
   src/xmb/presentation/boot_pack.cpp
   src/xmb/presentation/boot_timeline.cpp
+  src/xmb/presentation/earth_geometry.cpp
   src/xmb/presentation/gameboot_logo.cpp
   src/xmb/presentation/layout.cpp
   src/xmb/presentation/ps2_logo_intro.cpp
@@ -751,6 +752,7 @@ target_sources(XMS PUBLIC FILE_SET CXX_MODULES FILES
   src/app/components/dialog_chrome.cppm
   src/app/components/user_information.cppm
   src/app/components/passcode_entry.cppm
+  src/app/components/date_time_settings.cppm
   src/programs/music_player.cppm
   src/programs/integration_center.cppm
   src/menu/live_menu.cppm
@@ -848,6 +850,11 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   openxmb_configure_native_test(openxmb_layout_timeline_tests)
   add_test(NAME openxmb_layout_timeline_tests
     COMMAND openxmb_layout_timeline_tests)
+
+  add_executable(openxmb_earth_geometry_tests tests/xmb/earth_geometry_tests.cpp)
+  target_link_libraries(openxmb_earth_geometry_tests PRIVATE OpenXMB::ShellCore)
+  openxmb_configure_native_test(openxmb_earth_geometry_tests)
+  add_test(NAME openxmb_earth_geometry_tests COMMAND openxmb_earth_geometry_tests)
 
   add_executable(openxmb_procedural_wave_tests tests/xmb/procedural_wave_tests.cpp)
   target_link_libraries(openxmb_procedural_wave_tests PRIVATE OpenXMB::ShellCore)
