@@ -3229,6 +3229,31 @@ namespace app
         emplace_overlay<app::message_overlay>("YouTube",text,std::vector<std::string>{"OK"});
     }
 
+    bool shell::shell_obscured() const {
+        if(win->config.headless)return false;
+        if(SDL_GetWindowFlags(win->win.get())&(SDL_WINDOW_MINIMIZED|SDL_WINDOW_HIDDEN))return true;
+#ifdef _WIN32
+        if(!games->shell_handle)return !input_focused();
+        const auto self=reinterpret_cast<HWND>(games->shell_handle);
+        const HWND front=GetForegroundWindow();
+        if(!front||front==self||IsIconic(front)||!IsWindowVisible(front))return false;
+        // The desktop and taskbar sit behind everything when focused.
+        std::array<char,32> cls{};
+        GetClassNameA(front,cls.data(),static_cast<int>(cls.size()));
+        for(const std::string_view behind:{"Progman","WorkerW","Shell_TrayWnd","Shell_SecondaryTrayWnd"})
+            if(behind==cls.data())return false;
+        RECT ours{},theirs{},overlap{};
+        if(!GetWindowRect(self,&ours)||!GetWindowRect(front,&theirs))return false;
+        if(!IntersectRect(&overlap,&ours,&theirs))return false;
+        const auto area=[](const RECT& r){return static_cast<long long>(r.right-r.left)*(r.bottom-r.top);};
+        // Mostly covered counts as hidden; a dialog or terminal over part
+        // of the XMB leaves the rest of it on screen and animating.
+        return area(ours)>0&&area(overlap)*10>=area(ours)*9;
+#else
+        return !input_focused();
+#endif
+    }
+
     bool shell::input_focused() const {
         if(win->config.headless)return true;
         if(games->overlay && games->overlay->active())return games->overlay->focused();
@@ -5128,7 +5153,7 @@ namespace app
         if(overlay_active) {
             win->config.fpsLimit = cap > 0 ? std::min<int>(static_cast<int>(cap), 60) : 60;
         } else {
-            win->config.fpsLimit = focused ? cap : config::CONFIG.number("power.background.fps",30);
+            win->config.fpsLimit = focused||!shell_obscured() ? cap : config::CONFIG.number("power.background.fps",30);
         }
         auto& player=openxmb::music::service();
         static bool focus_paused=false;

@@ -145,6 +145,11 @@ namespace app
             void show_game_launch_settings(const openxmb::desktop::Game& game);
             void show_game_artwork(const openxmb::desktop::Game& game);
             bool input_focused() const;
+            // True when the shell cannot be seen: minimised, or covered by
+            // the foreground window (a game, a full-screen app). Losing focus
+            // alone is not enough: Moonlight, a terminal or a second monitor
+            // can hold focus while the XMB is in full view.
+            bool shell_obscured() const;
             bool has_running_session() const;
             // Steam friends for the Friends column; null until a service exists.
             openxmb::desktop::social::FriendsService* friends_service() const;
