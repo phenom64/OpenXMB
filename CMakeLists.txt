@@ -284,7 +284,7 @@ if(AUROREENGINE_LOCAL)
 else()
   FetchContent_Declare(auroreengine
     GIT_REPOSITORY https://github.com/phenom64/AuroreEngine.git
-    GIT_TAG        e74ca08952d7ed2551df8d5adb391816b360054a
+    GIT_TAG        8a8328e64b21e424a69bc2bc6c46ea36b26ee446
     OVERRIDE_FIND_PACKAGE
   )
   FetchContent_GetProperties(auroreengine)
@@ -1576,6 +1576,7 @@ endif()
 if(OPENXMB_BUILD_NATIVE_TESTS)
   add_executable(openxmb_input_timing_tests tests/xmb/input_timing_tests.cpp)
   set_target_properties(openxmb_input_timing_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  target_link_libraries(openxmb_input_timing_tests PRIVATE Aurore::Core)
   add_test(NAME openxmb_input_timing_tests COMMAND openxmb_input_timing_tests)
   add_executable(openxmb_column_memory_tests tests/xmb/column_memory_tests.cpp)
   set_target_properties(openxmb_column_memory_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)

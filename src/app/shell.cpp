@@ -23,6 +23,7 @@ module;
 #include <charconv>
 #include <fast_float/fast_float.h>
 #include <openxmb/photos/photo_library.hpp>
+#include <aurore/audio/one_shot.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -811,32 +812,22 @@ namespace app
         news.preload(*loader);
 
         if(!win->config.headless) {
-            ok_sound = sdl::mix::unique_chunk{sdl::mix::LoadWAV(config::CONFIG.resolve_sound(config::CONFIG.asset_directory/"sounds/ok.wav").string().c_str())};
-            if(!ok_sound) {
-                spdlog::warn("sdl::mix::LoadWAV: {}", sdl::mix::GetError());
-            }
-            auto load_sound_multi = [&](sdl::mix::unique_chunk& slot, std::initializer_list<const char*> names){
-                for(const char* n : names) {
-                    auto p = config::CONFIG.resolve_sound(config::CONFIG.asset_directory/"sounds"/n).string();
-                    slot = sdl::mix::unique_chunk{sdl::mix::LoadWAV(p.c_str())};
-                    if(slot) { spdlog::debug("Loaded sound {}", p); return; }
-                }
-                // final fallback to ok.wav so UX isn't silent
-                auto fallback = (config::CONFIG.asset_directory/"sounds/ok.wav").string();
-                slot = sdl::mix::unique_chunk{sdl::mix::LoadWAV(fallback.c_str())};
-                if(!slot) spdlog::debug("Failed to load any sound from list; last error: {}", sdl::mix::GetError());
-            };
-            load_sound_multi(question_sound, {"NSE.questionMark.wav", "NSE.questionMark.ogg"});
-            load_sound_multi(confirm_sound,  {"NSE.ui.Confirm.wav",   "NSE.ui.Confirm.ogg"});
-            load_sound_multi(cancel_sound,   {"NSE.ui.Cancel.wav",    "NSE.ui.Cancel.ogg"});
-            load_sound_multi(back_sound,     {"NSE.clicker.Cancel.wav","NSE.clicker.Cancel.ogg"});
+            const auto sounds = config::CONFIG.asset_directory/"sounds";
+            const auto theme = [&](const char* name) { return config::CONFIG.resolve_sound(sounds/name); };
+            load_ui_sound(ui_cue::ok, {theme("ok.wav")}, false);
+            if(!ui_sounds.has_cue(cue(ui_cue::ok))) spdlog::warn("sdl::mix::LoadWAV: {}", sdl::mix::GetError());
+            // The stock ok.wav last, so the UI is never silent.
+            load_ui_sound(ui_cue::question, {theme("NSE.questionMark.wav"), theme("NSE.questionMark.ogg"), sounds/"ok.wav"}, false);
+            load_ui_sound(ui_cue::confirm, {theme("NSE.ui.Confirm.wav"), theme("NSE.ui.Confirm.ogg"), sounds/"ok.wav"}, false);
+            load_ui_sound(ui_cue::cancel, {theme("NSE.ui.Cancel.wav"), theme("NSE.ui.Cancel.ogg"), sounds/"ok.wav"}, false);
+            load_ui_sound(ui_cue::back, {theme("NSE.clicker.Cancel.wav"), theme("NSE.clicker.Cancel.ogg"), sounds/"ok.wav"}, false);
             // Only the Original soundscape has an error notification; with
             // Classic, errors open with the ordinary question sound.
             if(const auto error_file=config::CONFIG.soundscape_sound("error"))
-                error_sound=sdl::mix::unique_chunk{sdl::mix::LoadWAV(error_file->string().c_str())};
+                load_ui_sound(ui_cue::error, {*error_file}, false);
             // Triangle's options panel: Original's own sound, else the cursor's.
             if(const auto options_file=config::CONFIG.soundscape_sound("options"))
-                options_sound=sdl::mix::unique_chunk{sdl::mix::LoadWAV(options_file->string().c_str())};
+                load_ui_sound(ui_cue::options, {*options_file}, false);
         }
 
         reload_button_icons();
@@ -3916,16 +3907,17 @@ namespace app
     }
 
     void shell::reload_theme_sounds() {
-        const auto load=[&](sdl::mix::unique_chunk& chunk,std::initializer_list<const char*> names){for(const auto* name:names){const auto file=config::CONFIG.resolve_sound(config::CONFIG.asset_directory/"sounds"/name);if(auto* replacement=sdl::mix::LoadWAV(file.string().c_str())){chunk=sdl::mix::unique_chunk{replacement};return;}}};
-        load(ok_sound,{"ok.wav"});
-        load(confirm_sound,{"NSE.ui.Confirm.wav","NSE.ui.Confirm.ogg","confirm.wav"});
-        load(cancel_sound,{"NSE.ui.Cancel.wav","NSE.ui.Cancel.ogg","cancel.wav"});
-        load(back_sound,{"NSE.clicker.Cancel.wav","NSE.clicker.Cancel.ogg","back.wav"});
-        load(question_sound,{"NSE.questionMark.wav","NSE.questionMark.ogg"});
+        // A sound missing from the new theme keeps the current one.
+        const auto theme=[](const char* name){return config::CONFIG.resolve_sound(config::CONFIG.asset_directory/"sounds"/name);};
+        load_ui_sound(ui_cue::ok,{theme("ok.wav")},true);
+        load_ui_sound(ui_cue::confirm,{theme("NSE.ui.Confirm.wav"),theme("NSE.ui.Confirm.ogg"),theme("confirm.wav")},true);
+        load_ui_sound(ui_cue::cancel,{theme("NSE.ui.Cancel.wav"),theme("NSE.ui.Cancel.ogg"),theme("cancel.wav")},true);
+        load_ui_sound(ui_cue::back,{theme("NSE.clicker.Cancel.wav"),theme("NSE.clicker.Cancel.ogg"),theme("back.wav")},true);
+        load_ui_sound(ui_cue::question,{theme("NSE.questionMark.wav"),theme("NSE.questionMark.ogg")},true);
         const auto error_file=config::CONFIG.soundscape_sound("error");
-        error_sound=error_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(error_file->string().c_str())}:sdl::mix::unique_chunk{};
-            {const auto options_file=config::CONFIG.soundscape_sound("options");
-             options_sound=options_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(options_file->string().c_str())}:sdl::mix::unique_chunk{};}
+        load_ui_sound(ui_cue::error,{error_file.value_or(std::filesystem::path{})},false);
+        const auto options_file=config::CONFIG.soundscape_sound("options");
+        load_ui_sound(ui_cue::options,{options_file.value_or(std::filesystem::path{})},false);
     }
     void shell::reload_trophy_sound() {
         const auto result=games->trophy_sound.configure({config::CONFIG.preference("audio.trophy.mode","Off")=="User-supplied",
@@ -4332,17 +4324,17 @@ namespace app
         procedural_wave_render->particle_color = config::CONFIG.particleColor;
         if(validated_font)font_render=std::move(validated_font);
         if(fixed_components_loaded) {
-            const auto load = [&](auto& sound, const std::filesystem::path& path) {
-                sound = sdl::mix::unique_chunk{sdl::mix::LoadWAV(config::CONFIG.resolve_sound(path).string().c_str())};
-            };
             const auto dir = config::CONFIG.asset_directory / "sounds";
-            load(ok_sound, dir/"ok.wav"); load(confirm_sound, dir/"NSE.ui.Confirm.wav");
-            load(back_sound, dir/"NSE.clicker.Cancel.wav"); load(cancel_sound, dir/"NSE.ui.Cancel.wav");
-            load(question_sound, dir/"NSE.questionMark.wav");
+            const auto theme = [&](const char* name) { return config::CONFIG.resolve_sound(dir/name); };
+            load_ui_sound(ui_cue::ok, {theme("ok.wav")}, false);
+            load_ui_sound(ui_cue::confirm, {theme("NSE.ui.Confirm.wav")}, false);
+            load_ui_sound(ui_cue::back, {theme("NSE.clicker.Cancel.wav")}, false);
+            load_ui_sound(ui_cue::cancel, {theme("NSE.ui.Cancel.wav")}, false);
+            load_ui_sound(ui_cue::question, {theme("NSE.questionMark.wav")}, false);
             const auto error_file=config::CONFIG.soundscape_sound("error");
-            error_sound=error_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(error_file->string().c_str())}:sdl::mix::unique_chunk{};
-            {const auto options_file=config::CONFIG.soundscape_sound("options");
-             options_sound=options_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(options_file->string().c_str())}:sdl::mix::unique_chunk{};}
+            load_ui_sound(ui_cue::error, {error_file.value_or(std::filesystem::path{})}, false);
+            const auto options_file=config::CONFIG.soundscape_sound("options");
+            load_ui_sound(ui_cue::options, {options_file.value_or(std::filesystem::path{})}, false);
             reload_menu();
         }
         config::CONFIG.save_config();
@@ -4917,7 +4909,7 @@ namespace app
         const auto& music=openxmb::music::service().snapshot();
         const float quiet=music.status==openxmb::music::Status::playing && config::CONFIG.enabled("audio.duck")?0.22F:1.0F;
         const int effect_volume=static_cast<int>(128*quiet*config::CONFIG.number("audio.master",100)*config::CONFIG.number("audio.effects",100)/10000.0);
-        for(auto* sound:{ok_sound.get(),confirm_sound.get(),cancel_sound.get(),back_sound.get(),question_sound.get(),error_sound.get(),options_sound.get()}) if(sound)sdl::mix::VolumeChunk(sound,effect_volume);
+        ui_sounds.set_volume(effect_volume);
         if(result & result::error_rumble) {
             if(config::CONFIG.controllerRumble) {
                 for(const auto& [id, controller] : win->controllers) {
@@ -4926,29 +4918,29 @@ namespace app
             }
         }
         if(result & result::ok_sound) {
-            if(ok_sound && sdl::mix::PlayChannel(-1, ok_sound.get(), 0) == -1) {
-                spdlog::error("sdl::mix::PlayChannel: {}", sdl::mix::GetError());
-            }
+            play_ui_sound(ui_cue::ok);
         }
         if(result & result::options_sound) {
-            if(auto* sound=options_sound?options_sound.get():ok_sound.get(); sound && sdl::mix::PlayChannel(-1, sound, 0) == -1)
-                spdlog::debug("PlayChannel(options): {}", sdl::mix::GetError());
+            play_ui_sound(ui_sounds.has_cue(cue(ui_cue::options)) ? ui_cue::options : ui_cue::ok);
         }
-        if(result & result::confirm_sound) {
-            if(confirm_sound && sdl::mix::PlayChannel(-1, confirm_sound.get(), 0) == -1) {
-                spdlog::debug("PlayChannel(confirm): {}", sdl::mix::GetError());
-            }
+        if(result & result::confirm_sound) play_ui_sound(ui_cue::confirm);
+        if(result & result::cancel_sound) play_ui_sound(ui_cue::cancel);
+        if(result & result::back_sound) play_ui_sound(ui_cue::back);
+    }
+
+    void shell::load_ui_sound(ui_cue id, std::initializer_list<std::filesystem::path> paths, bool keep_previous) {
+        if(!ui_sounds.load_cue(cue(id), paths) && !keep_previous) ui_sounds.clear_cue(cue(id));
+    }
+
+    bool shell::play_ui_sound(ui_cue id) {
+        const auto played = ui_sounds.play_one_shot({.cue = cue(id)});
+        if(!played) {
+            spdlog::debug("UI sound {} failed: {}", std::to_underlying(id), played.error().message);
+            return false;
         }
-        if(result & result::cancel_sound) {
-            if(cancel_sound && sdl::mix::PlayChannel(-1, cancel_sound.get(), 0) == -1) {
-                spdlog::debug("PlayChannel(cancel): {}", sdl::mix::GetError());
-            }
-        }
-        if(result & result::back_sound) {
-            if(back_sound && sdl::mix::PlayChannel(-1, back_sound.get(), 0) == -1) {
-                spdlog::debug("PlayChannel(back): {}", sdl::mix::GetError());
-            }
-        }
+        if(played->availability == aurore::audio::OneShotAvailability::unavailable && ui_sounds.has_cue(cue(id)))
+            spdlog::debug("UI sound {} not played: {}", std::to_underlying(id), played->detail);
+        return played->availability != aurore::audio::OneShotAvailability::unavailable;
     }
 
     void shell::key_up(sdl::Keysym key)

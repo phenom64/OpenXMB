@@ -36,6 +36,7 @@ module;
 #include <future>
 #include <memory>
 #include <optional>
+#include <initializer_list>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -305,10 +306,7 @@ namespace app
                 // Auto-enable background blur for modal message overlays + play question sound
                 if(const auto* message = dynamic_cast<app::message_overlay*>(ptr); message != nullptr) {
                     set_blur_background(true);
-                    auto* notice = message->is_error() && error_sound ? error_sound.get() : question_sound.get();
-                    if(notice && sdl::mix::PlayChannel(-1, notice, 0) == -1) {
-                        spdlog::debug("PlayChannel(question): {}", sdl::mix::GetError());
-                    }
+                    play_ui_sound(message->is_error() && ui_sounds.has_cue(cue(ui_cue::error)) ? ui_cue::error : ui_cue::question);
                 }
                 return ptr;
             }
@@ -329,10 +327,7 @@ namespace app
 
                 if(const auto* message = dynamic_cast<app::message_overlay*>(ptr); message != nullptr) {
                     set_blur_background(true);
-                    auto* notice = message->is_error() && error_sound ? error_sound.get() : question_sound.get();
-                    if(notice && sdl::mix::PlayChannel(-1, notice, 0) == -1) {
-                        spdlog::debug("PlayChannel(question): {}", sdl::mix::GetError());
-                    }
+                    play_ui_sound(message->is_error() && ui_sounds.has_cue(cue(ui_cue::error)) ? ui_cue::error : ui_cue::question);
                 }
                 return ptr;
             }
@@ -470,13 +465,14 @@ namespace app
             std::future<void> ps2GamebootIntroReady;
             std::shared_ptr<texture> ensure_ps3_gameboot_logo(const std::filesystem::path& rpcs3_hint);
 
-            sdl::mix::unique_chunk ok_sound;
-            sdl::mix::unique_chunk question_sound;
-            sdl::mix::unique_chunk error_sound;
-            sdl::mix::unique_chunk options_sound;
-            sdl::mix::unique_chunk confirm_sound;
-            sdl::mix::unique_chunk cancel_sound;
-            sdl::mix::unique_chunk back_sound;
+            // UI navigation sounds, one cue per action.
+            enum class ui_cue : std::uint64_t { ok = 1, question, error, options, confirm, cancel, back };
+            auroreengine::mixer_one_shot_player ui_sounds;
+            static auroreengine::mixer_one_shot_player::cue_id cue(ui_cue id) { return {std::to_underlying(id)}; }
+            // Loads id from the first playable path; keep_previous leaves the
+            // old sound when none plays, otherwise the cue goes silent.
+            void load_ui_sound(ui_cue id, std::initializer_list<std::filesystem::path> paths, bool keep_previous);
+            bool play_ui_sound(ui_cue id);
 
             std::chrono::steady_clock::time_point cursor_active_at{};
             glm::vec2 cursor_position{0.5f, 0.5f};
