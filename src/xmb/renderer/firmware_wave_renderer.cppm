@@ -392,8 +392,12 @@ void FirmwareWaveRenderer::create_pipelines() {
   pipe_particles_ = device_->create_pipeline({
       .vertex = {.spirv = kParticlesVertSpv},
       .fragment = {.spirv = kParticlesFragSpv},
-      .bindings = {{.binding = 0, .type = rhi::BindingType::StorageBuffer, .stages = rhi::ShaderStage::Vertex},
-                   {.binding = 1, .type = rhi::BindingType::UniformBuffer},
+      .vertex_bindings = {{.binding = 0, .stride = sizeof(FirmwareParticleInstance), .per_instance = true}},
+      .vertex_attributes = {{.location = 0, .binding = 0, .format = rhi::VertexFormat::Float4,
+                             .offset = offsetof(FirmwareParticleInstance, pos_alpha)},
+                            {.location = 1, .binding = 0, .format = rhi::VertexFormat::Float4,
+                             .offset = offsetof(FirmwareParticleInstance, rot_quat)}},
+      .bindings = {{.binding = 1, .type = rhi::BindingType::UniformBuffer},
                    tex(2)},
       .push_constant_size = sizeof(ParticlePush),
       .blend = additive,
@@ -717,7 +721,7 @@ void FirmwareWaveRenderer::render(auroreengine::rhi::CommandList &cmd,
   if (input.particles_enabled && effective_particle_gain > 0.001F && pcount > 0) {
     const auto &parts = sim_.particles();
     cmd.bind_pipeline(pipe_particles_);
-    cmd.bind_storage_data(0, parts.data(), sizeof(FirmwareParticleInstance) * parts.size());
+    cmd.bind_vertex_data(0, parts.data(), sizeof(FirmwareParticleInstance) * pcount);
     cmd.bind_uniform_data(1, particle_ubo_);
     cmd.bind_texture(2, iridescent_tex_.texture.ref(), linear_repeat_sampler_);
 

@@ -1,13 +1,9 @@
 #version 450
 
-struct ParticleInstance {
-    vec4 pos_alpha; // world xyz, w = age_alpha
-    vec4 rot_quat;  // unit quaternion (qx, qy, qz, qw)
-};
-
-layout(std430, set = 0, binding = 0) readonly buffer ParticleBuffer {
-    ParticleInstance particles[];
-};
+// Per-instance attributes (one particle per instance); no vertex storage
+// buffers, so the shader runs where vertex SSBOs are unavailable (GLES 3.2).
+layout(location = 0) in vec4 in_pos_alpha; // world xyz, w = age_alpha
+layout(location = 1) in vec4 in_rot_quat;  // unit quaternion (qx, qy, qz, qw)
 
 layout(set = 0, binding = 1) uniform ParticleUniforms {
     mat4 modelview;
@@ -51,8 +47,7 @@ mat3 quat_to_mat3(vec4 q) {
 }
 
 void main() {
-    ParticleInstance inst = particles[gl_InstanceIndex];
-    float age_alpha = inst.pos_alpha.w;
+    float age_alpha = in_pos_alpha.w;
     if (age_alpha <= 1e-5) {
         gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         v_tex0 = vec2(0.0);
@@ -69,8 +64,8 @@ void main() {
         vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)
     );
     vec2 tc0 = kQuadUV[gl_VertexIndex];
-    vec3 pos = inst.pos_alpha.xyz;
-    vec4 q = normalize(inst.rot_quat);
+    vec3 pos = in_pos_alpha.xyz;
+    vec4 q = normalize(in_rot_quat);
     mat3 R_q = quat_to_mat3(q);
     vec3 N = R_q[2];
     vec3 N_view = mat3(u.modelview) * N;
