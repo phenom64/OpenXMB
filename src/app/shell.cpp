@@ -22,6 +22,7 @@ module;
 #include <algorithm>
 #include <charconv>
 #include <fast_float/fast_float.h>
+#include <openxmb/photos/photo_library.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -647,6 +648,14 @@ namespace app
     void shell::preload()
     {
         phase::preload();
+        // Capped texture loads (texture_cache, low-memory devices) decode
+        // straight to the reduced size where the format allows.
+        loader->set_image_decoder([](std::span<const std::uint8_t> bytes, std::uint32_t edge)
+                -> std::optional<auroreengine::decoded_image> {
+            auto image = openxmb::photos::decode_scaled(bytes, static_cast<int>(edge));
+            if(!image) return std::nullopt;
+            return auroreengine::decoded_image{image->width, image->height, std::move(image->rgba)};
+        });
         // Noninteractive captures must not consume a controller used by a
         // separate visible preview. Harness events are dispatched explicitly.
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,win->config.headless?"0":"1");

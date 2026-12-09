@@ -126,49 +126,6 @@ void add(Tally& sum,const Tally& t){for(std::size_t i=0;i<4;++i){sum.earned[i]+=
 // Earned share by count, as RPCS3's own trophy manager reports it. Withheld
 // while any unlock state is unknown rather than guessed.
 std::optional<unsigned> percent(const Tally& t){if(!t.entries||t.known!=t.entries)return std::nullopt;return static_cast<unsigned>(std::uint64_t{t.unlocked}*100/t.entries);}
-// Icons for the visible rows. A texture is destroyed only after the GPU is
-// idle, and a load owns its destination until its future completes.
-class icon_cache {
-  struct entry {std::shared_ptr<auroreengine::texture> image;std::future<void> ready;std::uint64_t used{};bool failed{};};
-  std::map<fs::path,entry> items_;std::uint64_t frame_{};
-  static constexpr std::size_t capacity=48,retain=36,in_flight=4;
-public:
-  icon_cache()=default;icon_cache(const icon_cache&)=delete;icon_cache& operator=(const icon_cache&)=delete;
-  ~icon_cache(){wait();}
-  void wait(){for(auto& [path,item]:items_)if(item.ready.valid())item.ready.wait();}
-  void next_frame(){++frame_;}
-  void poll(){
-    for(auto& [path,item]:items_){
-      if(!item.ready.valid()||item.ready.wait_for(std::chrono::seconds(0))!=std::future_status::ready)continue;
-      try{item.ready.get();}catch(...){item.failed=true;}
-      if(item.failed||!item.image||!item.image->loaded||item.image->width<=0||item.image->height<=0){item.failed=true;item.image.reset();}
-    }
-  }
-  void request(auroreengine::resource_loader& loader,const fs::path& path){
-    if(path.empty())return;
-    if(const auto found=items_.find(path);found!=items_.end()){found->second.used=frame_;return;}
-    if(static_cast<std::size_t>(std::ranges::count_if(items_,[](const auto& item){return item.second.ready.valid();}))>=in_flight)return;
-    entry item;item.used=frame_;std::error_code error;
-    if(!fs::is_regular_file(path,error)||error)item.failed=true;
-    else try{item.image=std::make_shared<auroreengine::texture>(loader.make_texture());item.ready=loader.loadTexture(item.image.get(),path);}catch(...){item.image.reset();item.failed=true;}
-    items_.emplace(path,std::move(item));
-  }
-  [[nodiscard]] const auroreengine::texture* find(const fs::path& path) const {
-    if(path.empty())return nullptr;const auto found=items_.find(path);
-    if(found==items_.end()||found->second.failed||found->second.ready.valid()||!found->second.image)return nullptr;
-    return found->second.image.get();
-  }
-  // Failed lookups are retried after Refresh, when files may have appeared.
-  void forget_failed(){std::erase_if(items_,[](const auto& item){return item.second.failed;});}
-  void trim(auroreengine::resource_loader& loader,auroreengine::window* window){
-    if(items_.size()<=capacity)return;
-    std::vector<std::map<fs::path,entry>::iterator> stale;
-    for(auto it=items_.begin();it!=items_.end();++it)if(!it->second.ready.valid()&&it->second.used<frame_)stale.push_back(it);
-    std::ranges::sort(stale,{},[](const auto& it){return it->second.used;});
-    std::size_t excess=items_.size()-retain;bool idle=false;
-    for(const auto& it:stale){if(!excess)break;if(it->second.image&&!idle){if(window)window->waitIdle();else loader.wait_idle();idle=true;}items_.erase(it);--excess;}
-  }
-};
 }
 namespace trophy_view {
 // 1920x1080 design-space geometry measured from the PS3 User's Guide Trophy
@@ -315,7 +272,7 @@ public:
   }
   ~trophy_collection() override {
     alive_->store(false);if(cancel_)cancel_->store(true);
-    textures_.wait();
+    textures_.reset();
     try{loader_.wait_idle();}catch(...){}
   }
   [[nodiscard]] bool is_opaque() const override{return true;}
@@ -449,7 +406,7 @@ private:
     else if(selected_==4)host_->emplace_overlay<text_entry_overlay>("RetroAchievements game ID","",[this,weak](std::string value){auto live=weak.lock();if(!live||!live->load())return;try{const auto ids=trophy_detail::game_ids(value);if(ids.size()!=1)throw std::runtime_error("Enter one numeric game ID.");auto updated=ra_games_;if(std::ranges::find(updated,ids.front())==updated.end())updated.push_back(ids.front());if(updated.size()>64)throw std::runtime_error("At most 64 game IDs are supported.");std::string serial;for(auto id:updated){if(!serial.empty())serial+=',';serial+=std::to_string(id);}if(save([&](auto& p){p["achievements.ra.games"]=serial;})){ra_games_=std::move(updated);std::erase_if(records_,[](const auto& r){return r.remote;});append_remote();message_="Game ID added.";}}catch(const std::exception& e){message_=e.what();}});
     else match_library();
   }
-  void refresh(){if(busy_){message_="Please wait for the current request.";return;}textures_.forget_failed();if(page_==Page::settings){begin_profiles();return;}const auto index=page_==Page::trophies?selected_game_:selected_;if(index<records_.size()&&records_[index].remote){unsigned id{};const auto& text=records_[index].game.game_id;const auto parsed=std::from_chars(text.data(),text.data()+text.size(),id);if(parsed.ec==std::errc{})load_remote(id,true);}else if(!profile_.user.empty())load_sets();else begin_profiles();}
+  void refresh(){if(busy_){message_="Please wait for the current request.";return;}if(textures_)textures_->forget_failed();if(page_==Page::settings){begin_profiles();return;}const auto index=page_==Page::trophies?selected_game_:selected_;if(index<records_.size()&&records_[index].remote){unsigned id{};const auto& text=records_[index].game.game_id;const auto parsed=std::from_chars(text.data(),text.data()+text.size(),id);if(parsed.ec==std::errc{})load_remote(id,true);}else if(!profile_.user.empty())load_sets();else begin_profiles();}
   // Information carries what normal browsing labels leave out: provider
   // semantics, per-grade totals, raw folders and provider warnings.
   void show_information(){
@@ -514,13 +471,15 @@ private:
   // Focused row first, then outwards; hidden and unearned trophies keep their
   // images unloaded.
   void update_icons(){
-    textures_.poll();textures_.next_frame();
+    // Icons for the visible rows (48 resident, trimmed back to 36).
+    if(!textures_)textures_=std::make_unique<auroreengine::texture_cache>(loader_,host_?host_->get_window():nullptr);
+    textures_->begin_frame();
     constexpr std::array<std::ptrdiff_t,9> order{0,-1,1,-2,2,-3,3,4,5};
     const auto at=[&](std::ptrdiff_t d,std::size_t count)->std::optional<std::size_t>{const auto i=static_cast<std::ptrdiff_t>(selected_)+d;if(i<0||static_cast<std::size_t>(i)>=count)return std::nullopt;return static_cast<std::size_t>(i);};
-    if(page_==Page::games){for(const auto d:order)if(const auto i=at(d,records_.size()))textures_.request(loader_,records_[*i].game.icon);}
-    else if(page_==Page::trophies&&selected_game_<records_.size()){const auto& game=records_[selected_game_].game;textures_.request(loader_,game.icon);
-      for(const auto d:order)if(const auto i=at(d,game.entries.size());i&&trophy_detail::earned(game.entries[*i]))textures_.request(loader_,game.entries[*i].icon);}
-    textures_.trim(loader_,host_?host_->get_window():nullptr);
+    if(page_==Page::games){for(const auto d:order)if(const auto i=at(d,records_.size()))textures_->request(records_[*i].game.icon);}
+    else if(page_==Page::trophies&&selected_game_<records_.size()){const auto& game=records_[selected_game_].game;textures_->request(game.icon);
+      for(const auto d:order)if(const auto i=at(d,game.entries.size());i&&trophy_detail::earned(game.entries[*i]))textures_->request(game.entries[*i].icon);}
+    textures_->trim();
   }
   void moved(std::size_t from){focus_from_=from;focus_at_=Clock::now();}
   void paged(int direction){page_dir_=direction;page_at_=Clock::now();focus_from_=selected_;focus_at_={};}
@@ -538,7 +497,7 @@ private:
   float row_y(std::size_t i,std::size_t count,float e)const{if(e>=1.0F||!animating(count))return slot(i,selected_);return std::lerp(slot(i,focus_from_),slot(i,selected_),e);}
   float focus_amount(std::size_t i,std::size_t count,float e)const{const float now=i==selected_?1.0F:0.0F;if(e>=1.0F||!animating(count))return now;return std::lerp(i==focus_from_?1.0F:0.0F,now,e);}
   void game_icon(const xmb_canvas& c,const std::filesystem::path& path,float cx,float cy,float h,float alpha)const{
-    if(const auto* t=textures_.find(path)){const float tw=static_cast<float>(t->width),th=static_cast<float>(t->height);const float s=std::min(h*trophy_view::icon0_aspect/tw,h/th);c.image(*t,cx-tw*s*0.5F,cy-th*s*0.5F,tw*s,th*s,{1,1,1,alpha});return;}
+    if(const auto* t=(textures_?textures_->find(path):nullptr)){const float tw=static_cast<float>(t->width),th=static_cast<float>(t->height);const float s=std::min(h*trophy_view::icon0_aspect/tw,h/th);c.image(*t,cx-tw*s*0.5F,cy-th*s*0.5F,tw*s,th*s,{1,1,1,alpha});return;}
     icons_.draw(c,"theme/icon_game",cx,cy,h,alpha);
   }
   void draw_parent(const xmb_canvas& c,float dx,float alpha)const{
@@ -605,7 +564,7 @@ private:
       if(a<=0.004F)continue;
       const auto& entry=entries[i];const bool hidden=trophy_detail::concealed(entry),earned=trophy_detail::earned(entry);
       const float s=std::lerp(v::trophy_icon,v::trophy_icon_focus,f);
-      if(const auto* t=earned?textures_.find(entry.icon):nullptr)c.image(*t,v::trophy_icon_x+dx-s*0.5F,y-s*0.5F,s,s,{1,1,1,a});
+      if(const auto* t=earned?(textures_?textures_->find(entry.icon):nullptr):nullptr)c.image(*t,v::trophy_icon_x+dx-s*0.5F,y-s*0.5F,s,s,{1,1,1,a});
       else v::placeholder(c,v::trophy_icon_x+dx,y,s,earned,a);
       const float size=std::lerp(v::row_title_size,v::focus_title_size,f),base=y+std::lerp(v::title_drop,v::detail_title_drop,f);
       if(entry.grade!=openxmb::desktop::TrophyGrade::none){const float g=size*v::glyph_scale;v::cup(c,v::glyph_x+dx,base-g*0.82F,g,trophy_detail::grade_colour(hidden?openxmb::desktop::TrophyGrade::none:entry.grade,a));}
@@ -666,7 +625,7 @@ private:
   std::filesystem::path origin_root_,origin_config_,cache_root_;std::string origin_profile_,saved_root_,saved_user_,key_env_,message_,reload_game_id_;std::vector<unsigned> ra_games_;openxmb::desktop::RetroAccount ra_;Profile profile_;std::vector<Profile> profiles_;std::vector<Record> records_;Page page_{Page::games};std::size_t selected_{},selected_game_{};Clock::time_point retry_after_{},last_origin_check_{};
   std::vector<Tally> tallies_;Tally aggregate_;std::size_t rpcs3_sets_{};bool tallies_dirty_{true};
   std::size_t focus_from_{};Clock::time_point focus_at_{},page_at_{};int page_dir_{1};
-  media_icons icons_;trophy_detail::icon_cache textures_;
+  media_icons icons_;std::unique_ptr<auroreengine::texture_cache> textures_;
   std::string match_report_;
 };
 } // namespace app
