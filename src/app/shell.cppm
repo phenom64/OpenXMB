@@ -91,8 +91,8 @@ namespace app
             shell(window* window);
             ~shell();
             void preload() override;
-            void prepare(std::vector<vk::Image> swapchainImages, std::vector<vk::ImageView> swapchainViews) override;
-            void render(int frame, vk::Semaphore imageAvailable, vk::Semaphore renderFinished, vk::Fence fence) override;
+            void prepare_frames(std::uint32_t image_count) override;
+            void render_frame(auroreengine::rhi::CommandList& cmd, std::uint32_t frame) override;
             void tick();
             void after_events() override;
             openxmb::xmb::BootSample startup_sample();
@@ -433,23 +433,14 @@ namespace app
             float music_mid_smooth{0.0F};
             float music_treble_smooth{0.0F};
 
-            vk::UniqueRenderPass backgroundRenderPass, backgroundDepthRenderPass, shellRenderPass;
-            auroreengine::rhi::SampleCount renderPassSamples{};
-            vk::Format renderPassFormat{};
-            vk::ImageLayout renderPassFinalLayout{};
-
-            // Per-frame resolve target for background (offscreen, avoids reusing swapchain mid-frame)
-            std::vector<std::unique_ptr<texture>> backgroundResolve;
-            std::vector<vk::UniqueImageView> backgroundAttachmentViews,backgroundMsaaViews;
-            std::vector<std::unique_ptr<texture>> backgroundDepth;
-            std::vector<vk::UniqueFramebuffer> backgroundFramebuffers;
-            std::vector<vk::UniqueFramebuffer> backgroundDepthFramebuffers;
+            // The scene (background, plus depth for 3D theme draws) renders
+            // offscreen; the blurs and the shell pass sample it. The shell pass
+            // draws into the presentation images and shares the scene's MSAA
+            // image.
+            auroreengine::rhi::RenderTarget background_target;
+            auroreengine::rhi::PresentTarget present_target;
 
             std::unique_ptr<auroreengine::backdrop_blur> backdrop_blur;
-
-            std::vector<vk::Image> swapchainImages;
-            std::vector<std::unique_ptr<texture>> renderImages;
-            std::vector<vk::UniqueFramebuffer> framebuffers;
 
             std::unique_ptr<texture> backgroundTexture;
 #if OPENXMB_ENABLE_VIDEO_PLAYER
@@ -498,25 +489,19 @@ namespace app
             bool handle_cursor(const event& event);
 
             bool fixed_components_loaded = false;
-            void create_render_passes();
-            // RHI migration bridge: wraps the shell's raw passes and command
-            // buffer for renderers already on auroreengine::rhi. Removed once
-            // the shell itself records through the RHI.
-            vk::SampleCountFlagBits msaa_samples() const { return auroreengine::rhi::interop::to_vk(win->config.sampleCount); }
-            auroreengine::rhi::PassRef rhi_pass(vk::RenderPass pass) const {
-                return auroreengine::rhi::interop::wrap_pass(pass, msaa_samples(),
-                    pass == backgroundDepthRenderPass.get());
-            }
+            // (Re)creates the scene and presentation targets for the current
+            // swapchain; compatible passes carry over so pipelines stay valid.
+            void create_targets();
             std::vector<auroreengine::rhi::PassRef> rhi_background_passes() const {
-                return {rhi_pass(backgroundRenderPass.get()), rhi_pass(backgroundDepthRenderPass.get())};
+                return {background_target.color_pass(), background_target.depth_pass()};
+            }
+            std::vector<auroreengine::rhi::PassRef> rhi_shell_passes() const {
+                return {present_target.pass()};
             }
             std::vector<auroreengine::rhi::PassRef> rhi_all_passes() const {
                 auto passes = rhi_background_passes();
-                passes.push_back(rhi_pass(shellRenderPass.get()));
+                passes.push_back(present_target.pass());
                 return passes;
-            }
-            auroreengine::rhi::CommandList rhi_commands(vk::CommandBuffer cb, vk::RenderPass active) const {
-                return auroreengine::rhi::interop::wrap_commands(win->rhi(), cb, rhi_pass(active), win->swapchainExtent);
             }
             void preload_fixed_components();
 

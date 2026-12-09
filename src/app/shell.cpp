@@ -687,21 +687,19 @@ namespace app
         monthly_background_render =
             std::make_unique<openxmb::xmb::MonthlyBackgroundRenderer>(win->rhi());
 
-        create_render_passes();
-        renderPassSamples = win->config.sampleCount;
+        create_targets();
         backdrop_blur = std::make_unique<auroreengine::backdrop_blur>(win->rhi());
 
         configure_shell_font(*font_render,initial_setup_active);
-        add_task(font_render->preload(loader, std::vector{rhi_pass(shellRenderPass.get())}, nullptr, 0x20, 0x1ff));
-        if(wordmark_font_render) add_task(wordmark_font_render->preload(loader, std::vector{rhi_pass(shellRenderPass.get())}, nullptr, 0x20, 0x7f));
-        const std::vector<vk::RenderPass> bg_passes{backgroundRenderPass.get(), backgroundDepthRenderPass.get()};
+        add_task(font_render->preload(loader, rhi_shell_passes(), nullptr, 0x20, 0x1ff));
+        if(wordmark_font_render) add_task(wordmark_font_render->preload(loader, rhi_shell_passes(), nullptr, 0x20, 0x7f));
         image_render->preload(rhi_all_passes());
         simple_render->preload(rhi_all_passes());
 #if OPENXMB_ENABLE_VIDEO_PLAYER
         video_background_render->preload(rhi_background_passes());
 #endif
         try {
-            const std::array shell_pass{rhi_pass(shellRenderPass.get())};
+            const auto shell_pass = rhi_shell_passes();
             firmware_glass_icon_render->preload(shell_pass);
         } catch(const std::exception& error) {
             spdlog::error("Firmware glass icon pipeline initialization failed ({}); using engine fallback", error.what());
@@ -767,120 +765,30 @@ namespace app
         }
     }
 
-    void shell::create_render_passes()
+    void shell::create_targets()
     {
-        renderPassSamples=win->config.sampleCount;
-        renderPassFormat=win->swapchainFormat.format;
-        renderPassFinalLayout=win->swapchainFinalLayout;
-        {
-            const auto background_format=win->swapchainFormat.format==vk::Format::eB8G8R8A8Srgb?vk::Format::eB8G8R8A8Unorm:
-                win->swapchainFormat.format==vk::Format::eR8G8B8A8Srgb?vk::Format::eR8G8B8A8Unorm:win->swapchainFormat.format;
-            std::array<vk::SubpassDependency, 2> deps{
-                vk::SubpassDependency(vk::SubpassExternal, 0,
-                    // Shared targets: the previous frame's blur copy, compute
-                    // and composite reads must finish before they are rewritten.
-                    vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eLateFragmentTests |
-                        vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eTransfer |
-                        vk::PipelineStageFlagBits::eComputeShader,
-                    vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eEarlyFragmentTests,
-                    vk::AccessFlagBits::eColorAttachmentWrite | vk::AccessFlagBits::eDepthStencilAttachmentWrite,
-                    vk::AccessFlagBits::eColorAttachmentWrite | vk::AccessFlagBits::eDepthStencilAttachmentWrite),
-                vk::SubpassDependency(0, vk::SubpassExternal,
-                    vk::PipelineStageFlagBits::eColorAttachmentOutput, vk::PipelineStageFlagBits::eFragmentShader,
-                    vk::AccessFlagBits::eColorAttachmentWrite, vk::AccessFlagBits::eShaderRead)
-            };
-            const auto depth_attachment = vk::AttachmentDescription({}, vk::Format::eD32Sfloat,
-                msaa_samples(), vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eDontCare,
-                vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                vk::ImageLayout::eUndefined, vk::ImageLayout::eDepthStencilAttachmentOptimal);
-            if(win->config.sampleCount == auroreengine::rhi::SampleCount::e1) {
-                const std::array color_only{
-                    vk::AttachmentDescription({}, background_format,
-                        vk::SampleCountFlagBits::e1,
-                        vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eStore,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eShaderReadOnlyOptimal)
-                };
-                const vk::AttachmentReference color_ref(0, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::SubpassDescription color_subpass({}, vk::PipelineBindPoint::eGraphics, {}, color_ref);
-                backgroundRenderPass = device.createRenderPassUnique(
-                    vk::RenderPassCreateInfo({}, color_only, color_subpass, deps));
-
-                const std::array attachments{color_only[0], depth_attachment};
-                const vk::AttachmentReference depth_ref(1, vk::ImageLayout::eDepthStencilAttachmentOptimal);
-                const vk::SubpassDescription depth_subpass({}, vk::PipelineBindPoint::eGraphics,
-                    {}, color_ref, {}, &depth_ref);
-                backgroundDepthRenderPass = device.createRenderPassUnique(
-                    vk::RenderPassCreateInfo({}, attachments, depth_subpass, deps));
-            } else {
-                const std::array color_only{
-                    vk::AttachmentDescription({}, background_format, msaa_samples(),
-                        vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eDontCare,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal),
-                    vk::AttachmentDescription({}, background_format, vk::SampleCountFlagBits::e1,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eStore,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eShaderReadOnlyOptimal)
-                };
-                const vk::AttachmentReference color_ref(0, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::AttachmentReference resolve_ref(1, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::SubpassDescription color_subpass({}, vk::PipelineBindPoint::eGraphics,
-                    {}, color_ref, resolve_ref);
-                backgroundRenderPass = device.createRenderPassUnique(
-                    vk::RenderPassCreateInfo({}, color_only, color_subpass, deps));
-
-                const std::array attachments{color_only[0], color_only[1], depth_attachment};
-                const vk::AttachmentReference depth_ref(2, vk::ImageLayout::eDepthStencilAttachmentOptimal);
-                const vk::SubpassDescription depth_subpass({}, vk::PipelineBindPoint::eGraphics,
-                    {}, color_ref, resolve_ref, &depth_ref);
-                backgroundDepthRenderPass = device.createRenderPassUnique(
-                    vk::RenderPassCreateInfo({}, attachments, depth_subpass, deps));
-            }
-            debugName(device, backgroundRenderPass.get(), "Background Render Pass");
-            debugName(device, backgroundDepthRenderPass.get(), "Background Depth Render Pass");
-        }
-        {
-            vk::SubpassDependency dep(vk::SubpassExternal, 0,
-                vk::PipelineStageFlagBits::eTransfer | vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eColorAttachmentOutput, vk::PipelineStageFlagBits::eColorAttachmentOutput,
-                vk::AccessFlagBits::eTransferWrite | vk::AccessFlagBits::eColorAttachmentWrite, vk::AccessFlagBits::eColorAttachmentWrite);
-            if(win->config.sampleCount == auroreengine::rhi::SampleCount::e1) {
-                const std::array attachments{
-                    vk::AttachmentDescription({}, win->swapchainFormat.format,
-                        vk::SampleCountFlagBits::e1,
-                        vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eStore,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, win->swapchainFinalLayout)
-                };
-                const vk::AttachmentReference color_ref(
-                    0, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::SubpassDescription subpass(
-                    {}, vk::PipelineBindPoint::eGraphics, {}, color_ref);
-                shellRenderPass = device.createRenderPassUnique(
-                    vk::RenderPassCreateInfo({}, attachments, subpass, dep));
-            } else {
-                const std::array attachments{
-                    vk::AttachmentDescription({}, win->swapchainFormat.format, msaa_samples(),
-                        vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eDontCare,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal),
-                    vk::AttachmentDescription({}, win->swapchainFormat.format, vk::SampleCountFlagBits::e1,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eStore,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, win->swapchainFinalLayout)
-                };
-                const vk::AttachmentReference color_ref(
-                    0, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::AttachmentReference resolve_ref(
-                    1, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::SubpassDescription subpass(
-                    {}, vk::PipelineBindPoint::eGraphics, {}, color_ref,
-                    resolve_ref);
-                shellRenderPass = device.createRenderPassUnique(
-                    vk::RenderPassCreateInfo({}, attachments, subpass, dep));
-            }
-            debugName(device, shellRenderPass.get(), "Shell Render Pass");
-        }
+        namespace rhi = auroreengine::rhi;
+        const rhi::Extent2D extent{win->swapchainExtent.width, win->swapchainExtent.height};
+        if(extent.width == 0 || extent.height == 0) return;
+        const auto present_format = rhi::interop::from_vk(win->swapchainFormat.format);
+        // The scene is written through a UNORM view (its shaders encode sRGB
+        // themselves) and sampled through the presentation format.
+        const auto storage = present_format == rhi::PixelFormat::BGRA8Srgb ? rhi::PixelFormat::BGRA8Unorm :
+            present_format == rhi::PixelFormat::RGBA8Srgb ? rhi::PixelFormat::RGBA8Unorm : present_format;
+        auto previous_present = std::move(present_target);
+        auto previous_background = std::move(background_target);
+        const bool depth = previous_background && previous_background.depth_ready();
+        background_target = win->rhi().create_render_target({
+            .extent = extent, .color_format = storage, .depth_format = rhi::PixelFormat::D32F,
+            .samples = win->config.sampleCount,
+            .sampled_format = storage != present_format ? present_format : rhi::PixelFormat::Undefined,
+            .color_usage = rhi::TextureUsage::TransferSrc, .depth_on_demand = true,
+            .debug_name = "XMB Shell Background"}, previous_background ? &previous_background : nullptr);
+        // Depth is allocated only once a 3D theme draw has needed it.
+        if(depth) win->rhi().ensure_depth(background_target);
+        present_target = create_present_target({.samples = win->config.sampleCount,
+            .share_msaa = win->config.sampleCount != rhi::SampleCount::e1 ? &background_target : nullptr,
+            .debug_name = "XMB Shell"}, previous_present ? &previous_present : nullptr);
     }
 
     void shell::preload_fixed_components()
@@ -1029,33 +937,21 @@ namespace app
         fixed_components_loaded = true;
     }
 
-    void shell::prepare(std::vector<vk::Image> swapchainImages, std::vector<vk::ImageView> swapchainViews)
+    void shell::prepare_frames(std::uint32_t imageCount)
     {
-        phase::prepare(swapchainImages, swapchainViews);
         font_render->set_target_extent({win->swapchainExtent.width, win->swapchainExtent.height});
         if(wordmark_font_render) wordmark_font_render->set_target_extent({win->swapchainExtent.width, win->swapchainExtent.height});
         image_render->set_target_extent({win->swapchainExtent.width, win->swapchainExtent.height});
         simple_render->set_target_extent({win->swapchainExtent.width, win->swapchainExtent.height});
 
-        const auto imageCount = static_cast<std::uint32_t>(swapchainImages.size());
-        this->swapchainImages = swapchainImages;
-
-        framebuffers.clear();
-        backgroundFramebuffers.clear();
-        backgroundDepthFramebuffers.clear();
-        backgroundAttachmentViews.clear();backgroundMsaaViews.clear();
-        renderImages.clear();
-        backgroundResolve.clear();
-        backgroundDepth.clear();
-
-        // recreateSwapchain has already idled the device. Retire framebuffers
-        // first, then rebuild every pipeline against the matching render passes
-        // before allocating attachments for the new sample count.
-        if(renderPassSamples != win->config.sampleCount || renderPassFormat!=win->swapchainFormat.format || renderPassFinalLayout!=win->swapchainFinalLayout) {
-            create_render_passes();
-            const std::vector<vk::RenderPass> bg_passes{backgroundRenderPass.get(), backgroundDepthRenderPass.get()};
-            font_render->rebuild_pipelines(std::vector{rhi_pass(shellRenderPass.get())});
-            if(wordmark_font_render) wordmark_font_render->rebuild_pipelines(std::vector{rhi_pass(shellRenderPass.get())});
+        // recreateSwapchain has already idled the device. Targets are rebuilt
+        // for the new extent; pipelines are prepared again only when a pass
+        // layout changed (sample count, format or final layout).
+        const auto previous_passes = rhi_all_passes();
+        create_targets();
+        if(rhi_all_passes() != previous_passes) {
+            font_render->rebuild_pipelines(rhi_shell_passes());
+            if(wordmark_font_render) wordmark_font_render->rebuild_pipelines(rhi_shell_passes());
             image_render->preload(rhi_all_passes());
             simple_render->preload(rhi_all_passes());
             if(wave_render_ready) wave_render->preload(rhi_background_passes());
@@ -1073,7 +969,7 @@ namespace app
 #endif
             if(procedural_wave_ready) procedural_wave_render->preload(rhi_background_passes());
             try {
-                const std::array shell_pass{rhi_pass(shellRenderPass.get())};
+                const auto shell_pass = rhi_shell_passes();
                 firmware_glass_icon_render->preload(shell_pass);
             } catch(const std::exception& error) {
                 spdlog::error("Firmware glass icon pipeline recreation failed ({})", error.what());
@@ -1105,7 +1001,6 @@ namespace app
                     spdlog::error("Canyon visualizer recreation failed ({})", error.what());
                 }
             }
-            renderPassSamples = win->config.sampleCount;
         }
         if(firmware_wave_render && !firmware_wave_failed) {
             firmware_wave_render->prepare({win->swapchainExtent.width, win->swapchainExtent.height});
@@ -1115,96 +1010,10 @@ namespace app
         video_background_render->prepare(imageCount);
 #endif
 
-        if(imageCount == 0) {
-            return;
-        }
-
-        const auto extent = win->swapchainExtent;
-        framebuffers.reserve(imageCount);
-        backgroundFramebuffers.reserve(imageCount);
-
-        // The background, MSAA and blur targets are GPU-only scratch
-        // images written and consumed within one frame's command buffer.
-        // Depth (backgroundDepth) is allocated lazily only for 3D RAF themes.
-        if(win->config.sampleCount != auroreengine::rhi::SampleCount::e1) {
-            renderImages.push_back(std::make_unique<texture>(device, allocator,
-                extent, vk::ImageUsageFlagBits::eColorAttachment,
-                win->swapchainFormat.format, msaa_samples(),
-                false, vk::ImageAspectFlagBits::eColor));
-            debugName(device, renderImages.back()->image, "Shell Render Image");
-        }
-        {
-            // Background resolve target (single-sample, sampled + transfer)
-            auto tex = std::make_unique<texture>(device, allocator,
-                extent,
-                vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc,
-                win->swapchainFormat.format, vk::SampleCountFlagBits::e1, false, vk::ImageAspectFlagBits::eColor);
-            debugName(device, tex->image, "Background Resolve");
-            const auto unorm=win->swapchainFormat.format==vk::Format::eB8G8R8A8Srgb?vk::Format::eB8G8R8A8Unorm:
-                win->swapchainFormat.format==vk::Format::eR8G8B8A8Srgb?vk::Format::eR8G8B8A8Unorm:win->swapchainFormat.format;
-            backgroundAttachmentViews.push_back(tex->create_view(unorm));
-            if(win->config.sampleCount!=auroreengine::rhi::SampleCount::e1) backgroundMsaaViews.push_back(renderImages[0]->create_view(unorm));
-            backgroundResolve.push_back(std::move(tex));
-        }
-        {
-            if(win->config.sampleCount == auroreengine::rhi::SampleCount::e1) {
-                const std::array attachments{backgroundAttachmentViews[0].get()};
-                backgroundFramebuffers.push_back(device.createFramebufferUnique(
-                    vk::FramebufferCreateInfo({}, backgroundRenderPass.get(), attachments,
-                        extent.width, extent.height, 1)));
-            } else {
-                const std::array attachments{
-                    backgroundMsaaViews[0].get(), backgroundAttachmentViews[0].get()};
-                backgroundFramebuffers.push_back(device.createFramebufferUnique(
-                    vk::FramebufferCreateInfo({}, backgroundRenderPass.get(), attachments,
-                        extent.width, extent.height, 1)));
-            }
-            debugName(device, backgroundFramebuffers.back().get(), "XMB Shell Background Framebuffer");
-        }
-
-        for(std::uint32_t i=0; i<imageCount; i++)
-        {
-            debugName(device, swapchainImages[i], "Swapchain Image #"+std::to_string(i));
-            if(win->config.sampleCount == auroreengine::rhi::SampleCount::e1) {
-                const std::array attachments{swapchainViews[i]};
-                framebuffers.push_back(device.createFramebufferUnique(
-                    vk::FramebufferCreateInfo({}, shellRenderPass.get(), attachments,
-                        extent.width, extent.height, 1)));
-            } else {
-                const std::array attachments{
-                    renderImages[0]->imageView.get(), swapchainViews[i]};
-                framebuffers.push_back(device.createFramebufferUnique(
-                    vk::FramebufferCreateInfo({}, shellRenderPass.get(), attachments,
-                        extent.width, extent.height, 1)));
-            }
-            debugName(device, framebuffers.back().get(), "XMB Shell Framebuffer #"+std::to_string(i));
-        }
-
-
     }
 
     void shell::ensure_background_depth() {
-        if(!backgroundDepthFramebuffers.empty()) return;
-        const auto extent = win->swapchainExtent;
-        if(extent.width == 0 || extent.height == 0 || backgroundAttachmentViews.empty()) return;
-        backgroundDepth.push_back(std::make_unique<texture>(device, allocator, extent,
-            vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::Format::eD32Sfloat,
-            msaa_samples(), false, vk::ImageAspectFlagBits::eDepth));
-        if(win->config.sampleCount == auroreengine::rhi::SampleCount::e1) {
-            const std::array attachments{
-                backgroundAttachmentViews[0].get(), backgroundDepth[0]->imageView.get()};
-            backgroundDepthFramebuffers.push_back(device.createFramebufferUnique(
-                vk::FramebufferCreateInfo({}, backgroundDepthRenderPass.get(), attachments,
-                    extent.width, extent.height, 1)));
-        } else {
-            const std::array attachments{
-                backgroundMsaaViews[0].get(),
-                backgroundAttachmentViews[0].get(), backgroundDepth[0]->imageView.get()};
-            backgroundDepthFramebuffers.push_back(device.createFramebufferUnique(
-                vk::FramebufferCreateInfo({}, backgroundDepthRenderPass.get(), attachments,
-                    extent.width, extent.height, 1)));
-        }
-        debugName(device, backgroundDepthFramebuffers.back().get(), "XMB Shell Background Depth Framebuffer");
+        if(background_target && !background_target.depth_ready()) win->rhi().ensure_depth(background_target);
     }
 
     void shell::reload_language() {
@@ -1222,11 +1031,10 @@ namespace app
         }
     }
 
-    void shell::render(int frame, vk::Semaphore imageAvailable, vk::Semaphore renderFinished, vk::Fence fence)
+    void shell::render_frame(auroreengine::rhi::CommandList& cmd, std::uint32_t frame)
     {
         tick();
 
-        vk::CommandBuffer commandBuffer = commandBuffers[frame];
         auto now = std::chrono::steady_clock::now();
         // The passive trophy host's framebuffer is only the banner: no shell
         // background, blur or dim, and a transparent clear.
@@ -1274,21 +1082,20 @@ namespace app
         video_background_render->tick();
 #endif
         menu.prepare_icons();
-        commandBuffer.begin(vk::CommandBufferBeginInfo());
         {
-            auto glyph_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
+            auto& glyph_cmd = cmd;
             font_render->stage_glyphs(glyph_cmd);
             if(wordmark_font_render) wordmark_font_render->stage_glyphs(glyph_cmd);
         }
-        if(games->presentation) { auto upload_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer); games->presentation->upload(upload_cmd,frame,win); }
+        if(games->presentation) { auto& upload_cmd = cmd; games->presentation->upload(upload_cmd,frame,win); }
 #if OPENXMB_ENABLE_VIDEO_PLAYER
         {
-            auto rhi_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
+            auto& rhi_cmd = cmd;
             video_background_render->prerender(rhi_cmd, frame);
         }
 #endif
         {
-            auto overlay_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
+            auto& overlay_cmd = cmd;
             for(auto& overlay : std::views::reverse(overlays)) {
                 overlay->prerender(overlay_cmd, frame, this);
             }
@@ -1442,12 +1249,12 @@ namespace app
                 monthly_background_render->pipelines_ready() &&
                 !monthly_background_failed;
             // Always tint the background clear colour (for both Original and Classic)
-            vk::ClearValue color(std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f});
+            auto color = auroreengine::rhi::ClearValue::rgba(0.0f, 0.0f, 0.0f, 1.0f);
             if(!can_render_monthly_background) {
                 glm::vec3 c = themeColour.shaded_colour;
-                color = vk::ClearColorValue(std::array<float, 4>{ c.r, c.g, c.b, 1.0f });
+                color = auroreengine::rhi::ClearValue::rgba(c.r, c.g, c.b, 1.0f);
             }
-            if(passive_notice) color = vk::ClearColorValue(std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.0f});
+            if(passive_notice) color = auroreengine::rhi::ClearValue::rgba(0.0f, 0.0f, 0.0f, 0.0f);
             else if(ingame_mode) {
                 const float visibility=games->overlay&&games->overlay->active()?games->overlay->motion().opacity:1.0F;
                 float scrim = 0.65f;
@@ -1460,7 +1267,7 @@ namespace app
                     scrim = 1.0f;
                 }
 #endif
-                color = vk::ClearColorValue(std::array<float, 4>{0.025f, 0.025f, 0.032f, scrim*visibility});
+                color = auroreengine::rhi::ClearValue::rgba(0.025f, 0.025f, 0.032f, scrim*visibility);
             }
             // Original draws the firmware's silk wave ribbon with sparkles;
             // Classic draws the exact same firmware silk wave ribbon without sparkles.
@@ -1664,38 +1471,19 @@ namespace app
                 }
 
                 if(fw_input.use_scene_override) glass_scene_icons = fw_input.scene_override.icons;
-                auto rhi_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
+                auto& rhi_cmd = cmd;
                 firmware_wave_render->prerender(rhi_cmd, fw_input);
             }
             if(!composited && (gaia_scene || globe_scene)) {
-                auto rhi_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
+                auto& rhi_cmd = cmd;
                 gaia_visualizer->ensure_uploaded(rhi_cmd);
             }
             const bool use_bg_depth = theme->active && !composited &&
                 std::ranges::any_of(theme->frame.draws, [](const auto& draw) { return draw.depth; });
             if(use_bg_depth) ensure_background_depth();
-            const vk::RenderPass active_bg_pass = (use_bg_depth && !backgroundDepthFramebuffers.empty())
-                ? backgroundDepthRenderPass.get()
-                : backgroundRenderPass.get();
-            const vk::Framebuffer active_bg_fb = (use_bg_depth && !backgroundDepthFramebuffers.empty())
-                ? backgroundDepthFramebuffers[0].get()
-                : backgroundFramebuffers[0].get();
-            std::array<vk::ClearValue, 3> background_clears{color, color, color};
-            const auto color_clear_count = win->config.sampleCount == auroreengine::rhi::SampleCount::e1 ? 1u : 2u;
-            std::uint32_t clear_count = color_clear_count;
-            if(active_bg_pass == backgroundDepthRenderPass.get()) {
-                background_clears[color_clear_count] = vk::ClearDepthStencilValue(1.0F, 0);
-                clear_count = color_clear_count + 1u;
-            }
+            const std::array background_clears{color, auroreengine::rhi::ClearValue::depth_stencil(1.0F, 0)};
             image_render->setOutputEncoded(true);
-            commandBuffer.beginRenderPass(vk::RenderPassBeginInfo(active_bg_pass, active_bg_fb,
-                vk::Rect2D({0, 0}, win->swapchainExtent), clear_count, background_clears.data()), vk::SubpassContents::eInline);
-            vk::Viewport viewport(0.0f, 0.0f,
-                static_cast<float>(win->swapchainExtent.width),
-                static_cast<float>(win->swapchainExtent.height), 0.0f, 1.0f);
-            vk::Rect2D scissor({0,0}, win->swapchainExtent);
-            commandBuffer.setViewport(0, viewport);
-            commandBuffer.setScissor(0, scissor);
+            cmd.begin_pass(background_target, background_clears, use_bg_depth && background_target.depth_ready());
 
             if(composited && ingame_mode && games->overlay_backdrop &&
                games->overlay_backdrop->loaded.load(std::memory_order_acquire)) {
@@ -1703,7 +1491,7 @@ namespace app
                 const bool target_minimized = games->target && IsIconic(reinterpret_cast<HWND>(games->target->handle));
                 if(target_minimized) {
                     const float visibility = games->overlay && games->overlay->active() ? games->overlay->motion().opacity : 1.0F;
-                    gui_renderer backdrop_gui(rhi_commands(commandBuffer, active_bg_pass), frame, {win->swapchainExtent.width, win->swapchainExtent.height}, font_render.get(), image_render.get(), simple_render.get());
+                    gui_renderer backdrop_gui(cmd, frame, {win->swapchainExtent.width, win->swapchainExtent.height}, font_render.get(), image_render.get(), simple_render.get());
                     const float aspect = static_cast<float>(backdrop_gui.aspect_ratio);
                     backdrop_gui.draw_image(auroreengine::rhi::texture_ref(*games->overlay_backdrop), 0.0F, 0.0F, aspect, 1.0F,
                                             {1.0F, 1.0F, 1.0F, visibility});
@@ -1718,7 +1506,7 @@ namespace app
                 const int preset_env = preview_visualizer_preset_from_environment().value_or(
                     visualizer_preset_offset + static_cast<int>(vis_time / 26.0));
                 if(use_firmware_original) {
-                    auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                    auto& rhi_cmd = cmd;
                     firmware_wave_render->render(rhi_cmd, fw_input);
                 }
                 if(gaia_scene && music_mix > 0.001F) {
@@ -1731,7 +1519,7 @@ namespace app
                     gi.orbit_yaw_offset = gaia_orbit_yaw;
                     gi.orbit_pitch_offset = gaia_orbit_pitch;
                     gi.fade_alpha = std::clamp(music_mix, 0.0F, 1.0F);
-                    auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                    auto& rhi_cmd = cmd;
                     gaia_visualizer->render(rhi_cmd, gi);
                 } else if(canyon_scene && music_mix > 0.001F) {
                     openxmb::xmb::CanyonRenderInput ci{};
@@ -1742,7 +1530,7 @@ namespace app
                     ci.treble = music_treble_smooth;
                     ci.preset_index = preset_env;
                     ci.fade_alpha = std::clamp(music_mix, 0.0F, 1.0F);
-                    auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                    auto& rhi_cmd = cmd;
                     canyon_visualizer->render(rhi_cmd, ci);
                 } else if(!use_firmware_original && (music_scene||music_mix>0.001F||config::CONFIG.backgroundType == config::config::background_type::original)) {
                     if(can_render_monthly_background) {
@@ -1763,7 +1551,7 @@ namespace app
                                     customise,
                                     boot.background_active ? 1.0F : 0.0F,
                                 };
-                                auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                                auto& rhi_cmd = cmd;
                                 monthly_background_render->render(
                                     rhi_cmd,
                                     background_gradient, boot_background, &startup_gradient);
@@ -1779,7 +1567,7 @@ namespace app
                         procedural_wave_render->preload(rhi_background_passes());
                         procedural_wave_ready = true;
                     }
-                    auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                    auto& rhi_cmd = cmd;
                     procedural_wave_render->render(
                         rhi_cmd,
                         original_effect_tint, original_effect_brightness,
@@ -1795,13 +1583,13 @@ namespace app
                     // Fixed harness time freezes the wave like reduced motion does.
                     wave_render->paused=config::CONFIG.enabled("power.reduced.motion",false)||fixed_wave_seconds_from_environment().has_value();
                     if(config::CONFIG.wavesEnabled) {
-                        auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                        auto& rhi_cmd = cmd;
                         wave_render->render(rhi_cmd);
                     }
                 }
                 else if(config::CONFIG.backgroundType == config::config::background_type::image) {
                     if(backgroundTexture) {
-                        auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                        auto& rhi_cmd = cmd;
                         image_render->renderImageSized(rhi_cmd, *backgroundTexture,
                             0.0f, 0.0f,
                             static_cast<int>(win->swapchainExtent.width),
@@ -1812,10 +1600,10 @@ namespace app
             }
 
 #if OPENXMB_ENABLE_VIDEO_PLAYER
-            if(background_video_active) { auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass); video_background_render->render(rhi_cmd); }
+            if(background_video_active) { auto& rhi_cmd = cmd; video_background_render->render(rhi_cmd); }
 #endif
             if(theme->active && !composited) {
-                gui_renderer theme_gui(rhi_commands(commandBuffer, active_bg_pass), frame, {win->swapchainExtent.width, win->swapchainExtent.height},font_render.get(),image_render.get(),simple_render.get());
+                gui_renderer theme_gui(cmd, frame, {win->swapchainExtent.width, win->swapchainExtent.height},font_render.get(),image_render.get(),simple_render.get());
                 auto& theme_cmd = theme_gui.commands();
                 if(const auto it=theme->textures.find(theme->frame.background);it!=theme->textures.end() && it->second->loaded)
                     image_render->renderImageSized(theme_cmd,*it->second,0,0,win->swapchainExtent.width,win->swapchainExtent.height);
@@ -1845,11 +1633,11 @@ namespace app
                 // The value list sits on the right; the place sits left of it.
                 geo.screen_x = -0.36F;
                 gi.geo = geo;
-                auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                auto& rhi_cmd = cmd;
                 gaia_visualizer->render(rhi_cmd, gi);
             }
             if(games->presentation && !composited) {
-                gui_renderer game_gui(rhi_commands(commandBuffer, active_bg_pass), frame, {win->swapchainExtent.width, win->swapchainExtent.height},font_render.get(),image_render.get(),simple_render.get());
+                gui_renderer game_gui(cmd, frame, {win->swapchainExtent.width, win->swapchainExtent.height},font_render.get(),image_render.get(),simple_render.get());
                 // Pressing X on a game fades its art out with the crossbar,
                 // so the gameboot plays over the wave.
                 float game_art = 1.0F;
@@ -1859,7 +1647,7 @@ namespace app
                         game_art = std::min(game_art, static_cast<float>(back->sample().art));
                 games->presentation->draw_background(game_gui, game_art);
             }
-            commandBuffer.endRenderPass();
+            cmd.end_pass();
             image_render->setOutputEncoded(false);
         }
         double blur_background_progress = utils::progress(now, last_blur_background_change, blur_background_transition_duration);
@@ -1871,7 +1659,7 @@ namespace app
         const bool use_menu_blur_background = menu_blur_radius > 0.05F;
         const bool use_blur_background = !passive_notice && !ingame_mode && (blur_background || blur_background_progress < 1.0 ||
             use_startup_blur_background || use_menu_blur_background);
-        vk::ImageView compositedBackgroundView = backgroundResolve[0]->imageView.get();
+        auroreengine::rhi::TextureRef composited_background = background_target.color();
         // Dialogs blur the frame the way the PS3 does (glutils ScreenCopy ->
         // ConeFilter x4 -> BlurOutput), LOD rising to the firmware's 3.822 as
         // the dialog fades in. Startup and menu blurs keep the compute path.
@@ -1883,10 +1671,9 @@ namespace app
         if(use_firmware_dialog_blur) {
             static bool logged_dialog_blur=false;
             if(!std::exchange(logged_dialog_blur,true)) spdlog::debug("Using the firmware dialog blur");
-            auto rhi_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
-            compositedBackgroundView = auroreengine::rhi::interop::native(firmware_dialog_blur->render(rhi_cmd,
-                auroreengine::rhi::interop::wrap_texture(backgroundResolve[0]->imageView.get()),
-                openxmb::xmb::FirmwareDialogBlur::kDialogLod * modal_blur));
+            auto& rhi_cmd = cmd;
+            composited_background = firmware_dialog_blur->render(rhi_cmd, background_target.color(),
+                openxmb::xmb::FirmwareDialogBlur::kDialogLod * modal_blur);
         } else if(use_blur_background) {
             // Startup, menu and non-firmware modal blurs: a Gaussian backdrop
             // blur at the strongest source's radius.
@@ -1895,27 +1682,20 @@ namespace app
             const int menuRadius = static_cast<int>(std::round(
                 menu_blur_radius * static_cast<float>(win->swapchainExtent.height) / 1080.0F));
             const int targetRadius = std::max({modalRadius, startupRadius, menuRadius});
-            auto rhi_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
-            compositedBackgroundView = auroreengine::rhi::interop::native(backdrop_blur->render(rhi_cmd,
-                auroreengine::rhi::interop::wrap_texture(backgroundResolve[0]->imageView.get()),
-                {win->swapchainExtent.width, win->swapchainExtent.height}, targetRadius));
+            auto& rhi_cmd = cmd;
+            composited_background = backdrop_blur->render(rhi_cmd, background_target.color(),
+                {win->swapchainExtent.width, win->swapchainExtent.height}, targetRadius);
         }
         {
-            vk::ClearValue color(std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.0f});
-            // No manual transition needed; attachment initial/final layouts handle swapchain transitions in render pass
-            commandBuffer.beginRenderPass(vk::RenderPassBeginInfo(shellRenderPass.get(), framebuffers[frame].get(),
-                vk::Rect2D({0, 0}, win->swapchainExtent), color), vk::SubpassContents::eInline);
-            vk::Viewport viewport(0.0f, 0.0f, static_cast<float>(win->swapchainExtent.width), static_cast<float>(win->swapchainExtent.height), 0.0f, 1.0f);
-            vk::Rect2D scissor({0,0}, win->swapchainExtent);
-            commandBuffer.setViewport(0, viewport);
-            commandBuffer.setScissor(0, scissor);
+            // The present pass leaves each image ready for presentation.
+            cmd.begin_pass(present_target, frame, auroreengine::rhi::ClearValue::rgba(0.0f, 0.0f, 0.0f, 0.0f));
 
             const auto dim_setting=config::CONFIG.preference("power.dim","Off");
             const double dim_seconds=dim_setting=="1 minute"?60:dim_setting=="5 minutes"?300:dim_setting=="10 minutes"?600:0;
             const bool dimmed=dim_seconds>0&&std::chrono::duration<double>(std::chrono::steady_clock::now()-last_activity).count()>dim_seconds;
             const float brightness=std::clamp(static_cast<float>(config::CONFIG.number("display.brightness",1))*(dimmed?0.3F:1.0F),0.0F,1.2F);
-            gui_renderer ctx(rhi_commands(commandBuffer, shellRenderPass.get()), frame, {win->swapchainExtent.width, win->swapchainExtent.height}, font_render.get(), image_render.get(), simple_render.get());
-            image_render->renderImageSized(ctx.commands(), auroreengine::rhi::interop::wrap_texture(compositedBackgroundView),
+            gui_renderer ctx(cmd, frame, {win->swapchainExtent.width, win->swapchainExtent.height}, font_render.get(), image_render.get(), simple_render.get());
+            image_render->renderImageSized(ctx.commands(), composited_background,
                 0.0f, 0.0f, static_cast<int>(win->swapchainExtent.width), static_cast<int>(win->swapchainExtent.height),glm::vec4(brightness,brightness,brightness,1.0F));
             if(menu_dim_alpha > 0.001F) {
                 ctx.draw_rect(glm::vec2{0.0F, 0.0F}, glm::vec2{1.0F, 1.0F},
@@ -1923,25 +1703,16 @@ namespace app
             }
             const auto glass_amb_view =
                 iconGlassAmbientTexture && iconGlassAmbientTexture->loaded
-                    ? iconGlassAmbientTexture->imageView.get()
-                    : vk::ImageView{};
+                    ? auroreengine::rhi::texture_ref(*iconGlassAmbientTexture)
+                    : auroreengine::rhi::TextureRef{};
             const auto glass_env_view =
                 iconGlassEnvironmentTexture && iconGlassEnvironmentTexture->loaded
-                    ? iconGlassEnvironmentTexture->imageView.get()
-                    : vk::ImageView{};
-            {
-                namespace rhi_interop = auroreengine::rhi::interop;
-                image_render->setGlassBackground(rhi_interop::wrap_texture(compositedBackgroundView));
-                image_render->setGlassMaterial(glass_amb_view ? rhi_interop::wrap_texture(glass_amb_view) : auroreengine::rhi::TextureRef{},
-                    glass_env_view ? rhi_interop::wrap_texture(glass_env_view) : auroreengine::rhi::TextureRef{});
-            }
+                    ? auroreengine::rhi::texture_ref(*iconGlassEnvironmentTexture)
+                    : auroreengine::rhi::TextureRef{};
+            image_render->setGlassBackground(composited_background);
+            image_render->setGlassMaterial(glass_amb_view, glass_env_view);
             if(firmware_glass_icon_render && firmware_glass_icon_render->ready()) {
-                namespace rhi_interop = auroreengine::rhi::interop;
-                firmware_glass_icon_render->begin_frame(
-                    rhi_commands(commandBuffer, shellRenderPass.get()),
-                    rhi_interop::wrap_texture(compositedBackgroundView),
-                    rhi_interop::wrap_texture(glass_amb_view),
-                    rhi_interop::wrap_texture(glass_env_view));
+                firmware_glass_icon_render->begin_frame(cmd, composited_background, glass_amb_view, glass_env_view);
                 firmware_glass_icon_render->set_scene_icons(glass_scene_icons);
                 openxmb::xmb::FirmwareGlassIconRenderer::set_active(firmware_glass_icon_render.get());
             } else {
@@ -1952,15 +1723,11 @@ namespace app
                 render_gui(ctx);
             }
 
-            commandBuffer.endRenderPass();
+            cmd.end_pass();
         }
-        commandBuffer.end();
-
-        vk::PipelineStageFlags waitFlags = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-        vk::SubmitInfo submit_info(imageAvailable, waitFlags, commandBuffer, renderFinished);
-        submit_graphics(submit_info, fence);
         // This frame was recorded against the current swapchain; a rebuild
-        // asked for while recording it happens before the next acquire.
+        // asked for while recording it happens before the next acquire (the
+        // engine submits and presents this frame first).
         if(std::exchange(swapchain_rebuild_pending, false)) {
             if(const auto samples = std::exchange(pending_sample_count, std::nullopt)) win->config.sampleCount = *samples;
             win->swapchainDirty = true;
@@ -2211,14 +1978,10 @@ namespace app
             debug_y += 0.025f;
         }
         if(config::CONFIG.showMemory) {
-            vk::DeviceSize budget{}, usage{};
-            for(const auto& b : allocator.getHeapBudgets()) {
-                budget += b.budget;
-                usage += b.usage;
-            }
+            const auto memory = win->rhi().memory_budget();
             constexpr double mb = 1024.0*1024.0;
-            auto u = static_cast<double>(usage)/mb;
-            auto b = static_cast<double>(budget)/mb;
+            auto u = static_cast<double>(memory.usage)/mb;
+            auto b = static_cast<double>(memory.budget)/mb;
             renderer.draw_text("Video Memory: {:.2f}/{:.2f} MB"_(u, b), 0, debug_y, 0.05f, glm::vec4(0.7f, 0.7f, 0.7f, 1.0f));
             debug_y += 0.025f;
         }
@@ -4322,9 +4085,9 @@ namespace app
             page.choices.push_back(make_choice("vsync","VSync",{"On","Off"},current("vsync")));
             std::vector<std::string> samples{"1"},sample_labels{"Off"};
             if(!win->config.headless) {
-                const auto supported=win->physicalDevice.getProperties().limits.framebufferColorSampleCounts;
+                const auto supported=win->graphics_device().sample_counts;
                 for(const int count:{2,4,8})
-                    if(supported&static_cast<vk::SampleCountFlagBits>(count)) {samples.push_back(std::to_string(count));sample_labels.push_back(std::to_string(count)+"x");}
+                    if(std::ranges::contains(supported,count)) {samples.push_back(std::to_string(count));sample_labels.push_back(std::to_string(count)+"x");}
             }
             page.choices.push_back(make_choice("samples","Anti-aliasing",samples,current("samples"),sample_labels));
             std::vector<std::string> devices{"System Default"};
@@ -4514,7 +4277,7 @@ namespace app
                 if(!openxmb::localization::font_covers(path,u8""))throw std::runtime_error("Cannot load font face");
                 validated_font=std::make_unique<font_renderer>(path.string(),32, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
                 configure_shell_font(*validated_font,initial_setup_active);
-                validated_font->preload(loader, std::vector{rhi_pass(shellRenderPass.get())}, nullptr,0x20,0x1ff).get();
+                validated_font->preload(loader, rhi_shell_passes(), nullptr,0x20,0x1ff).get();
             } catch(...) {
                 // The library may have persisted its selection before handing
                 // it to the renderer. Restore that selection on load failure.
@@ -4582,14 +4345,14 @@ namespace app
         if(!openxmb::localization::font_covers(path,u8""))throw std::runtime_error("Cannot load font face");
         auto replacement=std::make_unique<font_renderer>(path.string(),32, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
         configure_shell_font(*replacement,initial_setup_active);
-        replacement->preload(loader, std::vector{rhi_pass(shellRenderPass.get())}, nullptr,0x20,0x1ff).get();
+        replacement->preload(loader, rhi_shell_passes(), nullptr,0x20,0x1ff).get();
         config::CONFIG.setFontPath(path.string());font_render=std::move(replacement);
     }
     void shell::reload_fonts() {
         win->waitIdle();
         auto replacement = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
         configure_shell_font(*replacement,initial_setup_active);
-        replacement->preload(loader, std::vector{rhi_pass(shellRenderPass.get())}, nullptr, 0x20, 0x1ff).get();
+        replacement->preload(loader, rhi_shell_passes(), nullptr, 0x20, 0x1ff).get();
         font_render = std::move(replacement);
     }
 
