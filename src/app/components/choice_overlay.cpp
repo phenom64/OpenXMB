@@ -40,8 +40,6 @@ import openxmb.config;
 import auroreengine;
 import glm;
 import openxmb.utils;
-import vulkan_hpp;
-import vma;
 
 namespace app {
 

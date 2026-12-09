@@ -33,7 +33,6 @@ export module openxmb.app:live_menu;
 import :menu_base;
 import :menu_utils;
 import auroreengine;
-import vulkan_hpp;
 import openxmb.config;
 import openxmb.utils;
 
@@ -61,11 +60,10 @@ public:
         // theme icons resolve through the active icon pack.
         if(!path.is_absolute() || !std::filesystem::is_regular_file(path, error) || error)
             path = icon_or_fallback(config::CONFIG.resolve_icon(config::CONFIG.asset_directory / "icons" / requested));
-        slot.colour = std::make_shared<auroreengine::texture>(loader_.getDevice(), loader_.getAllocator());
+        slot.colour = std::make_shared<auroreengine::texture>(loader_.make_texture());
         loader_.loadTexture(slot.colour.get(), path);
         if(const auto normal = xmb_web_normal_map_for_icon(path)) {
-            slot.glass = std::make_shared<auroreengine::texture>(loader_.getDevice(), loader_.getAllocator(),
-                vk::ImageUsageFlagBits::eSampled, vk::Format::eR8G8B8A8Unorm);
+            slot.glass = std::make_shared<auroreengine::texture>(loader_.make_texture(auroreengine::texture_encoding::linear));
             loader_.loadTexture(slot.glass.get(), *normal);
         }
         return slot;

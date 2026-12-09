@@ -74,7 +74,7 @@ class user_icon_texture {
 public:
     void load(auroreengine::resource_loader& loader) {
         if(texture_) return;
-        texture_ = std::make_unique<auroreengine::texture>(loader.getDevice(), loader.getAllocator());
+        texture_ = std::make_unique<auroreengine::texture>(loader.make_texture());
         auto path = config::CONFIG.asset_directory / "compat/xmb-ui-compat/icons/xmb_icon_041.png";
         face_only_ = std::filesystem::is_regular_file(path);
         if(!face_only_) path = config::CONFIG.asset_directory / "icons/icon_category_users.png";

@@ -33,8 +33,6 @@ export module openxmb.app:choice_overlay;
 
 import auroreengine;
 import sdl2;
-import vulkan_hpp;
-import vma;
 import openxmb.utils;
 import :component;
 import glm;

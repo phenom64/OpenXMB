@@ -216,8 +216,7 @@ public:
     const bool artwork_enabled = config::CONFIG.preference("music.artwork", "On") == "On";
     if (generation_ != state.generation || artwork_enabled_ != artwork_enabled) {
       if (artwork_ready_.valid()) artwork_ready_.wait();
-      if(artwork_)xmb->get_window()->waitIdle();
-      artwork_.reset();
+      if (artwork_) xmb->get_window()->retire_after_flight(std::move(artwork_));
       artwork_request_.reset();
       generation_ = state.generation;
       artwork_enabled_ = artwork_enabled;
@@ -233,7 +232,7 @@ public:
       if(status==State::idle)artwork_decoder_.enqueue(artwork_request_);
       if(status==State::ready&&!artwork_) {
         const auto request=artwork_request_;
-        artwork_=std::make_shared<auroreengine::texture>(loader_.getDevice(),loader_.getAllocator(),request->image.width,request->image.height);
+        artwork_=std::make_shared<auroreengine::texture>(loader_.make_texture(request->image.width,request->image.height));
         artwork_ready_=loader_.loadTexture(artwork_.get(),auroreengine::LoaderFunction{
           [request](std::uint8_t* pixels,std::size_t capacity) {
             if(request->image.rgba.size()>capacity)throw std::runtime_error("Album art exceeds texture upload capacity");

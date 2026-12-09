@@ -160,7 +160,7 @@ public:
          logo_texture_->width > 0 && logo_texture_->height > 0) {
         const float lw = static_cast<float>(logo_texture_->width) * unit * scale;
         const float lh = static_cast<float>(logo_texture_->height) * unit * scale;
-        renderer.draw_image(logo_texture_->imageView.get(),
+        renderer.draw_image(auroreengine::rhi::texture_ref(*logo_texture_),
                             ((w - lw) * 0.5F) / w, ((h - lh) * 0.5F) / h, lw / h, lh / h,
                             {1.0F, 1.0F, 1.0F, alpha});
       } else {
@@ -173,7 +173,7 @@ public:
         const std::string_view wordmark = fallback_owned;
         if(!wordmark.empty()) {
           auto* play = host != nullptr ? host->wordmark_font() : nullptr;
-          auroreengine::gui_renderer font_ctx(renderer.get_command_buffer(), renderer.get_frame(), renderer.get_render_pass(),
+          auroreengine::gui_renderer font_ctx(renderer.commands(), renderer.get_frame(),
               renderer.frame_size, play != nullptr ? play : renderer.get_font_renderer(),
               renderer.get_image_renderer(), renderer.get_simple_renderer());
           const float base_px = brand_ == openxmb::xmb::GamebootBrand::ps3 ? 92.0F : 118.0F;
@@ -293,9 +293,9 @@ private:
       const auto fade = static_cast<float>(1.0 - unit(tick, x::kPs2IntroLastTick, x::kPs2IntroLastTick + 2.0));
       const float pw = h * (4.0F / 3.0F);
       if(fade * lit > 0.002F) {
-        draw(ps2_intro_[k]->imageView.get(), pw, h, 0.0F, 0.0F, {1.0F, 1.0F, 1.0F, lit * fade});
+        draw(auroreengine::rhi::texture_ref(*ps2_intro_[k]), pw, h, 0.0F, 0.0F, {1.0F, 1.0F, 1.0F, lit * fade});
         if(frac > 0.0F && k + 1 < ps2_intro_.size())
-          draw(ps2_intro_[k + 1]->imageView.get(), pw, h, 0.0F, 0.0F, {1.0F, 1.0F, 1.0F, lit * fade * frac});
+          draw(auroreengine::rhi::texture_ref(*ps2_intro_[k + 1]), pw, h, 0.0F, 0.0F, {1.0F, 1.0F, 1.0F, lit * fade * frac});
       }
     }
     // The disc's own wordmark, posed as the renderer feeds it into the smoke.
@@ -310,13 +310,13 @@ private:
       const auto pad = static_cast<float>(x::kPs2WordmarkPad);
       const float sx = iw / (static_cast<float>(ps2_wordmark_->width) - 2.0F * pad);
       const float sy = ih / (static_cast<float>(ps2_wordmark_->height) - 2.0F * pad);
-      draw(ps2_wordmark_->imageView.get(), static_cast<float>(ps2_wordmark_->width) * sx * pose.scale,
+      draw(auroreengine::rhi::texture_ref(*ps2_wordmark_), static_cast<float>(ps2_wordmark_->width) * sx * pose.scale,
            static_cast<float>(ps2_wordmark_->height) * sy * pose.scale, pose.dx * iw, pose.dy * iw, tint);
       return;
     }
     // No BIOS: the disc's own logo image.
     const float dx = (0.5F - ink_cx) * tw * pose.scale + pose.dx * iw, dy = pose.dy * iw;
-    draw(logo_texture_->imageView.get(), tw * pose.scale, th * pose.scale, dx, dy, tint);
+    draw(auroreengine::rhi::texture_ref(*logo_texture_), tw * pose.scale, th * pose.scale, dx, dy, tint);
   }
 
   void play_ps2_cue() {

@@ -284,7 +284,7 @@ if(AUROREENGINE_LOCAL)
 else()
   FetchContent_Declare(auroreengine
     GIT_REPOSITORY https://github.com/phenom64/AuroreEngine.git
-    GIT_TAG        e4b1fd50316113d267966cb9ad36dfc37a01a009
+    GIT_TAG        8865551913530334f48b0682058bdc7190c632f6
     OVERRIDE_FIND_PACKAGE
   )
   FetchContent_GetProperties(auroreengine)
@@ -515,7 +515,6 @@ set(XMS_SOURCES
   src/app/components/news_display.cpp
   src/app/components/progress_overlay.cpp
   src/app/components/startup_overlay.cpp
-  src/app/layers/blur_layer.cpp
   src/menu/applications_menu.cpp
   src/menu/files_menu.cpp
   src/menu/settings_menu.cpp
@@ -539,7 +538,6 @@ set(XMS_MODULE_SOURCES
   src/app/components/news_display.cppm
   src/app/components/progress_overlay.cppm
   src/app/components/startup_overlay.cppm
-  src/app/layers/blur_layer.cppm
   src/config.cppm
   src/constants.cppm
   src/menu/applications_menu.cppm
@@ -555,11 +553,8 @@ set(XMS_MODULE_SOURCES
   src/render/module.cppm
   src/render/shaders.cppm
   src/render/components/wave_renderer.cppm
-  src/render/components/original_renderer.cppm
-  src/render/components/original_particles.cppm
   src/render/components/procedural_wave_renderer.cppm
   src/xmb/presentation/root_scene.cppm
-  src/xmb/renderer/captured_wave_renderer.cppm
   src/xmb/renderer/canyon_visualizer.cppm
   src/xmb/renderer/firmware_dialog_blur.cppm
   src/xmb/renderer/firmware_glass_icon_renderer.cppm
@@ -601,17 +596,8 @@ endif()
 set(XMS_SHADERS
   shaders/procedural_wave.vert
   shaders/procedural_wave.frag
-  shaders/blur.comp
-  shaders/downsample.comp
-  shaders/upsample.comp
   shaders/wave.vert
   shaders/wave.frag
-  shaders/original.vert
-  shaders/original.frag
-  shaders/original_particles.vert
-  shaders/original_particles.frag
-  shaders/captured_wave.vert
-  shaders/captured_wave.frag
   shaders/monthly_background.vert
   shaders/monthly_background.frag
   shaders/firmware_fullscreen.vert
@@ -632,7 +618,6 @@ set(XMS_SHADERS
   shaders/firmware_glass_icon.frag
   shaders/gaia_earth.frag
   shaders/canyon.frag
-  shaders/yuv420p_decode.comp
 )
 
 add_executable(XMS ${XMS_SOURCES})
@@ -1574,12 +1559,17 @@ if(OPENXMB_BUILD_NATIVE_TESTS AND ENABLE_VIDEO_PLAYER)
     if(NOT TARGET Vulkan::Vulkan)
       find_package(Vulkan REQUIRED)
     endif()
-    FetchContent_GetProperties(VulkanMemoryAllocator-Hpp SOURCE_DIR _openxmb_vma_hpp_source)
     add_executable(openxmb_video_texture_gpu_tests tests/video/video_texture_gpu_tests.cpp)
-    target_include_directories(openxmb_video_texture_gpu_tests PRIVATE include "${_openxmb_vma_hpp_source}/include" "${_openxmb_vma_hpp_source}/VulkanMemoryAllocator/include")
-    target_link_libraries(openxmb_video_texture_gpu_tests PRIVATE Vulkan::Vulkan)
-    set_target_properties(openxmb_video_texture_gpu_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
-    add_test(NAME openxmb_video_texture_gpu COMMAND openxmb_video_texture_gpu_tests "${CMAKE_CURRENT_BINARY_DIR}/shaders/yuv420p_decode.comp.spv")
+    target_include_directories(openxmb_video_texture_gpu_tests PRIVATE include)
+    target_link_libraries(openxmb_video_texture_gpu_tests PRIVATE auroreengine::auroreengine Vulkan::Vulkan)
+    set_target_properties(openxmb_video_texture_gpu_tests PROPERTIES CXX_SCAN_FOR_MODULES ON)
+    target_compile_features(openxmb_video_texture_gpu_tests PRIVATE cxx_std_23)
+    add_test(NAME openxmb_video_texture_gpu COMMAND openxmb_video_texture_gpu_tests)
+    set_tests_properties(openxmb_video_texture_gpu PROPERTIES LABELS "gpu")
+    if(WIN32 AND DEFINED _VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+      set_tests_properties(openxmb_video_texture_gpu PROPERTIES ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/$<IF:$<CONFIG:Debug>,debug/bin,bin>")
+    endif()
   endif()
 endif()
 

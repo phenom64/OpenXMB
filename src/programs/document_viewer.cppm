@@ -75,7 +75,7 @@ public:
                 document=loaded.document;
                 if(loaded.generation==generation) {
                     auto pixels=std::make_shared<openxmb::photos::Bitmap>(std::move(loaded.image));
-                    incoming=std::make_shared<auroreengine::texture>(loader.getDevice(),loader.getAllocator(),pixels->width,pixels->height);
+                    incoming=std::make_shared<auroreengine::texture>(loader.make_texture(pixels->width,pixels->height));
                     upload_generation=generation;
                     upload=loader.loadTexture(incoming.get(),auroreengine::LoaderFunction{[pixels](std::uint8_t* output,std::size_t capacity) {
                         if(pixels->rgba.size()>capacity) throw std::runtime_error("Document page exceeds texture upload limit");

@@ -33,7 +33,6 @@ export module openxmb.app:component;
 
 import auroreengine;
 import openxmb.utils;
-import vulkan_hpp;
 
 namespace app {
 
@@ -174,7 +173,7 @@ export class event_receiver {
 export class component {
     public:
         virtual ~component() = default;
-        virtual void prerender(vk::CommandBuffer cmd, int frame, app::shell* xmb) {};
+        virtual void prerender(auroreengine::rhi::CommandList& cmd, int frame, app::shell* xmb) {};
         virtual void render(auroreengine::gui_renderer& renderer, app::shell* xmb) = 0;
         virtual result tick(app::shell* xmb) { return result::success; }
         [[nodiscard]] virtual float typography_scale() const { return 1.0F; }

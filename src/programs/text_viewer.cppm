@@ -46,7 +46,6 @@ export module openxmb.app:text_viewer;
 import auroreengine;
 import glm;
 import spdlog;
-import vulkan_hpp;
 import openxmb.utils;
 import :component;
 import :programs;

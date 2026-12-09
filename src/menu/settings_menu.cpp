@@ -50,7 +50,6 @@ import spdlog;
 import i18n;
 import auroreengine;
 import openxmb.config;
-import vulkan_hpp;
 import glm;
 
 import :settings_menu;
@@ -192,7 +191,7 @@ namespace menu {
             // Determine current value for this key
             unsigned int current = 0;
             if(key == "vsync") {
-                current = (config::CONFIG.preferredPresentMode == vk::PresentModeKHR::eFifoRelaxed) ? 1u : 0u;
+                current = config::CONFIG.vsync ? 1u : 0u;
             } else if(key == "controller-rumble") {
                 current = config::CONFIG.controllerRumble ? 1u : 0u;
             } else if(key == "controller-analog-stick") {
@@ -217,8 +216,7 @@ namespace menu {
                     bool on = (choice == 1);
                     bool changed = false;
                     if(key == "vsync") {
-                        auto desired = on ? vk::PresentModeKHR::eFifoRelaxed : vk::PresentModeKHR::eMailbox;
-                        changed = (config::CONFIG.preferredPresentMode != desired);
+                        changed = (config::CONFIG.vsync != on);
                         config::CONFIG.setVSync(on);
                     } else if(key == "controller-rumble") {
                         changed = (config::CONFIG.controllerRumble != on);
@@ -270,17 +268,7 @@ namespace menu {
 
             unsigned int current_choice = 0;
             if(key == "sample-count") {
-                int sc = 4;
-                switch(config::CONFIG.sampleCount) {
-                    case vk::SampleCountFlagBits::e1: sc = 1; break;
-                    case vk::SampleCountFlagBits::e2: sc = 2; break;
-                    case vk::SampleCountFlagBits::e4: sc = 4; break;
-                    case vk::SampleCountFlagBits::e8: sc = 8; break;
-                    case vk::SampleCountFlagBits::e16: sc = 16; break;
-                    case vk::SampleCountFlagBits::e32: sc = 32; break;
-                    case vk::SampleCountFlagBits::e64: sc = 64; break;
-                    default: sc = 4; break;
-                }
+                const int sc = config::CONFIG.sampleCount;
                 current_choice = static_cast<unsigned int>((sc - min) / step);
             } else if(key == "max-fps") {
                 int fps = static_cast<int>(std::clamp(config::CONFIG.maxFPS, 0.0, 1000.0));
@@ -297,17 +285,7 @@ namespace menu {
                 [key, min, step](unsigned int choice) {
                     int value = static_cast<int>(choice)*step + min;
                     if(key == "sample-count") {
-                        vk::SampleCountFlagBits sc = vk::SampleCountFlagBits::e4;
-                        switch(value) {
-                            case 1: sc = vk::SampleCountFlagBits::e1; break;
-                            case 2: sc = vk::SampleCountFlagBits::e2; break;
-                            case 4: sc = vk::SampleCountFlagBits::e4; break;
-                            case 8: sc = vk::SampleCountFlagBits::e8; break;
-                            case 16: sc = vk::SampleCountFlagBits::e16; break;
-                            case 32: sc = vk::SampleCountFlagBits::e32; break;
-                            case 64: sc = vk::SampleCountFlagBits::e64; break;
-                            default: sc = vk::SampleCountFlagBits::e4; break;
-                        }
+                        const int sc = static_cast<int>(auroreengine::rhi::sample_count_from_int(value >= 1 ? value : 4));
                         if(config::CONFIG.sampleCount != sc) {
                             config::CONFIG.setSampleCount(sc);
                             config::CONFIG.save_config();
@@ -343,16 +321,7 @@ namespace menu {
                 [key, values](unsigned int choice) {
                     int value = *std::ranges::next(std::ranges::cbegin(values), choice);
                     if(key == "sample-count") {
-                        vk::SampleCountFlagBits sc = vk::SampleCountFlagBits::e4;
-                        switch(value) {
-                            case 1: sc = vk::SampleCountFlagBits::e1; break;
-                            case 2: sc = vk::SampleCountFlagBits::e2; break;
-                            case 4: sc = vk::SampleCountFlagBits::e4; break;
-                            case 8: sc = vk::SampleCountFlagBits::e8; break;
-                            case 16: sc = vk::SampleCountFlagBits::e16; break;
-                            case 32: sc = vk::SampleCountFlagBits::e32; break;
-                            case 64: sc = vk::SampleCountFlagBits::e64; break;
-                        }
+                        const int sc = static_cast<int>(auroreengine::rhi::sample_count_from_int(value >= 1 ? value : 4));
                         if(config::CONFIG.sampleCount != sc) {
                             config::CONFIG.setSampleCount(sc);
                             config::CONFIG.save_config();

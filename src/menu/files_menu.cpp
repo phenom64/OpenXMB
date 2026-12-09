@@ -109,22 +109,36 @@ namespace menu {
         std::size_t bytes_{};
     };
 
+    class media_preview_entry;
+
     struct file_preview_context {
+        static constexpr std::size_t max_gpu_textures = 48;
         std::shared_ptr<thumbnail_cache> thumbnails=std::make_shared<thumbnail_cache>();
         openxmb::menu_preview::Queue queue{openxmb::menu_preview::decode,24,
             [cache=thumbnails](const openxmb::menu_preview::Request& request) {cache->store(request.key,request.image);}};
         auroreengine::resource_loader& loader;
+        auroreengine::window* win{};
         std::map<std::filesystem::path,std::shared_ptr<auroreengine::texture>> defaults;
         std::vector<std::future<void>> loads;
-        explicit file_preview_context(auroreengine::resource_loader& value):loader(value) {}
+        std::list<const media_preview_entry*> gpu_lru;
+        std::unordered_map<const media_preview_entry*, std::list<const media_preview_entry*>::iterator> gpu_lru_index;
+        explicit file_preview_context(auroreengine::resource_loader& value, auroreengine::window* w = nullptr)
+            : loader(value), win(w) {}
         ~file_preview_context() {for(auto& load:loads)if(load.valid())load.wait();}
+        void touch_gpu(const media_preview_entry* entry);
+        void untrack_gpu(const media_preview_entry* entry) {
+            if(auto it = gpu_lru_index.find(entry); it != gpu_lru_index.end()) {
+                gpu_lru.erase(it->second);
+                gpu_lru_index.erase(it);
+            }
+        }
         // The default icon for a kind of file, shared by every entry showing
         // it. It loads on the loader thread; the menu draws nothing for it
         // until it is ready rather than waiting for it mid-frame.
         std::shared_ptr<auroreengine::texture> fallback(const std::filesystem::path& path) {
             auto& texture=defaults[path];
             if(!texture) {
-                texture=std::make_shared<auroreengine::texture>(loader.getDevice(),loader.getAllocator());
+                texture=std::make_shared<auroreengine::texture>(loader.make_texture());
                 try {loads.push_back(loader.loadTexture(texture.get(),path));}
                 catch(const std::exception& error) {spdlog::debug("Failed to load {}: {}",path.string(),error.what());}
             }
@@ -138,19 +152,21 @@ namespace menu {
     class shared_icon_entry final : public action_menu_entry {
     public:
         shared_icon_entry(std::string name,auroreengine::resource_loader& loader,std::shared_ptr<auroreengine::texture> icon)
-            : action_menu_entry(std::move(name),auroreengine::texture(loader.getDevice(),loader.getAllocator()),[] {return result::success;}),
+            : action_menu_entry(std::move(name),loader.make_texture(),[] {return result::success;}),
               icon_(std::move(icon)) {}
         const auroreengine::texture& get_icon() const override {return *icon_;}
     private:
         std::shared_ptr<auroreengine::texture> icon_;
     };
 
+    } // namespace
+
     class media_preview_entry final : public action_menu_entry {
     public:
         media_preview_entry(std::string name, std::shared_ptr<file_preview_context> context,
             std::shared_ptr<auroreengine::texture> fallback, std::filesystem::path path,
             openxmb::menu_preview::Kind kind, std::function<result(action)> activate, std::string key={})
-            : action_menu_entry(std::move(name),auroreengine::texture(context->loader.getDevice(),context->loader.getAllocator()),{},std::move(activate)),
+            : action_menu_entry(std::move(name),context->loader.make_texture(),{},std::move(activate)),
               context_(std::move(context)),fallback_(std::move(fallback)),request_(std::make_shared<openxmb::menu_preview::Request>()),
               key_(std::move(key)) {
             request_->path=std::move(path);request_->kind=kind;request_->key=key_;
@@ -159,15 +175,35 @@ namespace menu {
                 request_->state.store(openxmb::menu_preview::State::ready,std::memory_order_release);
             }
         }
-        ~media_preview_entry() override {if(upload_.valid())upload_.wait();}
+        ~media_preview_entry() override {
+            context_->untrack_gpu(this);
+            if(upload_.valid())upload_.wait();
+        }
+        void evict_gpu() const {
+            if(upload_.valid()) return;
+            if(candidate_) {
+                if(context_->win) context_->win->retire_after_flight(std::move(candidate_));
+                else candidate_.reset();
+            }
+            published_ = false;
+            request_->state.store(openxmb::menu_preview::State::idle, std::memory_order_release);
+        }
         const auroreengine::texture& get_icon() const override {
             using openxmb::menu_preview::State;
-            const auto state=request_->state.load(std::memory_order_acquire);
-            if(state==State::idle)context_->queue.enqueue(request_);
+            auto state=request_->state.load(std::memory_order_acquire);
+            if(state==State::idle) {
+                if(auto image=key_.empty()?std::nullopt:context_->thumbnails->find(key_)) {
+                    request_->image=std::move(*image);
+                    request_->state.store(State::ready,std::memory_order_release);
+                    state=State::ready;
+                } else {
+                    context_->queue.enqueue(request_);
+                }
+            }
             if(state==State::ready&&!candidate_&&!failed_) {
                 try {
                     const auto& image=request_->image;
-                    candidate_=std::make_unique<auroreengine::texture>(context_->loader.getDevice(),context_->loader.getAllocator(),image.width,image.height);
+                    candidate_=std::make_unique<auroreengine::texture>(context_->loader.make_texture(image.width,image.height));
                     upload_=context_->loader.loadTexture(candidate_.get(),auroreengine::LoaderFunction{
                         [request=request_](std::uint8_t* out,std::size_t size) {
                             if(request->image.rgba.size()>size)throw std::runtime_error("Preview exceeds texture upload capacity");
@@ -176,10 +212,27 @@ namespace menu {
                 } catch(const std::exception& error) {failed_=true;spdlog::debug("Preview upload failed: {}",error.what());}
             }
             if(upload_.valid()&&upload_.wait_for(std::chrono::seconds(0))==std::future_status::ready) {
-                try {upload_.get();published_=candidate_&&candidate_->loaded.load(std::memory_order_acquire);}
-                catch(const std::exception& error) {failed_=true;spdlog::debug("Preview upload failed: {}",error.what());}
+                try {
+                    upload_.get();
+                    published_=candidate_&&candidate_->loaded.load(std::memory_order_acquire);
+                    // Decoded RGBA is already cached in thumbnail_cache (bounded LRU);
+                    // drop the per-row duplicate CPU copy once GPU upload completes.
+                    request_->image.rgba.clear();
+                    request_->image.rgba.shrink_to_fit();
+                    if(published_) context_->touch_gpu(this);
+                }
+                catch(const std::exception& error) {
+                    failed_=true;
+                    request_->image.rgba.clear();
+                    request_->image.rgba.shrink_to_fit();
+                    spdlog::debug("Preview upload failed: {}",error.what());
+                }
             }
-            return published_?*candidate_:*fallback_;
+            if(published_) {
+                context_->touch_gpu(this);
+                return *candidate_;
+            }
+            return *fallback_;
         }
     private:
         std::shared_ptr<file_preview_context> context_;
@@ -190,6 +243,23 @@ namespace menu {
         std::string key_;
         mutable bool published_{},failed_{};
     };
+
+    void file_preview_context::touch_gpu(const media_preview_entry* entry) {
+        if(auto it = gpu_lru_index.find(entry); it != gpu_lru_index.end()) {
+            gpu_lru.splice(gpu_lru.begin(), gpu_lru, it->second);
+            return;
+        }
+        gpu_lru.push_front(entry);
+        gpu_lru_index.emplace(entry, gpu_lru.begin());
+        while(gpu_lru.size() > max_gpu_textures) {
+            const auto* victim = gpu_lru.back();
+            gpu_lru.pop_back();
+            gpu_lru_index.erase(victim);
+            victim->evict_gpu();
+        }
+    }
+
+    namespace {
 
     std::string lower_extension(std::filesystem::path path)
     {
@@ -570,7 +640,7 @@ namespace menu {
         // Load the column's default icons now, while the shell starts, so the
         // first visit has them.
         if(profile==files_menu_profile::photo||profile==files_menu_profile::video||profile==files_menu_profile::music) {
-            previews=std::make_shared<file_preview_context>(loader);
+            previews=std::make_shared<file_preview_context>(loader, xmb ? xmb->get_window() : nullptr);
             const auto theme=config::CONFIG.asset_directory/"icons/theme";
             const auto kind=profile==files_menu_profile::photo?"photo":profile==files_menu_profile::video?"video":"music";
             for(const auto* icon:{"icon_{}_default.png","icon_{}_album_default.png"})
@@ -602,7 +672,7 @@ namespace menu {
 
     std::unique_ptr<menu_entry> files_menu::make_media_entry(const file_info& info,
         const std::filesystem::path& source,std::function<result(action)> activate) {
-        if(!previews)previews=std::make_shared<file_preview_context>(loader);
+        if(!previews)previews=std::make_shared<file_preview_context>(loader, xmb ? xmb->get_window() : nullptr);
         auto fallback=previews->fallback(icon_for_file(source,info,profile));
         const auto kind=is_photo_file(info)?openxmb::menu_preview::Kind::photo:
             is_video_file(info)?openxmb::menu_preview::Kind::video:openxmb::menu_preview::Kind::music;
@@ -651,21 +721,21 @@ namespace menu {
                 double total=0;
                 for(const auto& track:disc.tracks) {
                     total+=track.seconds;
-                    auto child=std::make_unique<action_menu_entry>(openxmb::desktop::disc_track_title(track.number),auroreengine::texture(loader.getDevice(),loader.getAllocator()),
+                    auto child=std::make_unique<action_menu_entry>(openxmb::desktop::disc_track_title(track.number),loader.make_texture(),
                         [this,disc] {xmb->play_media_disc(disc);return result::success;},std::function<result(action)>{},openxmb::desktop::format_track_duration(track.seconds));
                     loader.loadTexture(&child->get_icon(),config::CONFIG.asset_directory/"icons/theme/icon_music_album_default.png");
                     children.push_back(std::move(child));
                 }
-                auto eject=std::make_unique<action_menu_entry>("Eject",auroreengine::texture(loader.getDevice(),loader.getAllocator()),
+                auto eject=std::make_unique<action_menu_entry>("Eject",loader.make_texture(),
                     [this,disc] {xmb->eject_media_disc(disc);return result::success;});
                 loader.loadTexture(&eject->get_icon(),config::CONFIG.asset_directory/"icons/actions/quit_session.png");
                 children.push_back(std::move(eject));
-                auto folder=std::make_unique<disc_folder>(disc.title,auroreengine::texture(loader.getDevice(),loader.getAllocator()),std::move(children),
+                auto folder=std::make_unique<disc_folder>(disc.title,loader.make_texture(),std::move(children),
                     std::to_string(disc.tracks.size())+" tracks  "+openxmb::desktop::format_track_duration(total));
                 loader.loadTexture(&folder->get_icon(),config::CONFIG.resolve_icon(config::CONFIG.asset_directory/"icons/discs/disc_cd.png"));
                 entry=std::move(folder);
             } else {
-                auto row=std::make_unique<action_menu_entry>(disc.title,auroreengine::texture(loader.getDevice(),loader.getAllocator()),
+                auto row=std::make_unique<action_menu_entry>(disc.title,loader.make_texture(),
                     std::function<result()>{},[this,disc](action value) {
                         if(value==action::ok) {xmb->play_media_disc(disc);return result::success;}
                         if(value!=action::options) return result::unsupported;
@@ -688,12 +758,12 @@ namespace menu {
         if(music_root() && config::CONFIG.preference("music.group","Folders") != "Playlists") {
             file_info info{}; info.name="Playlists";info.display_name="Playlists";info.is_directory=true;
             const auto directory=openxmb::music::PlaylistStore(config::CONFIG.music_path()).directory();
-            auto entry=std::make_unique<files_menu>("Playlists",auroreengine::texture(loader.getDevice(),loader.getAllocator()),xmb,directory,loader,profile);
+            auto entry=std::make_unique<files_menu>("Playlists",loader.make_texture(),xmb,directory,loader,profile);
             loader.loadTexture(&entry->get_icon(),config::CONFIG.asset_directory/"icons/theme/icon_playlist.png");
             entries.push_back(std::move(entry)); extra_data_entries.push_back({directory,info,{}});
         }
         if(music_root() || playlist_directory()) {
-            auto entry=std::make_unique<action_menu_entry>("Create Playlist...",auroreengine::texture(loader.getDevice(),loader.getAllocator()),[this] {
+            auto entry=std::make_unique<action_menu_entry>("Create Playlist...",loader.make_texture(),[this] {
                 programs::create_music_playlist(xmb,{},[this] {{std::lock_guard lock(cache_mutex);last_scanned_path.clear();} reload();});return result::success;
             });
             loader.loadTexture(&entry->get_icon(),config::CONFIG.asset_directory/"icons/theme/icon_playlist_add.png");
@@ -724,7 +794,7 @@ namespace menu {
                 });
                 children.push_back(std::move(entry));
             }
-            auto group=std::make_unique<simple_menu>(label,auroreengine::texture(loader.getDevice(),loader.getAllocator()),std::move(children),std::to_string(items.size())+" songs");
+            auto group=std::make_unique<simple_menu>(label,loader.make_texture(),std::move(children),std::to_string(items.size())+" songs");
             loader.loadTexture(&group->get_icon(),config::CONFIG.asset_directory/"icons/theme"/"icon_music_album_default.png");
             entries.push_back(std::move(group));
             file_info info{};info.name=label;info.display_name=label;info.is_directory=true;
@@ -766,7 +836,7 @@ namespace menu {
         clear_entries();
         extra_data_entries.clear();
         {
-            if(!previews)previews=std::make_shared<file_preview_context>(loader);
+            if(!previews)previews=std::make_shared<file_preview_context>(loader, xmb ? xmb->get_window() : nullptr);
             const auto fallback=profile==files_menu_profile::photo?"icon_photo_default.png":
                 profile==files_menu_profile::video?"icon_video_default.png":"icon_music_default.png";
             entries.push_back(std::make_unique<shared_icon_entry>(std::string{"Loading..."},loader,
@@ -883,7 +953,7 @@ namespace menu {
             extra_data_entries.push_back({file_path, info});
 
             auto icon_path = icon_for_file(file_path, info, profile);
-            auroreengine::texture icon_texture(loader.getDevice(), loader.getAllocator());
+            auroreengine::texture icon_texture = loader.make_texture();
             std::unique_ptr<menu_entry> entry;
             if(info.is_directory) {
                 entry = std::make_unique<files_menu>(info.display_name,std::move(icon_texture),xmb,file_path,loader,profile);
@@ -936,7 +1006,7 @@ namespace menu {
             std::error_code ec;
             if((!std::filesystem::exists(path, ec) || ec) && !music_root() && !playlist_directory()) {
                 spdlog::error("Path does not exist: {}", path.string());
-                auroreengine::texture icon_texture(loader.getDevice(), loader.getAllocator());
+                auroreengine::texture icon_texture = loader.make_texture();
                 auto entry = std::make_unique<action_menu_entry>(
                     "Folder not found"_(),
                     std::move(icon_texture),

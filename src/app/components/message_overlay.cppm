@@ -35,8 +35,6 @@ export module openxmb.app:message_overlay;
 
 import auroreengine;
 import sdl2;
-import vulkan_hpp;
-import vma;
 import openxmb.utils;
 import :component;
 

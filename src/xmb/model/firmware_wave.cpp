@@ -1438,7 +1438,7 @@ void FirmwareWaveSimulation::step_cloth(const FirmwareSceneParams &scene,
   }
 }
 
-void FirmwareWaveSimulation::evaluate_ribbon_mesh(
+void FirmwareWaveSimulation::evaluate_control_points(
     const FirmwareSceneParams &scene, float ffd_time, float aspect) noexcept {
   // 1. Evaluate 128x1 FFD lattice (ffd_shader1) & pad to 11x7x7 (clamped pad_low=1, pad_high=2)
   std::array<std::array<float, 4>, 128> ffd_raw{};
@@ -1481,7 +1481,6 @@ void FirmwareWaveSimulation::evaluate_ribbon_mesh(
   };
 
   constexpr int N = static_cast<int>(kFirmwareControlGridSize);
-  std::array<std::array<float, 4>, N * N> C{};
   for (int i = 0; i < N * N; ++i) {
     const auto &pin = cloth_pos_[static_cast<std::size_t>(i)];
     const float qx = (pin[0] - off[0]) / s1[0];
@@ -1523,12 +1522,19 @@ void FirmwareWaveSimulation::evaluate_ribbon_mesh(
     };
     const auto p_world = mat4_mul_vec4(model, p_local);
     world_ctrl_[static_cast<std::size_t>(i)] = {p_world[0], p_world[1], p_world[2]};
-    C[static_cast<std::size_t>(i)] = mat4_mul_vec4(mvp, p_local);
+    clip_ctrl_[static_cast<std::size_t>(i)] = mat4_mul_vec4(mvp, p_local);
   }
+}
+
+void FirmwareWaveSimulation::evaluate_ribbon_mesh(
+    const FirmwareSceneParams &scene, float ffd_time, float aspect) noexcept {
+  evaluate_control_points(scene, ffd_time, aspect);
 
   // 3. Pass 3 of SPU spline.elf: separable 16x16 bicubic B-spline patch evaluation
   //    T_M[r][b] = sum_a M[r][a] * C[a][b], T_D[r][b] = sum_a D[r][a] * C[a][b]
   //    (Only 4 non-zero entries per row of M/D!)
+  constexpr int N = static_cast<int>(kFirmwareControlGridSize);
+  const auto &C = clip_ctrl_;
   constexpr int G = static_cast<int>(kFirmwareRibbonGridSize);
   std::array<std::array<float, 4>, G * N> TM{};
   std::array<std::array<float, 3>, G * N> TD{};
@@ -1797,7 +1803,8 @@ void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams &scene) no
 void FirmwareWaveSimulation::update(double seconds,
                                     const FirmwareSceneParams &scene,
                                     float aspect,
-                                    bool simulate_particles) noexcept {
+                                    bool simulate_particles,
+                                    bool evaluate_cpu_mesh) noexcept {
   const double safe_sec = (std::isfinite(seconds) && seconds >= 0.0) ? seconds : 0.0;
   // Exact firmware rate: dt_ffd = 0.001 * TIMESTEP per 60Hz tick (= 0.06 * TIMESTEP / sec).
   const float ffd_rate = 0.06F * scene.timestep;
@@ -1820,18 +1827,19 @@ void FirmwareWaveSimulation::update(double seconds,
     for (int s = 0; s < kWarmSteps; ++s) {
       sim_ffd_time_ += ffd_step_60hz;
       step_cloth(scene, sim_ffd_time_);
-      if (simulate_particles && s == 20) {
-        evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
-      }
       if (simulate_particles && s >= 20) {
         if ((s % 20) == 0) {
-          evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+          evaluate_control_points(scene, sim_ffd_time_, aspect);
         }
         step_particles(scene);
       }
     }
     sim_ffd_time_ = target_ffd;
-    evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+    if (evaluate_cpu_mesh) {
+      evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+    } else {
+      evaluate_control_points(scene, sim_ffd_time_, aspect);
+    }
     last_seconds_ = safe_sec;
     sim_accum_ = 0.0;
     initialized_ = true;
@@ -1853,7 +1861,11 @@ void FirmwareWaveSimulation::update(double seconds,
     }
     sim_accum_ -= kFixedStep;
   }
-  evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+  if (evaluate_cpu_mesh) {
+    evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+  } else {
+    evaluate_control_points(scene, sim_ffd_time_, aspect);
+  }
   last_seconds_ = safe_sec;
 }
 

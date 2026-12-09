@@ -12,7 +12,6 @@ module;
 
 export module openxmb.app:session_xmb;
 import auroreengine;
-import vulkan_hpp;
 import spdlog;
 
 namespace app {
@@ -33,7 +32,7 @@ export class session_xmb {
   static std::function<void(const auroreengine::OffscreenFrame&)> sink(std::shared_ptr<State> state) {
     return [state=std::move(state)](const auroreengine::OffscreenFrame& frame) {
       if(!state->error.empty())return;
-      if(frame.format!=vk::Format::eB8G8R8A8Srgb) {state->error="The overlay frame format (VkFormat "+std::to_string(static_cast<int>(frame.format))+") is not B8G8R8A8_SRGB.";state->native.hide();return;}
+      if(frame.format!=auroreengine::rhi::PixelFormat::BGRA8Srgb) {state->error="The overlay frame format is not BGRA8 sRGB.";state->native.hide();return;}
       const auto delivered=state->native.present(frame.bytes,frame.width,frame.height,frame.row_stride);
       if(!delivered) {state->error=delivered.message;state->native.hide();return;}
       if(!state->shown) {
@@ -84,7 +83,7 @@ public:
       if(!state_->passive)state_->foreground_session=std::move(foreground_session);
       const auto prepared=state_->native.prepare(bounds,std::move(callback),interaction);
       if(!prepared) {state_.reset();return prepared;}
-      window_->begin_offscreen_presentation(vk::Extent2D{bounds.width,bounds.height},sink(state_));
+      window_->begin_offscreen_presentation(auroreengine::rhi::Extent2D{bounds.width,bounds.height},sink(state_));
       active_=true;
       return {true,"In-game XMB prepared."};
     } catch(const std::exception& error) {
@@ -98,7 +97,7 @@ public:
     if(!active_||!state_)return {false,"The in-game XMB is not open."};
     // The engine restores the previous extent if re-entry throws, so the host
     // is only resized after the renderer produces frames of the new size.
-    try {window_->begin_offscreen_presentation(vk::Extent2D{bounds.width,bounds.height},sink(state_));}
+    try {window_->begin_offscreen_presentation(auroreengine::rhi::Extent2D{bounds.width,bounds.height},sink(state_));}
     catch(const std::exception& error) {return {false,error.what()};}
     auto resized=state_->native.resize(bounds);
     if(!resized) {state_->error=resized.message;state_->native.hide();}

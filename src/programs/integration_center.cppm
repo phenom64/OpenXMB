@@ -401,7 +401,7 @@ private:
                 auto decoded=snapshot_decode_.get();
                 if(decoded.bitmap.width<=0||decoded.bitmap.height<=0) throw std::runtime_error("empty snapshot");
                 auto pixels=std::make_shared<photos::Bitmap>(std::move(decoded.bitmap));
-                snapshot_incoming_=std::make_shared<auroreengine::texture>(loader_->getDevice(),loader_->getAllocator(),pixels->width,pixels->height);
+                snapshot_incoming_=std::make_shared<auroreengine::texture>(loader_->make_texture(pixels->width,pixels->height));
                 snapshot_incoming_token_=decoded.token;
                 snapshot_upload_=loader_->loadTexture(snapshot_incoming_.get(),auroreengine::LoaderFunction{
                     [pixels](std::uint8_t* destination,std::size_t capacity) {

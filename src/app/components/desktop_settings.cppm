@@ -47,7 +47,6 @@ extern "C" {
 export module openxmb.app:desktop_settings;
 import i18n;
 import auroreengine;
-import vulkan_hpp;
 import openxmb.config;
 import :component;
 import :main;
@@ -227,9 +226,9 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     }
     if(key=="language") return c.language;
     if(key=="text.scale") return std::to_string(c.textScale).substr(0,3);
-    if(key=="vsync") return c.preferredPresentMode==vk::PresentModeKHR::eFifoRelaxed?"On":"Off";
+    if(key=="vsync") return c.vsync?"On":"Off";
     if(key=="fps") return c.maxFPS>10000?"Unlimited":std::to_string(static_cast<int>(c.maxFPS));
-    if(key=="samples") return std::to_string(static_cast<int>(c.sampleCount));
+    if(key=="samples") return std::to_string(c.sampleCount);
     if(key=="glass") return c.iconGlassRefraction?"On":"Off";
     if(key=="theme.icon.style") return c.iconStyle;
     if(key=="theme.font") return c.fontPath.string();
@@ -387,10 +386,9 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
     else if(key=="vsync") c.setVSync(selected=="On");
     else if(key=="fps") {c.setMaxFPS(selected=="Unlimited"?0:std::stod(selected));window->config.fpsLimit=selected=="Unlimited"?0:std::stod(selected);}
     else if(key=="samples") {
-        const auto samples=static_cast<vk::SampleCountFlagBits>(std::stoi(selected));
-        const auto supported=window->physicalDevice.getProperties().limits.framebufferColorSampleCounts;
-        if(!(supported&samples)) {show_error(shell,"This sample count is unavailable on the active GPU.");return;}
-        c.setSampleCount(samples);shell->request_swapchain_rebuild(samples);
+        const auto samples=auroreengine::rhi::sample_count_from_int(std::stoi(selected));
+        if(!window->supports_sample_count(samples)) {show_error(shell,"This sample count is unavailable on the active GPU.");return;}
+        c.setSampleCount(static_cast<int>(samples));shell->request_swapchain_rebuild(samples);
     }
     else if(key=="theme.icon.style") c.setIconStyle(selected);
     else if(key=="theme.icon.color") c.setIconColor(selected);

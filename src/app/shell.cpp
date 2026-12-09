@@ -123,13 +123,11 @@ import spdlog;
 import auroreengine;
 import glm;
 import vulkan_hpp;
-import vma;
 import sdl2;
 import openxmb.config;
 import openxmb.constants;
 import openxmb.render;
 import openxmb.utils;
-import openxmb.xmb.captured_wave_renderer;
 import openxmb.xmb.canyon_visualizer;
 import openxmb.xmb.firmware_dialog_blur;
 import openxmb.xmb.firmware_glass_icon_renderer;
@@ -607,11 +605,6 @@ namespace app
         }
     }
 
-    struct BlurConstants {
-        int axis = 0;
-        int size = 20;
-    };
-
     void component::render_controller_buttons(app::shell* xmb, auroreengine::gui_renderer& renderer, float x, float y, std::span<const std::pair<::action, std::string_view>> buttons) const
     {
         const auto saved_scale = renderer.text_scale;
@@ -659,126 +652,75 @@ namespace app
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,win->config.headless?"0":"1");
         initial_setup_active=((!win->config.headless||config::CONFIG.freshSession)&&config::CONFIG.initialSetupRequired)||
             std::getenv("OPENXMB_SETUP_PAGE")||truthy_environment_flag("OPENXMB_FORCE_SETUP");
-        font_render = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, device, allocator, win->swapchainExtent, win->gpuFeatures);
+        font_render = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
         try {
-            wordmark_font_render = std::make_unique<font_renderer>(config::CONFIG.fallback_font.string(), 64, device, allocator, win->swapchainExtent, win->gpuFeatures);
+            wordmark_font_render = std::make_unique<font_renderer>(config::CONFIG.fallback_font.string(), 64, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
+            wordmark_font_render->set_atlas_size(512, 256);
+            wordmark_font_render->set_max_glyphs(256);
             wordmark_font_render->set_preload_texts({"OpenXMB", "PLAYSTATION 3"});
         } catch(const std::exception& error) {
             spdlog::warn("Cannot load the wordmark font ({}); the gameboot uses the shell font", error.what());
             wordmark_font_render.reset();
         }
-        image_render = std::make_unique<image_renderer>(device, win->swapchainExtent, win->gpuFeatures);
-        image_render->setAllocator(allocator);
-        simple_render = std::make_unique<simple_renderer>(device, allocator, win->swapchainExtent, win->gpuFeatures);
+        image_render = std::make_unique<image_renderer>(win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
+        image_render->set_mesh_batching(true);
+        simple_render = std::make_unique<simple_renderer>(win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
 #if OPENXMB_ENABLE_VIDEO_PLAYER
-        video_background_render = std::make_unique<render::video_background>(device, allocator, win);
+        video_background_render = std::make_unique<render::video_background>(win->rhi(), win);
 #endif
-        wave_render = std::make_unique<render::wave_renderer>(device, allocator, win->swapchainExtent);
-        procedural_wave_render = std::make_unique<render::procedural_wave_renderer>(device, allocator, win->swapchainExtent);
+        wave_render = std::make_unique<render::wave_renderer>(win->rhi());
+        procedural_wave_render = std::make_unique<render::procedural_wave_renderer>(win->rhi());
         firmware_glass_icon_render =
-            std::make_unique<openxmb::xmb::FirmwareGlassIconRenderer>(device, win->swapchainExtent);
+            std::make_unique<openxmb::xmb::FirmwareGlassIconRenderer>(win->rhi());
         firmware_wave_render =
-            std::make_unique<openxmb::xmb::FirmwareWaveRenderer>(device, allocator, win->swapchainExtent);
+            std::make_unique<openxmb::xmb::FirmwareWaveRenderer>(win->rhi());
         {
             auto gaia_dir = config::CONFIG.asset_directory / "visualizers" / "gaia";
             if(!std::filesystem::exists(gaia_dir / "ground_0.jpg")) {
                 const auto source_fallback = std::filesystem::path("assets/xmb/visualizers/gaia");
                 if(std::filesystem::exists(source_fallback / "ground_0.jpg")) gaia_dir = source_fallback;
             }
-            gaia_visualizer = std::make_unique<openxmb::xmb::GaiaVisualizer>(device, allocator, gaia_dir);
+            gaia_visualizer = std::make_unique<openxmb::xmb::GaiaVisualizer>(win->rhi(), gaia_dir);
         }
-        canyon_visualizer = std::make_unique<openxmb::xmb::CanyonVisualizer>(device, allocator);
-        firmware_dialog_blur = std::make_unique<openxmb::xmb::FirmwareDialogBlur>(device, allocator);
+        canyon_visualizer = std::make_unique<openxmb::xmb::CanyonVisualizer>(win->rhi());
+        firmware_dialog_blur = std::make_unique<openxmb::xmb::FirmwareDialogBlur>(win->rhi());
         monthly_background_render =
-            std::make_unique<openxmb::xmb::MonthlyBackgroundRenderer>(device, win->swapchainExtent);
+            std::make_unique<openxmb::xmb::MonthlyBackgroundRenderer>(win->rhi());
 
         create_render_passes();
         renderPassSamples = win->config.sampleCount;
-        {
-            std::array<vk::DescriptorSetLayoutBinding, 2> bindings = {
-                vk::DescriptorSetLayoutBinding(0, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute),
-                vk::DescriptorSetLayoutBinding(1, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute),
-            };
-            vk::DescriptorSetLayoutCreateInfo info({}, bindings);
-            blurDescriptorSetLayout = device.createDescriptorSetLayoutUnique(info);
-        }
-        {
-            vk::PushConstantRange range{vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants)};
-            vk::PipelineLayoutCreateInfo info({}, blurDescriptorSetLayout.get(), range);
-            blurPipelineLayout = device.createPipelineLayoutUnique(info);
-        }
-        {
-            vk::UniqueShaderModule compShader = render::shaders::blur::comp(device);
-            vk::PipelineShaderStageCreateInfo shader({}, vk::ShaderStageFlagBits::eCompute, compShader.get(), "main");
-            vk::ComputePipelineCreateInfo info({}, shader, blurPipelineLayout.get());
-            blurPipeline = device.createComputePipelineUnique({}, info).value;
-            debugName(device, blurPipeline.get(), "Blur Pipeline");
-        }
-        {
-            vk::UniqueShaderModule compShader = render::shaders::downsample::comp(device);
-            vk::PipelineShaderStageCreateInfo shader({}, vk::ShaderStageFlagBits::eCompute, compShader.get(), "main");
-            vk::ComputePipelineCreateInfo info({}, shader, blurPipelineLayout.get());
-            downsamplePipeline = device.createComputePipelineUnique({}, info).value;
-            debugName(device, downsamplePipeline.get(), "Downsample Pipeline");
-        }
-        {
-            vk::UniqueShaderModule compShader = render::shaders::upsample::comp(device);
-            vk::PipelineShaderStageCreateInfo shader({}, vk::ShaderStageFlagBits::eCompute, compShader.get(), "main");
-            vk::ComputePipelineCreateInfo info({}, shader, blurPipelineLayout.get());
-            upsamplePipeline = device.createComputePipelineUnique({}, info).value;
-            debugName(device, upsamplePipeline.get(), "Upsample Pipeline");
-        }
+        backdrop_blur = std::make_unique<auroreengine::backdrop_blur>(win->rhi());
 
         configure_shell_font(*font_render,initial_setup_active);
-        add_task(font_render->preload(loader, {shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get(), nullptr, 0x20, 0x1ff));
-        if(wordmark_font_render) add_task(wordmark_font_render->preload(loader, {shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get(), nullptr, 0x20, 0x7f));
-        image_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-        simple_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-        wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-        try {
-            monthly_background_render->preload(
-                {backgroundRenderPass.get()}, win->config.sampleCount,
-                win->pipelineCache.get());
-        } catch(const std::exception& error) {
-            monthly_background_failed = true;
-            spdlog::error(
-                "Monthly-background Vulkan pipeline initialization failed ({}); using the safe clear-colour fallback",
-                error.what());
-        }
+        add_task(font_render->preload(loader, std::vector{rhi_pass(shellRenderPass.get())}, nullptr, 0x20, 0x1ff));
+        if(wordmark_font_render) add_task(wordmark_font_render->preload(loader, std::vector{rhi_pass(shellRenderPass.get())}, nullptr, 0x20, 0x7f));
+        const std::vector<vk::RenderPass> bg_passes{backgroundRenderPass.get(), backgroundDepthRenderPass.get()};
+        image_render->preload(rhi_all_passes());
+        simple_render->preload(rhi_all_passes());
 #if OPENXMB_ENABLE_VIDEO_PLAYER
-        video_background_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+        video_background_render->preload(rhi_background_passes());
 #endif
-        procedural_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
         try {
-            firmware_glass_icon_render->preload(
-                {shellRenderPass.get()}, win->config.sampleCount,
-                win->pipelineCache.get());
+            const std::array shell_pass{rhi_pass(shellRenderPass.get())};
+            firmware_glass_icon_render->preload(shell_pass);
         } catch(const std::exception& error) {
             spdlog::error("Firmware glass icon pipeline initialization failed ({}); using engine fallback", error.what());
         }
         try {
-            firmware_dialog_blur->preload(win->pipelineCache.get());
+            firmware_dialog_blur->preload();
         } catch(const std::exception& error) {
             spdlog::error("Firmware dialog blur initialization failed ({}); using the compute blur", error.what());
         }
         try {
-            firmware_wave_render->preload(
-                {backgroundRenderPass.get()}, win->config.sampleCount,
-                win->pipelineCache.get());
+            firmware_wave_render->preload(rhi_background_passes());
+            firmware_wave_render->prepare({win->swapchainExtent.width, win->swapchainExtent.height});
         } catch(const std::exception& error) {
             firmware_wave_failed = true;
             spdlog::error("Firmware-wave Vulkan pipeline initialization failed ({}); falling back to procedural wave", error.what());
         }
-        // Lazy-load GaiaVisualizer (~96 MiB VRAM + ~72 MiB staging) on first
-        // use instead of eagerly decoding 18 cubemap JPEGs at startup.
-        try {
-            canyon_visualizer->preload(
-                {backgroundRenderPass.get()}, win->config.sampleCount,
-                win->pipelineCache.get());
-        } catch(const std::exception& error) {
-            canyon_visualizer_failed = true;
-            spdlog::error("Canyon visualizer initialization failed ({})", error.what());
-        }
+        if(std::getenv("OPENXMB_FORCE_LEGACY_BACKGROUND")) firmware_wave_failed = true;
+        // Fallback renderers (wave, procedural_wave, monthly_background),
+        // GaiaVisualizer, and CanyonVisualizer initialize lazily on first use.
 
         if(config::CONFIG.backgroundType == config::config::background_type::image) {
             backgroundTexture = std::make_unique<texture>(device, allocator);
@@ -813,8 +755,8 @@ namespace app
             reload_language();
         });
         config::CONFIG.addCallback("vsync", [this](const std::string&){
-            spdlog::info("VSync changed to {}", config::CONFIG.preferredPresentMode == vk::PresentModeKHR::eFifoRelaxed ? "on" : "off");
-            win->config.preferredPresentMode = config::CONFIG.preferredPresentMode;
+            spdlog::info("VSync changed to {}", config::CONFIG.vsync ? "on" : "off");
+            win->config.preferredPresentMode = config::CONFIG.vsync ? auroreengine::rhi::PresentMode::FifoRelaxed : auroreengine::rhi::PresentMode::Mailbox;
             request_swapchain_rebuild();
         });
 
@@ -848,51 +790,61 @@ namespace app
                     vk::AccessFlagBits::eColorAttachmentWrite, vk::AccessFlagBits::eShaderRead)
             };
             const auto depth_attachment = vk::AttachmentDescription({}, vk::Format::eD32Sfloat,
-                win->config.sampleCount, vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eDontCare,
+                msaa_samples(), vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eDontCare,
                 vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
                 vk::ImageLayout::eUndefined, vk::ImageLayout::eDepthStencilAttachmentOptimal);
-            if(win->config.sampleCount == vk::SampleCountFlagBits::e1) {
-                const std::array attachments{
+            if(win->config.sampleCount == auroreengine::rhi::SampleCount::e1) {
+                const std::array color_only{
                     vk::AttachmentDescription({}, background_format,
                         vk::SampleCountFlagBits::e1,
                         vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eStore,
                         vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eShaderReadOnlyOptimal),
-                    depth_attachment
+                        vk::ImageLayout::eUndefined, vk::ImageLayout::eShaderReadOnlyOptimal)
                 };
                 const vk::AttachmentReference color_ref(0, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::AttachmentReference depth_ref(1, vk::ImageLayout::eDepthStencilAttachmentOptimal);
-                const vk::SubpassDescription subpass({}, vk::PipelineBindPoint::eGraphics,
-                    {}, color_ref, {}, &depth_ref);
+                const vk::SubpassDescription color_subpass({}, vk::PipelineBindPoint::eGraphics, {}, color_ref);
                 backgroundRenderPass = device.createRenderPassUnique(
-                    vk::RenderPassCreateInfo({}, attachments, subpass, deps));
+                    vk::RenderPassCreateInfo({}, color_only, color_subpass, deps));
+
+                const std::array attachments{color_only[0], depth_attachment};
+                const vk::AttachmentReference depth_ref(1, vk::ImageLayout::eDepthStencilAttachmentOptimal);
+                const vk::SubpassDescription depth_subpass({}, vk::PipelineBindPoint::eGraphics,
+                    {}, color_ref, {}, &depth_ref);
+                backgroundDepthRenderPass = device.createRenderPassUnique(
+                    vk::RenderPassCreateInfo({}, attachments, depth_subpass, deps));
             } else {
-                const std::array attachments{
-                    vk::AttachmentDescription({}, background_format, win->config.sampleCount,
+                const std::array color_only{
+                    vk::AttachmentDescription({}, background_format, msaa_samples(),
                         vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eDontCare,
                         vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
                         vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal),
                     vk::AttachmentDescription({}, background_format, vk::SampleCountFlagBits::e1,
                         vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eStore,
                         vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eShaderReadOnlyOptimal),
-                    depth_attachment
+                        vk::ImageLayout::eUndefined, vk::ImageLayout::eShaderReadOnlyOptimal)
                 };
                 const vk::AttachmentReference color_ref(0, vk::ImageLayout::eColorAttachmentOptimal);
                 const vk::AttachmentReference resolve_ref(1, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::AttachmentReference depth_ref(2, vk::ImageLayout::eDepthStencilAttachmentOptimal);
-                const vk::SubpassDescription subpass({}, vk::PipelineBindPoint::eGraphics,
-                    {}, color_ref, resolve_ref, &depth_ref);
+                const vk::SubpassDescription color_subpass({}, vk::PipelineBindPoint::eGraphics,
+                    {}, color_ref, resolve_ref);
                 backgroundRenderPass = device.createRenderPassUnique(
-                    vk::RenderPassCreateInfo({}, attachments, subpass, deps));
+                    vk::RenderPassCreateInfo({}, color_only, color_subpass, deps));
+
+                const std::array attachments{color_only[0], color_only[1], depth_attachment};
+                const vk::AttachmentReference depth_ref(2, vk::ImageLayout::eDepthStencilAttachmentOptimal);
+                const vk::SubpassDescription depth_subpass({}, vk::PipelineBindPoint::eGraphics,
+                    {}, color_ref, resolve_ref, &depth_ref);
+                backgroundDepthRenderPass = device.createRenderPassUnique(
+                    vk::RenderPassCreateInfo({}, attachments, depth_subpass, deps));
             }
             debugName(device, backgroundRenderPass.get(), "Background Render Pass");
+            debugName(device, backgroundDepthRenderPass.get(), "Background Depth Render Pass");
         }
         {
             vk::SubpassDependency dep(vk::SubpassExternal, 0,
                 vk::PipelineStageFlagBits::eTransfer | vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eColorAttachmentOutput, vk::PipelineStageFlagBits::eColorAttachmentOutput,
                 vk::AccessFlagBits::eTransferWrite | vk::AccessFlagBits::eColorAttachmentWrite, vk::AccessFlagBits::eColorAttachmentWrite);
-            if(win->config.sampleCount == vk::SampleCountFlagBits::e1) {
+            if(win->config.sampleCount == auroreengine::rhi::SampleCount::e1) {
                 const std::array attachments{
                     vk::AttachmentDescription({}, win->swapchainFormat.format,
                         vk::SampleCountFlagBits::e1,
@@ -908,7 +860,7 @@ namespace app
                     vk::RenderPassCreateInfo({}, attachments, subpass, dep));
             } else {
                 const std::array attachments{
-                    vk::AttachmentDescription({}, win->swapchainFormat.format, win->config.sampleCount,
+                    vk::AttachmentDescription({}, win->swapchainFormat.format, msaa_samples(),
                         vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eDontCare,
                         vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
                         vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal),
@@ -938,8 +890,8 @@ namespace app
         }
 
         games->presentation=std::make_unique<app::game_presentation>(*loader);
-        menu.preload(device, allocator, *loader);
-        news.preload(device, allocator, *loader);
+        menu.preload(*loader);
+        news.preload(*loader);
 
         if(!win->config.headless) {
             ok_sound = sdl::mix::unique_chunk{sdl::mix::LoadWAV(config::CONFIG.resolve_sound(config::CONFIG.asset_directory/"sounds/ok.wav").string().c_str())};
@@ -1080,98 +1032,90 @@ namespace app
     void shell::prepare(std::vector<vk::Image> swapchainImages, std::vector<vk::ImageView> swapchainViews)
     {
         phase::prepare(swapchainImages, swapchainViews);
-        font_render->set_target_extent(win->swapchainExtent);
-        if(wordmark_font_render) wordmark_font_render->set_target_extent(win->swapchainExtent);
-        image_render->set_target_extent(win->swapchainExtent);
-        simple_render->set_target_extent(win->swapchainExtent);
+        font_render->set_target_extent({win->swapchainExtent.width, win->swapchainExtent.height});
+        if(wordmark_font_render) wordmark_font_render->set_target_extent({win->swapchainExtent.width, win->swapchainExtent.height});
+        image_render->set_target_extent({win->swapchainExtent.width, win->swapchainExtent.height});
+        simple_render->set_target_extent({win->swapchainExtent.width, win->swapchainExtent.height});
 
         const auto imageCount = static_cast<std::uint32_t>(swapchainImages.size());
         this->swapchainImages = swapchainImages;
 
         framebuffers.clear();
         backgroundFramebuffers.clear();
-        blurDescriptorSets.clear();
-        blurDescriptorPool.reset();
-        blurExtraDescriptorPool.reset();
+        backgroundDepthFramebuffers.clear();
         backgroundAttachmentViews.clear();backgroundMsaaViews.clear();
         renderImages.clear();
         backgroundResolve.clear();
         backgroundDepth.clear();
-        blurFrames.clear();
 
         // recreateSwapchain has already idled the device. Retire framebuffers
         // first, then rebuild every pipeline against the matching render passes
         // before allocating attachments for the new sample count.
         if(renderPassSamples != win->config.sampleCount || renderPassFormat!=win->swapchainFormat.format || renderPassFinalLayout!=win->swapchainFinalLayout) {
-            procedural_wave_render->prepare(0);
             create_render_passes();
-            font_render->rebuild_pipelines({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-            if(wordmark_font_render) wordmark_font_render->rebuild_pipelines({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-            image_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-            simple_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-            wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-            try {
-                monthly_background_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-                monthly_background_failed = false;
-            } catch(const std::exception& error) {
-                monthly_background_failed = true;
-                spdlog::error("Monthly-background Vulkan pipeline initialization failed ({}); using the safe clear-colour fallback", error.what());
+            const std::vector<vk::RenderPass> bg_passes{backgroundRenderPass.get(), backgroundDepthRenderPass.get()};
+            font_render->rebuild_pipelines(std::vector{rhi_pass(shellRenderPass.get())});
+            if(wordmark_font_render) wordmark_font_render->rebuild_pipelines(std::vector{rhi_pass(shellRenderPass.get())});
+            image_render->preload(rhi_all_passes());
+            simple_render->preload(rhi_all_passes());
+            if(wave_render_ready) wave_render->preload(rhi_background_passes());
+            if(monthly_background_ready) {
+                try {
+                    monthly_background_render->preload(rhi_background_passes());
+                    monthly_background_failed = false;
+                } catch(const std::exception& error) {
+                    monthly_background_failed = true;
+                    spdlog::error("Monthly-background Vulkan pipeline initialization failed ({}); using the safe clear-colour fallback", error.what());
+                }
             }
 #if OPENXMB_ENABLE_VIDEO_PLAYER
-            video_background_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+            video_background_render->preload(rhi_background_passes());
 #endif
-            procedural_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+            if(procedural_wave_ready) procedural_wave_render->preload(rhi_background_passes());
             try {
-                firmware_glass_icon_render->preload({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+                const std::array shell_pass{rhi_pass(shellRenderPass.get())};
+                firmware_glass_icon_render->preload(shell_pass);
             } catch(const std::exception& error) {
                 spdlog::error("Firmware glass icon pipeline recreation failed ({})", error.what());
             }
             try {
-                firmware_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-                firmware_wave_failed = false;
+                firmware_wave_render->preload(rhi_background_passes());
+                // Visual-harness hook: exercise the monthly-background and
+                // procedural-wave fallback path that firmware-wave failure uses.
+                firmware_wave_failed = std::getenv("OPENXMB_FORCE_LEGACY_BACKGROUND") != nullptr;
             } catch(const std::exception& error) {
                 firmware_wave_failed = true;
                 spdlog::error("Firmware-wave Vulkan pipeline initialization failed ({}); falling back to procedural wave", error.what());
             }
             if(gaia_visualizer && gaia_visualizer->ready()) {
                 try {
-                    gaia_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+                    gaia_visualizer->preload(rhi_background_passes());
                     gaia_visualizer_failed = false;
                 } catch(const std::exception& error) {
                     gaia_visualizer_failed = true;
                     spdlog::error("Gaia visualizer recreation failed ({})", error.what());
                 }
             }
-            try {
-                canyon_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-                canyon_visualizer_failed = false;
-            } catch(const std::exception& error) {
-                canyon_visualizer_failed = true;
-                spdlog::error("Canyon visualizer recreation failed ({})", error.what());
+            if(canyon_visualizer_ready) {
+                try {
+                    canyon_visualizer->preload(rhi_background_passes());
+                    canyon_visualizer_failed = false;
+                } catch(const std::exception& error) {
+                    canyon_visualizer_failed = true;
+                    spdlog::error("Canyon visualizer recreation failed ({})", error.what());
+                }
             }
             renderPassSamples = win->config.sampleCount;
         }
-        procedural_wave_render->prepare(static_cast<int>(swapchainImages.size()));
-        if(firmware_glass_icon_render && firmware_glass_icon_render->ready()) {
-            firmware_glass_icon_render->prepare(static_cast<int>(swapchainImages.size()), win->swapchainExtent);
-        }
         if(firmware_wave_render && !firmware_wave_failed) {
-            firmware_wave_render->prepare(static_cast<int>(swapchainImages.size()), win->swapchainExtent);
+            firmware_wave_render->prepare({win->swapchainExtent.width, win->swapchainExtent.height});
         }
-        if(canyon_visualizer && !canyon_visualizer_failed) {
-            canyon_visualizer->prepare(static_cast<int>(swapchainImages.size()));
-        }
-        if(firmware_dialog_blur) firmware_dialog_blur->prepare(win->swapchainExtent);
+        if(firmware_dialog_blur) firmware_dialog_blur->prepare({win->swapchainExtent.width, win->swapchainExtent.height});
 #if OPENXMB_ENABLE_VIDEO_PLAYER
         video_background_render->prepare(imageCount);
 #endif
 
         if(imageCount == 0) {
-            font_render->prepare(0);
-            if(wordmark_font_render) wordmark_font_render->prepare(0);
-            image_render->prepare(0);
-            simple_render->prepare(0);
-            wave_render->prepare(0);
             return;
         }
 
@@ -1179,20 +1123,13 @@ namespace app
         framebuffers.reserve(imageCount);
         backgroundFramebuffers.reserve(imageCount);
 
-        // The background, MSAA, depth and blur targets are GPU-only scratch
-        // images written and consumed within one frame's command buffer. All
-        // frames execute in submission order on the graphics queue, and the
-        // background pass's external dependency (plus the blur barriers)
-        // orders each frame's writes after the previous frame's reads and
-        // writes, so one set serves every swapchain image. Only the swapchain
-        // views and the host-written per-frame buffers stay per image.
-        backgroundDepth.push_back(std::make_unique<texture>(device, allocator, extent,
-            vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::Format::eD32Sfloat,
-            win->config.sampleCount, false, vk::ImageAspectFlagBits::eDepth));
-        if(win->config.sampleCount != vk::SampleCountFlagBits::e1) {
+        // The background, MSAA and blur targets are GPU-only scratch
+        // images written and consumed within one frame's command buffer.
+        // Depth (backgroundDepth) is allocated lazily only for 3D RAF themes.
+        if(win->config.sampleCount != auroreengine::rhi::SampleCount::e1) {
             renderImages.push_back(std::make_unique<texture>(device, allocator,
                 extent, vk::ImageUsageFlagBits::eColorAttachment,
-                win->swapchainFormat.format, win->config.sampleCount,
+                win->swapchainFormat.format, msaa_samples(),
                 false, vk::ImageAspectFlagBits::eColor));
             debugName(device, renderImages.back()->image, "Shell Render Image");
         }
@@ -1206,21 +1143,18 @@ namespace app
             const auto unorm=win->swapchainFormat.format==vk::Format::eB8G8R8A8Srgb?vk::Format::eB8G8R8A8Unorm:
                 win->swapchainFormat.format==vk::Format::eR8G8B8A8Srgb?vk::Format::eR8G8B8A8Unorm:win->swapchainFormat.format;
             backgroundAttachmentViews.push_back(tex->create_view(unorm));
-            if(win->config.sampleCount!=vk::SampleCountFlagBits::e1) backgroundMsaaViews.push_back(renderImages[0]->create_view(unorm));
+            if(win->config.sampleCount!=auroreengine::rhi::SampleCount::e1) backgroundMsaaViews.push_back(renderImages[0]->create_view(unorm));
             backgroundResolve.push_back(std::move(tex));
         }
-        blurFrames.emplace_back();
         {
-            if(win->config.sampleCount == vk::SampleCountFlagBits::e1) {
-                const std::array attachments{
-                    backgroundAttachmentViews[0].get(), backgroundDepth[0]->imageView.get()};
+            if(win->config.sampleCount == auroreengine::rhi::SampleCount::e1) {
+                const std::array attachments{backgroundAttachmentViews[0].get()};
                 backgroundFramebuffers.push_back(device.createFramebufferUnique(
                     vk::FramebufferCreateInfo({}, backgroundRenderPass.get(), attachments,
                         extent.width, extent.height, 1)));
             } else {
                 const std::array attachments{
-                    backgroundMsaaViews[0].get(),
-                    backgroundAttachmentViews[0].get(), backgroundDepth[0]->imageView.get()};
+                    backgroundMsaaViews[0].get(), backgroundAttachmentViews[0].get()};
                 backgroundFramebuffers.push_back(device.createFramebufferUnique(
                     vk::FramebufferCreateInfo({}, backgroundRenderPass.get(), attachments,
                         extent.width, extent.height, 1)));
@@ -1231,7 +1165,7 @@ namespace app
         for(std::uint32_t i=0; i<imageCount; i++)
         {
             debugName(device, swapchainImages[i], "Swapchain Image #"+std::to_string(i));
-            if(win->config.sampleCount == vk::SampleCountFlagBits::e1) {
+            if(win->config.sampleCount == auroreengine::rhi::SampleCount::e1) {
                 const std::array attachments{swapchainViews[i]};
                 framebuffers.push_back(device.createFramebufferUnique(
                     vk::FramebufferCreateInfo({}, shellRenderPass.get(), attachments,
@@ -1246,74 +1180,31 @@ namespace app
             debugName(device, framebuffers.back().get(), "XMB Shell Framebuffer #"+std::to_string(i));
         }
 
-        {
-            vk::DescriptorPoolSize size(vk::DescriptorType::eStorageImage, 2);
-            vk::DescriptorPoolCreateInfo pool_info({}, 1, size);
-            blurDescriptorPool = device.createDescriptorPoolUnique(pool_info);
 
-            std::vector<vk::DescriptorSetLayout> layouts(1, blurDescriptorSetLayout.get());
-            vk::DescriptorSetAllocateInfo alloc_info(blurDescriptorPool.get(), layouts);
-            blurDescriptorSets = device.allocateDescriptorSets(alloc_info);
-        }
-        {
-            vk::DescriptorPoolSize size(vk::DescriptorType::eStorageImage, 12);
-            vk::DescriptorPoolCreateInfo pool_info({}, 6, size);
-            blurExtraDescriptorPool = device.createDescriptorPoolUnique(pool_info);
-
-            std::vector<vk::DescriptorSetLayout> layouts(6, blurDescriptorSetLayout.get());
-            vk::DescriptorSetAllocateInfo alloc_info(blurExtraDescriptorPool.get(), layouts);
-            auto sets = device.allocateDescriptorSets(alloc_info);
-
-            auto& blurFrame = blurFrames[0];
-            blurFrame.downsampleSet  = sets[0]; // full -> half
-            blurFrame.halfBlurSet    = sets[1]; // half -> half
-            blurFrame.upsampleSet    = sets[2]; // half -> full
-            blurFrame.downsample2Set = sets[3]; // half -> quarter
-            blurFrame.quarterBlurSet = sets[4]; // quarter -> quarter
-            blurFrame.upsample2Set   = sets[5]; // quarter -> half
-        }
-
-        font_render->prepare(swapchainViews.size());
-        if(wordmark_font_render) wordmark_font_render->prepare(swapchainViews.size());
-        image_render->prepare(swapchainViews.size());
-        simple_render->prepare(swapchainViews.size());
-        wave_render->prepare(swapchainViews.size());
     }
 
-    void shell::ensure_blur() {
-        auto& resources = blurFrames.at(0);
-        if(resources.fullSrc) return;
+    void shell::ensure_background_depth() {
+        if(!backgroundDepthFramebuffers.empty()) return;
         const auto extent = win->swapchainExtent;
-        const vk::Extent2D half{std::max(1u, extent.width / 2), std::max(1u, extent.height / 2)};
-        const vk::Extent2D quarter{std::max(1u, half.width / 2), std::max(1u, half.height / 2)};
-        const auto usage = vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eTransferSrc |
-            vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled;
-        const auto make = [&](vk::Extent2D size) {
-            return std::make_unique<texture>(device, allocator, size, usage,
-                vk::Format::eR16G16B16A16Sfloat, vk::SampleCountFlagBits::e1, false);
-        };
-        resources.fullSrc = make(extent); resources.fullDst = make(extent);
-        resources.halfSrc = make(half); resources.halfDst = make(half);
-        resources.quarterSrc = make(quarter); resources.quarterDst = make(quarter);
-        const std::array<vk::DescriptorSet, 7> sets{blurDescriptorSets[0],
-            resources.downsampleSet, resources.halfBlurSet, resources.upsampleSet,
-            resources.downsample2Set, resources.quarterBlurSet, resources.upsample2Set};
-        const std::array<std::array<texture*, 2>, 7> pairs{{
-            {resources.fullSrc.get(), resources.fullDst.get()},
-            {resources.fullSrc.get(), resources.halfSrc.get()},
-            {resources.halfSrc.get(), resources.halfDst.get()},
-            {resources.halfDst.get(), resources.fullDst.get()},
-            {resources.halfSrc.get(), resources.quarterSrc.get()},
-            {resources.quarterSrc.get(), resources.quarterDst.get()},
-            {resources.quarterDst.get(), resources.halfDst.get()}}};
-        std::array<std::array<vk::DescriptorImageInfo, 2>, 7> infos;
-        std::array<vk::WriteDescriptorSet, 7> writes;
-        for(std::size_t i = 0; i < sets.size(); ++i) {
-            for(std::size_t j = 0; j < 2; ++j)
-                infos[i][j] = vk::DescriptorImageInfo({}, pairs[i][j]->imageView.get(), vk::ImageLayout::eGeneral);
-            writes[i] = vk::WriteDescriptorSet(sets[i], 0, 0, 2, vk::DescriptorType::eStorageImage, infos[i].data());
+        if(extent.width == 0 || extent.height == 0 || backgroundAttachmentViews.empty()) return;
+        backgroundDepth.push_back(std::make_unique<texture>(device, allocator, extent,
+            vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::Format::eD32Sfloat,
+            msaa_samples(), false, vk::ImageAspectFlagBits::eDepth));
+        if(win->config.sampleCount == auroreengine::rhi::SampleCount::e1) {
+            const std::array attachments{
+                backgroundAttachmentViews[0].get(), backgroundDepth[0]->imageView.get()};
+            backgroundDepthFramebuffers.push_back(device.createFramebufferUnique(
+                vk::FramebufferCreateInfo({}, backgroundDepthRenderPass.get(), attachments,
+                    extent.width, extent.height, 1)));
+        } else {
+            const std::array attachments{
+                backgroundMsaaViews[0].get(),
+                backgroundAttachmentViews[0].get(), backgroundDepth[0]->imageView.get()};
+            backgroundDepthFramebuffers.push_back(device.createFramebufferUnique(
+                vk::FramebufferCreateInfo({}, backgroundDepthRenderPass.get(), attachments,
+                    extent.width, extent.height, 1)));
         }
-        device.updateDescriptorSets(writes, {});
+        debugName(device, backgroundDepthFramebuffers.back().get(), "XMB Shell Background Depth Framebuffer");
     }
 
     void shell::reload_language() {
@@ -1336,7 +1227,6 @@ namespace app
         tick();
 
         vk::CommandBuffer commandBuffer = commandBuffers[frame];
-        auto& blurFrame = blurFrames[0];
         auto now = std::chrono::steady_clock::now();
         // The passive trophy host's framebuffer is only the banner: no shell
         // background, blur or dim, and a transparent clear.
@@ -1385,14 +1275,23 @@ namespace app
 #endif
         menu.prepare_icons();
         commandBuffer.begin(vk::CommandBufferBeginInfo());
-        font_render->stage_glyphs(commandBuffer);
-        if(wordmark_font_render) wordmark_font_render->stage_glyphs(commandBuffer);
-        if(games->presentation) games->presentation->upload(commandBuffer,frame,win);
+        {
+            auto glyph_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
+            font_render->stage_glyphs(glyph_cmd);
+            if(wordmark_font_render) wordmark_font_render->stage_glyphs(glyph_cmd);
+        }
+        if(games->presentation) { auto upload_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer); games->presentation->upload(upload_cmd,frame,win); }
 #if OPENXMB_ENABLE_VIDEO_PLAYER
-        video_background_render->prerender(commandBuffer,frame);
+        {
+            auto rhi_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
+            video_background_render->prerender(rhi_cmd, frame);
+        }
 #endif
-        for(auto& overlay : std::views::reverse(overlays)) {
-            overlay->prerender(commandBuffer, frame, this);
+        {
+            auto overlay_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
+            for(auto& overlay : std::views::reverse(overlays)) {
+                overlay->prerender(overlay_cmd, frame, this);
+            }
         }
         {
             const auto wall_now = openxmb::xmb::wall_clock_now();
@@ -1454,14 +1353,31 @@ namespace app
             const bool globe_wanted=globe.target||globe.mix>0.0F;
             if((globe_wanted||(vis_or_fading && visualizer_pref=="Gaia")) && gaia_visualizer && !gaia_visualizer->ready() && !gaia_visualizer_failed) {
                 try {
-                    gaia_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+                    gaia_visualizer->preload(rhi_background_passes());
                 } catch(const std::exception& error) {
                     gaia_visualizer_failed = true;
                     spdlog::error("Gaia visualizer lazy initialization failed ({})", error.what());
                 }
             }
+            if(vis_or_fading && (visualizer_pref=="Canyon"||visualizer_pref=="Flow") && canyon_visualizer && !canyon_visualizer_ready && !canyon_visualizer_failed) {
+                try {
+                    canyon_visualizer->preload(rhi_background_passes());
+                    canyon_visualizer_ready = true;
+                } catch(const std::exception& error) {
+                    canyon_visualizer_failed = true;
+                    spdlog::error("Canyon visualizer lazy initialization failed ({})", error.what());
+                }
+            }
             const bool gaia_scene=vis_or_fading&&visualizer_pref=="Gaia"&&gaia_visualizer&&gaia_visualizer->ready()&&!gaia_visualizer_failed;
             const bool globe_scene=globe_wanted&&gaia_visualizer&&gaia_visualizer->ready()&&!gaia_visualizer_failed;
+            if(gaia_scene || globe_scene) {
+                gaia_last_used_ = std::chrono::steady_clock::now();
+            } else if(gaia_visualizer && gaia_visualizer->ready() &&
+                      gaia_last_used_.time_since_epoch().count() != 0 &&
+                      std::chrono::steady_clock::now() - gaia_last_used_ > std::chrono::seconds(3)) {
+                gaia_visualizer->unload(win);
+                gaia_last_used_ = {};
+            }
             const float globe_black=globe_scene?std::clamp(globe.mix/0.45F,0.0F,1.0F):0.0F;
             const float globe_earth=globe_scene?std::clamp((globe.mix-0.4F)/0.6F,0.0F,1.0F):0.0F;
             const auto ease=[](float v){return v*v*(3.0F-2.0F*v);};
@@ -1748,17 +1664,32 @@ namespace app
                 }
 
                 if(fw_input.use_scene_override) glass_scene_icons = fw_input.scene_override.icons;
-                firmware_wave_render->prerender(commandBuffer, frame, fw_input);
+                auto rhi_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
+                firmware_wave_render->prerender(rhi_cmd, fw_input);
             }
             if(!composited && (gaia_scene || globe_scene)) {
-                gaia_visualizer->ensure_uploaded(commandBuffer);
+                auto rhi_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
+                gaia_visualizer->ensure_uploaded(rhi_cmd);
             }
+            const bool use_bg_depth = theme->active && !composited &&
+                std::ranges::any_of(theme->frame.draws, [](const auto& draw) { return draw.depth; });
+            if(use_bg_depth) ensure_background_depth();
+            const vk::RenderPass active_bg_pass = (use_bg_depth && !backgroundDepthFramebuffers.empty())
+                ? backgroundDepthRenderPass.get()
+                : backgroundRenderPass.get();
+            const vk::Framebuffer active_bg_fb = (use_bg_depth && !backgroundDepthFramebuffers.empty())
+                ? backgroundDepthFramebuffers[0].get()
+                : backgroundFramebuffers[0].get();
             std::array<vk::ClearValue, 3> background_clears{color, color, color};
-            const auto depth_index = win->config.sampleCount == vk::SampleCountFlagBits::e1 ? 1u : 2u;
-            background_clears[depth_index] = vk::ClearDepthStencilValue(1.0F, 0);
+            const auto color_clear_count = win->config.sampleCount == auroreengine::rhi::SampleCount::e1 ? 1u : 2u;
+            std::uint32_t clear_count = color_clear_count;
+            if(active_bg_pass == backgroundDepthRenderPass.get()) {
+                background_clears[color_clear_count] = vk::ClearDepthStencilValue(1.0F, 0);
+                clear_count = color_clear_count + 1u;
+            }
             image_render->setOutputEncoded(true);
-            commandBuffer.beginRenderPass(vk::RenderPassBeginInfo(backgroundRenderPass.get(), backgroundFramebuffers[0].get(),
-                vk::Rect2D({0, 0}, win->swapchainExtent), depth_index + 1, background_clears.data()), vk::SubpassContents::eInline);
+            commandBuffer.beginRenderPass(vk::RenderPassBeginInfo(active_bg_pass, active_bg_fb,
+                vk::Rect2D({0, 0}, win->swapchainExtent), clear_count, background_clears.data()), vk::SubpassContents::eInline);
             vk::Viewport viewport(0.0f, 0.0f,
                 static_cast<float>(win->swapchainExtent.width),
                 static_cast<float>(win->swapchainExtent.height), 0.0f, 1.0f);
@@ -1772,10 +1703,9 @@ namespace app
                 const bool target_minimized = games->target && IsIconic(reinterpret_cast<HWND>(games->target->handle));
                 if(target_minimized) {
                     const float visibility = games->overlay && games->overlay->active() ? games->overlay->motion().opacity : 1.0F;
-                    gui_renderer backdrop_gui(commandBuffer, frame, backgroundRenderPass.get(),
-                        win->swapchainExtent, font_render.get(), image_render.get(), simple_render.get());
+                    gui_renderer backdrop_gui(rhi_commands(commandBuffer, active_bg_pass), frame, {win->swapchainExtent.width, win->swapchainExtent.height}, font_render.get(), image_render.get(), simple_render.get());
                     const float aspect = static_cast<float>(backdrop_gui.aspect_ratio);
-                    backdrop_gui.draw_image(games->overlay_backdrop->imageView.get(), 0.0F, 0.0F, aspect, 1.0F,
+                    backdrop_gui.draw_image(auroreengine::rhi::texture_ref(*games->overlay_backdrop), 0.0F, 0.0F, aspect, 1.0F,
                                             {1.0F, 1.0F, 1.0F, visibility});
                     backdrop_gui.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, 0.58F * visibility});
                 }
@@ -1788,7 +1718,8 @@ namespace app
                 const int preset_env = preview_visualizer_preset_from_environment().value_or(
                     visualizer_preset_offset + static_cast<int>(vis_time / 26.0));
                 if(use_firmware_original) {
-                    firmware_wave_render->render(commandBuffer, frame, backgroundRenderPass.get(), fw_input);
+                    auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                    firmware_wave_render->render(rhi_cmd, fw_input);
                 }
                 if(gaia_scene && music_mix > 0.001F) {
                     openxmb::xmb::GaiaRenderInput gi{};
@@ -1800,8 +1731,8 @@ namespace app
                     gi.orbit_yaw_offset = gaia_orbit_yaw;
                     gi.orbit_pitch_offset = gaia_orbit_pitch;
                     gi.fade_alpha = std::clamp(music_mix, 0.0F, 1.0F);
-                    gi.extent = win->swapchainExtent;
-                    gaia_visualizer->render(commandBuffer, backgroundRenderPass.get(), gi);
+                    auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                    gaia_visualizer->render(rhi_cmd, gi);
                 } else if(canyon_scene && music_mix > 0.001F) {
                     openxmb::xmb::CanyonRenderInput ci{};
                     ci.time_seconds = vis_time;
@@ -1811,41 +1742,67 @@ namespace app
                     ci.treble = music_treble_smooth;
                     ci.preset_index = preset_env;
                     ci.fade_alpha = std::clamp(music_mix, 0.0F, 1.0F);
-                    ci.extent = win->swapchainExtent;
-                    canyon_visualizer->render(commandBuffer, frame, backgroundRenderPass.get(), ci);
+                    auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                    canyon_visualizer->render(rhi_cmd, ci);
                 } else if(!use_firmware_original && (music_scene||music_mix>0.001F||config::CONFIG.backgroundType == config::config::background_type::original)) {
                     if(can_render_monthly_background) {
-                        try {
-                            const std::array boot_background{
-                                static_cast<float>(boot.background_exposure_top),
-                                static_cast<float>(boot.background_exposure_bottom),
-                                customise,
-                                boot.background_active ? 1.0F : 0.0F,
-                            };
-                            monthly_background_render->render(
-                                commandBuffer, backgroundRenderPass.get(),
-                                background_gradient, boot_background, &startup_gradient);
-                        } catch(const std::exception& error) {
-                            monthly_background_failed = true;
-                            spdlog::error(
-                                "Monthly-background rendering failed ({}); using the safe clear-colour fallback",
-                                error.what());
+                        if(!monthly_background_ready) {
+                            try {
+                                monthly_background_render->preload(rhi_background_passes());
+                                monthly_background_ready = true;
+                            } catch(const std::exception& error) {
+                                monthly_background_failed = true;
+                                spdlog::error("Monthly-background lazy init failed ({})", error.what());
+                            }
+                        }
+                        if(monthly_background_ready && !monthly_background_failed) {
+                            try {
+                                const std::array boot_background{
+                                    static_cast<float>(boot.background_exposure_top),
+                                    static_cast<float>(boot.background_exposure_bottom),
+                                    customise,
+                                    boot.background_active ? 1.0F : 0.0F,
+                                };
+                                auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                                monthly_background_render->render(
+                                    rhi_cmd,
+                                    background_gradient, boot_background, &startup_gradient);
+                            } catch(const std::exception& error) {
+                                monthly_background_failed = true;
+                                spdlog::error(
+                                    "Monthly-background rendering failed ({}); using the safe clear-colour fallback",
+                                    error.what());
+                            }
                         }
                     }
+                    if(!procedural_wave_ready) {
+                        procedural_wave_render->preload(rhi_background_passes());
+                        procedural_wave_ready = true;
+                    }
+                    auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
                     procedural_wave_render->render(
-                        commandBuffer, frame, backgroundRenderPass.get(),
+                        rhi_cmd,
                         original_effect_tint, original_effect_brightness,
                         static_cast<float>(config::CONFIG.enabled("power.reduced.motion",false)?36.0:fixed_wave_seconds_from_environment().value_or(boot.wave_boot_time_seconds)));
 
                 }
                 else if(config::CONFIG.backgroundType == config::config::background_type::wave) {
+                    if(!wave_render_ready) {
+                        wave_render->preload(rhi_background_passes());
+                        wave_render_ready = true;
+                    }
                     wave_render->waveColor = baseThemeColour; // PS3 look: wave uses base, brightness on background only
-                    wave_render->paused=config::CONFIG.enabled("power.reduced.motion",false);
-                    if(config::CONFIG.wavesEnabled)wave_render->render(commandBuffer, frame, backgroundRenderPass.get());
+                    // Fixed harness time freezes the wave like reduced motion does.
+                    wave_render->paused=config::CONFIG.enabled("power.reduced.motion",false)||fixed_wave_seconds_from_environment().has_value();
+                    if(config::CONFIG.wavesEnabled) {
+                        auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                        wave_render->render(rhi_cmd);
+                    }
                 }
                 else if(config::CONFIG.backgroundType == config::config::background_type::image) {
                     if(backgroundTexture) {
-                        image_render->renderImageSized(commandBuffer, frame, backgroundRenderPass.get(), *backgroundTexture,
+                        auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                        image_render->renderImageSized(rhi_cmd, *backgroundTexture,
                             0.0f, 0.0f,
                             static_cast<int>(win->swapchainExtent.width),
                             static_cast<int>(win->swapchainExtent.height)
@@ -1855,16 +1812,17 @@ namespace app
             }
 
 #if OPENXMB_ENABLE_VIDEO_PLAYER
-            if(background_video_active) video_background_render->render(commandBuffer,frame,backgroundRenderPass.get(),win->swapchainExtent);
+            if(background_video_active) { auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass); video_background_render->render(rhi_cmd); }
 #endif
             if(theme->active && !composited) {
-                gui_renderer theme_gui(commandBuffer,frame,backgroundRenderPass.get(),win->swapchainExtent,font_render.get(),image_render.get(),simple_render.get());
+                gui_renderer theme_gui(rhi_commands(commandBuffer, active_bg_pass), frame, {win->swapchainExtent.width, win->swapchainExtent.height},font_render.get(),image_render.get(),simple_render.get());
+                auto& theme_cmd = theme_gui.commands();
                 if(const auto it=theme->textures.find(theme->frame.background);it!=theme->textures.end() && it->second->loaded)
-                    image_render->renderImageSized(commandBuffer,frame,backgroundRenderPass.get(),*it->second,0,0,win->swapchainExtent.width,win->swapchainExtent.height);
+                    image_render->renderImageSized(theme_cmd,*it->second,0,0,win->swapchainExtent.width,win->swapchainExtent.height);
                 for(const auto& layer : theme->frame.layers) {
                     const auto it=theme->textures.find(layer.image);
                     if(it!=theme->textures.end() && it->second->loaded)
-                        image_render->renderImageSized(commandBuffer,frame,backgroundRenderPass.get(),*it->second,layer.x,layer.y,
+                        image_render->renderImageSized(theme_cmd,*it->second,layer.x,layer.y,
                             layer.width*win->swapchainExtent.width,layer.height*win->swapchainExtent.height,glm::vec4(1,1,1,layer.opacity));
                 }
                 for(const auto& draw : theme->frame.draws) {
@@ -1887,11 +1845,11 @@ namespace app
                 // The value list sits on the right; the place sits left of it.
                 geo.screen_x = -0.36F;
                 gi.geo = geo;
-                gi.extent = win->swapchainExtent;
-                gaia_visualizer->render(commandBuffer, backgroundRenderPass.get(), gi);
+                auto rhi_cmd = rhi_commands(commandBuffer, active_bg_pass);
+                gaia_visualizer->render(rhi_cmd, gi);
             }
             if(games->presentation && !composited) {
-                gui_renderer game_gui(commandBuffer,frame,backgroundRenderPass.get(),win->swapchainExtent,font_render.get(),image_render.get(),simple_render.get());
+                gui_renderer game_gui(rhi_commands(commandBuffer, active_bg_pass), frame, {win->swapchainExtent.width, win->swapchainExtent.height},font_render.get(),image_render.get(),simple_render.get());
                 // Pressing X on a game fades its art out with the crossbar,
                 // so the gameboot plays over the wave.
                 float game_art = 1.0F;
@@ -1925,508 +1883,22 @@ namespace app
         if(use_firmware_dialog_blur) {
             static bool logged_dialog_blur=false;
             if(!std::exchange(logged_dialog_blur,true)) spdlog::debug("Using the firmware dialog blur");
-            compositedBackgroundView = firmware_dialog_blur->render(commandBuffer, backgroundResolve[0]->imageView.get(),
-                openxmb::xmb::FirmwareDialogBlur::kDialogLod * modal_blur);
+            auto rhi_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
+            compositedBackgroundView = auroreengine::rhi::interop::native(firmware_dialog_blur->render(rhi_cmd,
+                auroreengine::rhi::interop::wrap_texture(backgroundResolve[0]->imageView.get()),
+                openxmb::xmb::FirmwareDialogBlur::kDialogLod * modal_blur));
         } else if(use_blur_background) {
-            ensure_blur();
-            compositedBackgroundView = blurFrame.fullDst->imageView.get();
-            commandBuffer.pipelineBarrier(
-                vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eFragmentShader,
-                vk::PipelineStageFlagBits::eTransfer,
-                {}, {}, {},
-                {
-                    // Make resolved background available for transfer
-                    vk::ImageMemoryBarrier(
-                        vk::AccessFlagBits::eColorAttachmentWrite | vk::AccessFlagBits::eShaderRead,
-                        vk::AccessFlagBits::eTransferRead,
-                        vk::ImageLayout::eShaderReadOnlyOptimal, vk::ImageLayout::eTransferSrcOptimal,
-                        vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                        backgroundResolve[0]->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                    ),
-                    // Prepare blur source for copy destination
-                    vk::ImageMemoryBarrier(
-                        {}, vk::AccessFlagBits::eTransferWrite,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal,
-                        vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                        blurFrame.fullSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                    ),
-                }
-            );
-
-            // Copy the current swapchain image into our working src image (no scaling needed, copy is cheaper than blit)
-            {
-                // Blit allows format conversion (e.g., B8G8R8A8 -> R16G16B16A16)
-                vk::ImageBlit blit{
-                    vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1),
-                    { vk::Offset3D{0,0,0}, vk::Offset3D{static_cast<int>(win->swapchainExtent.width), static_cast<int>(win->swapchainExtent.height), 1} },
-                    vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1),
-                    { vk::Offset3D{0,0,0}, vk::Offset3D{static_cast<int>(blurFrame.fullSrc->width), static_cast<int>(blurFrame.fullSrc->height), 1} }
-                };
-                commandBuffer.blitImage(backgroundResolve[0]->image, vk::ImageLayout::eTransferSrcOptimal,
-                                        blurFrame.fullSrc->image, vk::ImageLayout::eTransferDstOptimal,
-                                        blit, vk::Filter::eLinear);
-            }
-
-            commandBuffer.pipelineBarrier(
-                vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader,
-                {}, {}, {},
-                {
-                    vk::ImageMemoryBarrier(
-                        vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead,
-                        vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eGeneral,
-                        vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                        blurFrame.fullSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                    ),
-                    vk::ImageMemoryBarrier(
-                        {}, vk::AccessFlagBits::eShaderWrite,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                        vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                        blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                    ),
-                }
-            );
-
-            // Decide path: full-res separable Gaussian for small radius; downsampled pipeline for larger
-            BlurConstants constants{};
+            // Startup, menu and non-firmware modal blurs: a Gaussian backdrop
+            // blur at the strongest source's radius.
             const int modalRadius = static_cast<int>(20 * (blur_background ? blur_background_progress : (1.0 - blur_background_progress)));
             const int startupRadius = static_cast<int>(std::round(startup_blur_radius));
             const int menuRadius = static_cast<int>(std::round(
                 menu_blur_radius * static_cast<float>(win->swapchainExtent.height) / 1080.0F));
             const int targetRadius = std::max({modalRadius, startupRadius, menuRadius});
-
-            if(targetRadius <= 4) {
-                int groupCountX = static_cast<int>(std::ceil(blurFrame.fullSrc->width/16.0));
-                int groupCountY = static_cast<int>(std::ceil(blurFrame.fullSrc->height/16.0));
-
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, blurPipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurDescriptorSets[0]}, {});
-                constants.size = targetRadius;
-                // Pass 1: horizontal blur into blurFrame.fullDst
-                constants.axis = 0;
-                commandBuffer.pushConstants(blurPipelineLayout.get(), vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants), &constants);
-                commandBuffer.dispatch(groupCountX, groupCountY, 1);
-
-                // Prepare to copy blurFrame.fullDst -> blurFrame.fullSrc (ping-pong)
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eTransferRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferSrcOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eTransferWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferDstOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                    }
-                );
-                // Copy into src for the second pass to read
-                vk::ImageCopy ic{};
-                ic.setSrcSubresource({vk::ImageAspectFlagBits::eColor, 0, 0, 1});
-                ic.setDstSubresource({vk::ImageAspectFlagBits::eColor, 0, 0, 1});
-                ic.setExtent(vk::Extent3D{
-                    static_cast<uint32_t>(blurFrame.fullSrc->width),
-                    static_cast<uint32_t>(blurFrame.fullSrc->height),
-                    1u
-                });
-                commandBuffer.copyImage(blurFrame.fullDst->image, vk::ImageLayout::eTransferSrcOptimal,
-                                        blurFrame.fullSrc->image, vk::ImageLayout::eTransferDstOptimal,
-                                        ic);
-
-                // Prepare images for second compute pass (vertical): src=GENERAL (read), dst=GENERAL (write)
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eTransferRead, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                    }
-                );
-
-                // Pass 2: vertical blur into blurFrame.fullDst
-                constants.axis = 1;
-                commandBuffer.pushConstants(blurPipelineLayout.get(), vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants), &constants);
-                commandBuffer.dispatch(groupCountX, groupCountY, 1);
-
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eFragmentShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eShaderReadOnlyOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                    }
-                );
-            } else if(targetRadius <= 8) {
-                // Downsample to half-res, blur there, upsample back
-                int halfX = static_cast<int>(std::ceil(blurFrame.halfSrc->width/16.0));
-                int halfY = static_cast<int>(std::ceil(blurFrame.halfSrc->height/16.0));
-
-                // Ensure half images are in GENERAL layout before their first storage use.
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        )
-                    }
-                );
-
-                // Pass A: downsample full->half into blurFrame.halfSrc
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, downsamplePipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.downsampleSet}, {});
-                commandBuffer.dispatch(halfX, halfY, 1);
-
-                // Prepare halfSrc for read, halfDst for write
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        )
-                    }
-                );
-
-                // Pass B: horizontal blur (half) into blurFrame.halfDst
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, blurPipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.halfBlurSet}, {});
-                constants.size = std::max(1, targetRadius / 2);
-                constants.axis = 0;
-                commandBuffer.pushConstants(blurPipelineLayout.get(), vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants), &constants);
-                commandBuffer.dispatch(halfX, halfY, 1);
-
-                // Ping-pong: copy halfDst -> halfSrc
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eTransferRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferSrcOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eTransferWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferDstOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        )
-                    }
-                );
-                {
-                    vk::ImageCopy ic2{};
-                    ic2.setSrcSubresource({vk::ImageAspectFlagBits::eColor, 0, 0, 1});
-                    ic2.setDstSubresource({vk::ImageAspectFlagBits::eColor, 0, 0, 1});
-                    ic2.setExtent(vk::Extent3D{
-                        static_cast<uint32_t>(blurFrame.halfSrc->width),
-                        static_cast<uint32_t>(blurFrame.halfSrc->height),
-                        1u
-                    });
-                    commandBuffer.copyImage(blurFrame.halfDst->image, vk::ImageLayout::eTransferSrcOptimal,
-                                            blurFrame.halfSrc->image, vk::ImageLayout::eTransferDstOptimal,
-                                            ic2);
-                }
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eTransferRead, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        )
-                    }
-                );
-
-                // Pass C: vertical blur (half) into blurFrame.halfDst
-                constants.axis = 1;
-                commandBuffer.pushConstants(blurPipelineLayout.get(), vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants), &constants);
-                commandBuffer.dispatch(halfX, halfY, 1);
-
-                // Prepare for upsample: halfDst read, fullDst write
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        )
-                    }
-                );
-
-                // Pass D: upsample half -> full into blurFrame.fullDst
-                int fullX = static_cast<int>(std::ceil(blurFrame.fullDst->width/16.0));
-                int fullY = static_cast<int>(std::ceil(blurFrame.fullDst->height/16.0));
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, upsamplePipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.upsampleSet}, {});
-                commandBuffer.dispatch(fullX, fullY, 1);
-
-                // Transition for sampling
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eFragmentShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eShaderReadOnlyOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        )
-                    }
-                );
-            } else {
-                // Two-level: Full -> Half -> Quarter, blur at quarter, then upsample back
-                int halfX = static_cast<int>(std::ceil(blurFrame.halfSrc->width/16.0));
-                int halfY = static_cast<int>(std::ceil(blurFrame.halfSrc->height/16.0));
-                int qX = static_cast<int>(std::ceil(blurFrame.quarterSrc->width/16.0));
-                int qY = static_cast<int>(std::ceil(blurFrame.quarterSrc->height/16.0));
-
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-
-                // A: downsample full->half
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, downsamplePipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.downsampleSet}, {});
-                commandBuffer.dispatch(halfX, halfY, 1);
-                // make halfSrc readable
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {}, { vk::ImageMemoryBarrier(
-                        vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                        vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                        vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                        blurFrame.halfSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)) });
-
-                // B: downsample half->quarter
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, downsamplePipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.downsample2Set}, {});
-                commandBuffer.dispatch(qX, qY, 1);
-                // Make quarterSrc read, quarterDst write
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-
-                // C: horizontal blur (quarter) into quarterDst
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, blurPipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.quarterBlurSet}, {});
-                constants.size = std::max(1, targetRadius / 4);
-                constants.axis = 0;
-                commandBuffer.pushConstants(blurPipelineLayout.get(), vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants), &constants);
-                commandBuffer.dispatch(qX, qY, 1);
-
-                // Ping-pong quarter: copy dst->src
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eTransferRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferSrcOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eTransferWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferDstOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-                {
-                    vk::ImageCopy ic{};
-                    ic.setSrcSubresource({vk::ImageAspectFlagBits::eColor,0,0,1});
-                    ic.setDstSubresource({vk::ImageAspectFlagBits::eColor,0,0,1});
-                    ic.setExtent(vk::Extent3D{ static_cast<uint32_t>(blurFrame.quarterSrc->width), static_cast<uint32_t>(blurFrame.quarterSrc->height), 1u });
-                    commandBuffer.copyImage(blurFrame.quarterDst->image, vk::ImageLayout::eTransferSrcOptimal,
-                                            blurFrame.quarterSrc->image, vk::ImageLayout::eTransferDstOptimal,
-                                            ic);
-                }
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eTransferRead, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-
-                // D: vertical blur (quarter) into quarterDst
-                constants.axis = 1;
-                commandBuffer.pushConstants(blurPipelineLayout.get(), vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants), &constants);
-                commandBuffer.dispatch(qX, qY, 1);
-
-                // E: upsample quarter -> half (into halfDst) using compute
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, upsamplePipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.upsample2Set}, {});
-                commandBuffer.dispatch(halfX, halfY, 1);
-
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-
-                // G: upsample half -> full into blurFrame.fullDst
-                int fullX = static_cast<int>(std::ceil(blurFrame.fullDst->width/16.0));
-                int fullY = static_cast<int>(std::ceil(blurFrame.fullDst->height/16.0));
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, upsamplePipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.upsampleSet}, {});
-                commandBuffer.dispatch(fullX, fullY, 1);
-
-                // Transition for sampling
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eFragmentShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eShaderReadOnlyOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-            }
+            auto rhi_cmd = auroreengine::rhi::interop::wrap_commands(win->rhi(), commandBuffer);
+            compositedBackgroundView = auroreengine::rhi::interop::native(backdrop_blur->render(rhi_cmd,
+                auroreengine::rhi::interop::wrap_texture(backgroundResolve[0]->imageView.get()),
+                {win->swapchainExtent.width, win->swapchainExtent.height}, targetRadius));
         }
         {
             vk::ClearValue color(std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.0f});
@@ -2442,9 +1914,9 @@ namespace app
             const double dim_seconds=dim_setting=="1 minute"?60:dim_setting=="5 minutes"?300:dim_setting=="10 minutes"?600:0;
             const bool dimmed=dim_seconds>0&&std::chrono::duration<double>(std::chrono::steady_clock::now()-last_activity).count()>dim_seconds;
             const float brightness=std::clamp(static_cast<float>(config::CONFIG.number("display.brightness",1))*(dimmed?0.3F:1.0F),0.0F,1.2F);
-            image_render->renderImageSized(commandBuffer, frame, shellRenderPass.get(), compositedBackgroundView,
+            gui_renderer ctx(rhi_commands(commandBuffer, shellRenderPass.get()), frame, {win->swapchainExtent.width, win->swapchainExtent.height}, font_render.get(), image_render.get(), simple_render.get());
+            image_render->renderImageSized(ctx.commands(), auroreengine::rhi::interop::wrap_texture(compositedBackgroundView),
                 0.0f, 0.0f, static_cast<int>(win->swapchainExtent.width), static_cast<int>(win->swapchainExtent.height),glm::vec4(brightness,brightness,brightness,1.0F));
-            gui_renderer ctx(commandBuffer, frame, shellRenderPass.get(), win->swapchainExtent, font_render.get(), image_render.get(), simple_render.get());
             if(menu_dim_alpha > 0.001F) {
                 ctx.draw_rect(glm::vec2{0.0F, 0.0F}, glm::vec2{1.0F, 1.0F},
                     glm::vec4{0.0F, 0.0F, 0.0F, menu_dim_alpha});
@@ -2457,12 +1929,19 @@ namespace app
                 iconGlassEnvironmentTexture && iconGlassEnvironmentTexture->loaded
                     ? iconGlassEnvironmentTexture->imageView.get()
                     : vk::ImageView{};
-            image_render->setGlassBackground(compositedBackgroundView);
-            image_render->setGlassMaterial(glass_amb_view, glass_env_view);
+            {
+                namespace rhi_interop = auroreengine::rhi::interop;
+                image_render->setGlassBackground(rhi_interop::wrap_texture(compositedBackgroundView));
+                image_render->setGlassMaterial(glass_amb_view ? rhi_interop::wrap_texture(glass_amb_view) : auroreengine::rhi::TextureRef{},
+                    glass_env_view ? rhi_interop::wrap_texture(glass_env_view) : auroreengine::rhi::TextureRef{});
+            }
             if(firmware_glass_icon_render && firmware_glass_icon_render->ready()) {
+                namespace rhi_interop = auroreengine::rhi::interop;
                 firmware_glass_icon_render->begin_frame(
-                    commandBuffer, static_cast<int>(frame), shellRenderPass.get(),
-                    compositedBackgroundView, glass_amb_view, glass_env_view);
+                    rhi_commands(commandBuffer, shellRenderPass.get()),
+                    rhi_interop::wrap_texture(compositedBackgroundView),
+                    rhi_interop::wrap_texture(glass_amb_view),
+                    rhi_interop::wrap_texture(glass_env_view));
                 firmware_glass_icon_render->set_scene_icons(glass_scene_icons);
                 openxmb::xmb::FirmwareGlassIconRenderer::set_active(firmware_glass_icon_render.get());
             } else {
@@ -2475,10 +1954,6 @@ namespace app
 
             commandBuffer.endRenderPass();
         }
-        font_render->finish(frame);
-        if(wordmark_font_render) wordmark_font_render->finish(frame);
-        image_render->finish(frame);
-        simple_render->finish(frame);
         commandBuffer.end();
 
         vk::PipelineStageFlags waitFlags = vk::PipelineStageFlagBits::eColorAttachmentOutput;
@@ -2492,7 +1967,7 @@ namespace app
         }
     }
 
-    void shell::request_swapchain_rebuild(std::optional<vk::SampleCountFlagBits> samples) {
+    void shell::request_swapchain_rebuild(std::optional<auroreengine::rhi::SampleCount> samples) {
         if(win->config.headless || win->config.workaround_no_swapchain) {
             win->waitIdle();
             if(samples) win->config.sampleCount = *samples;
@@ -2708,8 +2183,7 @@ namespace app
             }
             // Earlier submitted frames can still sample the retiring overlay's
             // icon/artwork textures after its fade has finished on the CPU.
-            win->waitIdle();
-            old_overlay.reset();
+            win->retire_after_flight(std::move(old_overlay));
         }
 
         renderer.text_scale = static_cast<float>(config::CONFIG.textScale);
@@ -2765,7 +2239,7 @@ namespace app
     void shell::reload_menu() {
         if(!fixed_components_loaded) return;
         win->waitIdle();
-        menu.preload(device, allocator, *loader);
+        menu.preload(*loader);
     }
 
     void shell::highlight_game(std::shared_ptr<const openxmb::desktop::Game> game) {
@@ -3010,6 +2484,7 @@ namespace app
                 for(std::size_t i = 0; i < frames.size(); ++i)
                     uploads.push_back(loader->loadTexture(frames[i].get(), [rendered, i](std::uint8_t* dst, std::size_t cap) {
                         std::memcpy(dst, rendered->frames[i].data(), std::min(cap, rendered->frames[i].size()));
+                        std::vector<std::uint8_t>{}.swap(rendered->frames[i]);
                     }));
                 for(auto& upload : uploads) upload.wait();
             } catch(const std::exception& error) {
@@ -4151,8 +3626,9 @@ namespace app
             if(art.serial!=serial) {
                 if(art.ready.valid())art.ready.wait();
                 // Submitted frames may still sample the retiring artwork.
-                if(art.image&&art.image->loaded)win->waitIdle();
-                art.image.reset();art.ready={};art.failed=false;art.serial=serial;
+                if(art.image&&art.image->loaded) win->retire_after_flight(std::move(art.image));
+                else art.image.reset();
+                art.ready={};art.failed=false;art.serial=serial;
                 auto icon=current?(current->social?current->social->icon:current->event.achievement.icon):std::filesystem::path{};
                 if(current&&!current->social&&icon.empty())icon=config::CONFIG.resolve_icon(config::CONFIG.asset_directory/"icons/theme/icon_trophy.png");
                 if(current&&!icon.empty()) {
@@ -4712,8 +4188,8 @@ namespace app
         // Loaded sounds were converted to the old output's layout.
         if(fixed_components_loaded)reload_theme_sounds();
         #if OPENXMB_ENABLE_VIDEO_PLAYER
-        video_background_render=std::make_unique<render::video_background>(device,allocator,win);
-        video_background_render->preload({backgroundRenderPass.get()},win->config.sampleCount,win->pipelineCache.get());
+        video_background_render=std::make_unique<render::video_background>(win->rhi(),win);
+        video_background_render->preload(rhi_background_passes());
         video_background_render->prepare(win->swapchainImageCount);
         #endif
         reload_background();return changed;
@@ -4778,10 +4254,9 @@ namespace app
         desktop_preferences_applied=false;
         // Profile and reset callbacks run in input handling, before the engine
         // acquires a swapchain image. Rebuild here, never inside render/tick.
-            if(win->config.sampleCount!=config::CONFIG.sampleCount) {
-                const auto supported=win->physicalDevice.getProperties().limits.framebufferColorSampleCounts;
-                if(supported&config::CONFIG.sampleCount) request_swapchain_rebuild(config::CONFIG.sampleCount);
-                else {spdlog::warn("Restored MSAA level is unsupported; retaining active level");config::CONFIG.sampleCount=win->config.sampleCount;}
+            if(const auto restored=auroreengine::rhi::sample_count_from_int(config::CONFIG.sampleCount);win->config.sampleCount!=restored) {
+                if(win->supports_sample_count(restored)) request_swapchain_rebuild(restored);
+                else {spdlog::warn("Restored MSAA level is unsupported; retaining active level");config::CONFIG.sampleCount=static_cast<int>(win->config.sampleCount);}
             }
     }
 
@@ -5037,10 +4512,9 @@ namespace app
             const auto path=requested=="default"?config::CONFIG.fallback_font:std::filesystem::u8path(requested);
             if(path!=previous_font)try {
                 if(!openxmb::localization::font_covers(path,u8""))throw std::runtime_error("Cannot load font face");
-                validated_font=std::make_unique<font_renderer>(path.string(),32,device,allocator,win->swapchainExtent,win->gpuFeatures);
+                validated_font=std::make_unique<font_renderer>(path.string(),32, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
                 configure_shell_font(*validated_font,initial_setup_active);
-                validated_font->preload(loader,{shellRenderPass.get()},win->config.sampleCount,win->pipelineCache.get(),nullptr,0x20,0x1ff).get();
-                validated_font->prepare(win->swapchainImageCount);
+                validated_font->preload(loader, std::vector{rhi_pass(shellRenderPass.get())}, nullptr,0x20,0x1ff).get();
             } catch(...) {
                 // The library may have persisted its selection before handing
                 // it to the renderer. Restore that selection on load failure.
@@ -5106,18 +4580,16 @@ namespace app
         const auto path=value=="default"?config::CONFIG.fallback_font:std::filesystem::u8path(value);
         win->waitIdle();
         if(!openxmb::localization::font_covers(path,u8""))throw std::runtime_error("Cannot load font face");
-        auto replacement=std::make_unique<font_renderer>(path.string(),32,device,allocator,win->swapchainExtent,win->gpuFeatures);
+        auto replacement=std::make_unique<font_renderer>(path.string(),32, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
         configure_shell_font(*replacement,initial_setup_active);
-        replacement->preload(loader,{shellRenderPass.get()},win->config.sampleCount,win->pipelineCache.get(),nullptr,0x20,0x1ff).get();
-        replacement->prepare(win->swapchainImageCount);
+        replacement->preload(loader, std::vector{rhi_pass(shellRenderPass.get())}, nullptr,0x20,0x1ff).get();
         config::CONFIG.setFontPath(path.string());font_render=std::move(replacement);
     }
     void shell::reload_fonts() {
         win->waitIdle();
-        auto replacement = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, device, allocator, win->swapchainExtent, win->gpuFeatures);
+        auto replacement = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
         configure_shell_font(*replacement,initial_setup_active);
-        replacement->preload(loader, {shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get(), nullptr, 0x20, 0x1ff).get();
-        replacement->prepare(win->swapchainImageCount);
+        replacement->preload(loader, std::vector{rhi_pass(shellRenderPass.get())}, nullptr, 0x20, 0x1ff).get();
         font_render = std::move(replacement);
     }
 

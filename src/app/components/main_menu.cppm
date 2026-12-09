@@ -37,8 +37,6 @@ export module openxmb.app:main_menu;
 import :menu_base;
 import auroreengine;
 import sdl2;
-import vulkan_hpp;
-import vma;
 import openxmb.utils;
 import openxmb.xmb.settings_scene_renderer;
 
@@ -47,7 +45,7 @@ namespace app {
 class main_menu : public action_receiver {
     public:
         main_menu(class shell* xmb);
-        void preload(vk::Device device, vma::Allocator allocator, auroreengine::resource_loader& loader);
+        void preload(auroreengine::resource_loader& loader);
         void prepare_icons();
         void render(auroreengine::gui_renderer& renderer);
         [[nodiscard]] float background_blur_px() const;
@@ -147,8 +145,8 @@ class main_menu : public action_receiver {
 
         struct settings_icon_texture {
             std::string semantic_id;
-            std::unique_ptr<auroreengine::texture> texture;
-            std::unique_ptr<auroreengine::texture> glass_texture;
+            std::shared_ptr<auroreengine::texture> texture;
+            std::shared_ptr<auroreengine::texture> glass_texture;
         };
 
         std::optional<openxmb::xmb::Catalog> settings_catalog;

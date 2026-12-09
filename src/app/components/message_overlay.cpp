@@ -122,7 +122,7 @@ namespace app {
                 std::error_code ec;
                 if(std::filesystem::is_regular_file(icon_path_, ec) && !ec) {
                     try {
-                        icon_texture_ = std::make_unique<auroreengine::texture>(loader->getDevice(), loader->getAllocator());
+                        icon_texture_ = std::make_unique<auroreengine::texture>(loader->make_texture());
                         icon_ready_ = loader->loadTexture(icon_texture_.get(), icon_path_);
                     } catch(...) {
                         icon_texture_.reset();
@@ -176,10 +176,10 @@ namespace app {
                 const float fh = static_cast<float>(renderer.frame_size.height);
                 const float dx = c.ox + icon_cx * c.scale - dw * 0.5F;
                 const float dy = c.oy + icon_cy * c.scale - dh * 0.5F;
-                renderer.draw_image(icon_texture_->imageView.get(),
+                renderer.draw_image(auroreengine::rhi::texture_ref(*icon_texture_),
                                     (dx + 3.0F * c.scale) / fw, (dy + 4.0F * c.scale) / fh,
                                     dw / fh, dh / fh, {0.0F, 0.0F, 0.0F, 0.45F * content_alpha});
-                renderer.draw_image(icon_texture_->imageView.get(),
+                renderer.draw_image(auroreengine::rhi::texture_ref(*icon_texture_),
                                     dx / fw, dy / fh, dw / fh, dh / fh,
                                     {1.0F, 1.0F, 1.0F, content_alpha});
             }

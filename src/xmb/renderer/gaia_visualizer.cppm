@@ -29,6 +29,7 @@ module;
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -36,8 +37,6 @@ module;
 export module openxmb.xmb.gaia_visualizer;
 
 import auroreengine;
-import vulkan_hpp;
-import vma;
 
 export namespace openxmb::xmb {
 
@@ -67,42 +66,35 @@ struct GaiaRenderInput {
   // fade through black (the wave out, then the Earth in).
   float exposure_scale{1.0F};
   std::optional<GaiaGeoView> geo;
-  vk::Extent2D extent{1920, 1080};
 };
 
 class GaiaVisualizer {
 public:
-  GaiaVisualizer(vk::Device device, vma::Allocator allocator,
-                 std::filesystem::path asset_dir);
+  GaiaVisualizer(auroreengine::rhi::Device &device, std::filesystem::path asset_dir)
+      : device_(&device), asset_dir_(std::move(asset_dir)) {}
   ~GaiaVisualizer() = default;
 
-  void preload(const std::vector<vk::RenderPass> &render_passes,
-               vk::SampleCountFlagBits sample_count,
-               vk::PipelineCache pipeline_cache = {});
+  void preload(std::span<const auroreengine::rhi::PassRef> passes);
 
-  // Uploads cubemap textures once on the first command buffer submission.
-  void ensure_uploaded(vk::CommandBuffer cmd);
+  // Uploads cubemap textures once, outside a render pass.
+  void ensure_uploaded(auroreengine::rhi::CommandList &cmd);
 
   // Renders full-screen Earth-from-space scene inside backgroundRenderPass.
-  void render(vk::CommandBuffer cmd, vk::RenderPass render_pass,
-              const GaiaRenderInput &input);
+  void render(auroreengine::rhi::CommandList &cmd, const GaiaRenderInput &input);
 
-  [[nodiscard]] bool ready() const noexcept { return ready_ && textures_ready_; }
+  // Releases cubemap VRAM (~48 MiB) safely via deferred GPU retirement when
+  // Gaia/Globe is no longer displayed; next preload() reloads on demand.
+  void unload(auroreengine::window *win);
+
+  [[nodiscard]] bool ready() const noexcept { return static_cast<bool>(pipeline_) && textures_ready_; }
   static constexpr int preset_count = 6;
 
 private:
-  void render_geo(vk::CommandBuffer cmd, vk::Pipeline pipeline, const GaiaRenderInput &input,
+  void render_geo(auroreengine::rhi::CommandList &cmd, const GaiaRenderInput &input,
                   const GaiaGeoView &geo, float t, float aspect);
   struct CubemapTexture {
-    vma::UniqueImage image;
-    vma::UniqueAllocation allocation;
-    vk::UniqueImageView view;
-    vma::UniqueBuffer staging_buf;
-    vma::UniqueAllocation staging_alloc;
-    std::uint32_t width{0};
-    std::uint32_t height{0};
-    std::uint32_t mip_levels{1};
-    bool has_staging{false};
+    auroreengine::rhi::Texture texture;
+    auroreengine::rhi::Buffer staging;
     bool uploaded{false};
   };
 
@@ -116,25 +108,19 @@ private:
   };
   static_assert(sizeof(PushConstants) == 96);
 
-  bool load_cubemap_from_disk(const std::string &prefix, CubemapTexture &out);
-  void upload_cubemap(vk::CommandBuffer cmd, CubemapTexture &tex);
+  bool load_cubemap_from_disk(const std::string &prefix, CubemapTexture &out, bool single_channel = false);
+  void bind_and_draw(auroreengine::rhi::CommandList &cmd, const PushConstants &pc);
 
-  vk::Device device_;
-  vma::Allocator allocator_;
+  auroreengine::rhi::Device *device_;
   std::filesystem::path asset_dir_;
 
-  vk::UniqueSampler cubemap_sampler_;
-  vk::UniqueDescriptorSetLayout dsl_;
-  vk::UniquePipelineLayout pipeline_layout_;
-  vk::UniqueDescriptorPool pool_;
-  vk::DescriptorSet descriptor_set_{};
-  auroreengine::UniquePipelineMap pipelines_;
+  auroreengine::rhi::Sampler cubemap_sampler_;
+  auroreengine::rhi::Pipeline pipeline_;
 
   CubemapTexture ground_;
   CubemapTexture clouds_;
   CubemapTexture specular_;
 
-  bool ready_{false};
   bool textures_ready_{false};
   std::uint32_t staging_retire_countdown_{0};
 };
@@ -198,15 +184,16 @@ constexpr std::array<OrbitalPreset, GaiaVisualizer::preset_count> kGaiaPresets{{
 
 } // namespace
 
-GaiaVisualizer::GaiaVisualizer(vk::Device device, vma::Allocator allocator,
-                               std::filesystem::path asset_dir)
-    : device_(device), allocator_(allocator), asset_dir_(std::move(asset_dir)) {}
-
 bool GaiaVisualizer::load_cubemap_from_disk(const std::string &prefix,
-                                            CubemapTexture &out) {
-  std::array<std::vector<std::uint8_t>, 6> face_pixels{};
+                                            CubemapTexture &out,
+                                            bool single_channel) {
+  namespace rhi = auroreengine::rhi;
+  const std::uint32_t bpp = single_channel ? 1u : 4u;
   std::uint32_t face_w = 0;
   std::uint32_t face_h = 0;
+  rhi::Buffer staging;
+  std::uint8_t *dst = nullptr;
+  std::size_t face_size = 0;
 
   for (int face = 0; face < 6; ++face) {
     const auto path = asset_dir_ / (prefix + "_" + std::to_string(face) + ".jpg");
@@ -222,6 +209,7 @@ bool GaiaVisualizer::load_cubemap_from_disk(const std::string &prefix,
     }
     std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)> rgba{
         SDL_ConvertSurfaceFormat(raw.get(), SDL_PIXELFORMAT_RGBA32, 0), SDL_FreeSurface};
+    raw.reset();
     if (!rgba) {
       spdlog::warn("GaiaVisualizer: failed to convert {} to RGBA32", path.string());
       return false;
@@ -229,287 +217,102 @@ bool GaiaVisualizer::load_cubemap_from_disk(const std::string &prefix,
     if (face == 0) {
       face_w = static_cast<std::uint32_t>(rgba->w);
       face_h = static_cast<std::uint32_t>(rgba->h);
+      face_size = static_cast<std::size_t>(face_w) * face_h * bpp;
+      staging = device_->create_buffer(face_size * 6u, rhi::BufferUsage::TransferSrc,
+                                       rhi::MemoryHint::CpuToGpuMapped, "Gaia " + prefix + " Staging");
+      dst = static_cast<std::uint8_t *>(staging.mapped());
     } else if (static_cast<std::uint32_t>(rgba->w) != face_w ||
                static_cast<std::uint32_t>(rgba->h) != face_h) {
       spdlog::warn("GaiaVisualizer: mismatched face dimensions in {}", path.string());
       return false;
     }
-    const std::size_t row_bytes = static_cast<std::size_t>(face_w) * 4u;
-    face_pixels[face].resize(row_bytes * face_h);
+    std::uint8_t *face_dst = dst + static_cast<std::size_t>(face) * static_cast<std::size_t>(face_size);
     const auto *src = static_cast<const std::uint8_t *>(rgba->pixels);
-    for (std::uint32_t y = 0; y < face_h; ++y) {
-      std::memcpy(face_pixels[face].data() + y * row_bytes,
-                  src + static_cast<std::size_t>(y) * static_cast<std::size_t>(rgba->pitch),
-                  row_bytes);
+    if (single_channel) {
+      for (std::uint32_t y = 0; y < face_h; ++y) {
+        const auto *row = src + static_cast<std::size_t>(y) * static_cast<std::size_t>(rgba->pitch);
+        auto *out_row = face_dst + static_cast<std::size_t>(y) * face_w;
+        for (std::uint32_t x = 0; x < face_w; ++x) {
+          out_row[x] = row[x * 4u];
+        }
+      }
+    } else {
+      const std::size_t row_bytes = static_cast<std::size_t>(face_w) * 4u;
+      for (std::uint32_t y = 0; y < face_h; ++y) {
+        std::memcpy(face_dst + y * row_bytes,
+                    src + static_cast<std::size_t>(y) * static_cast<std::size_t>(rgba->pitch),
+                    row_bytes);
+      }
     }
   }
 
-  const std::uint32_t mip_levels =
-      static_cast<std::uint32_t>(std::floor(std::log2(std::max(face_w, face_h)))) + 1u;
-  const vk::DeviceSize face_size = static_cast<vk::DeviceSize>(face_w) * face_h * 4u;
-  const vk::DeviceSize total_size = face_size * 6u;
-
-  vk::ImageCreateInfo img_ci{};
-  img_ci.flags = vk::ImageCreateFlagBits::eCubeCompatible;
-  img_ci.imageType = vk::ImageType::e2D;
-  img_ci.format = vk::Format::eR8G8B8A8Unorm;
-  img_ci.extent = vk::Extent3D{face_w, face_h, 1u};
-  img_ci.mipLevels = mip_levels;
-  img_ci.arrayLayers = 6u;
-  img_ci.samples = vk::SampleCountFlagBits::e1;
-  img_ci.tiling = vk::ImageTiling::eOptimal;
-  img_ci.usage = vk::ImageUsageFlagBits::eTransferDst |
-                 vk::ImageUsageFlagBits::eTransferSrc |
-                 vk::ImageUsageFlagBits::eSampled;
-  img_ci.initialLayout = vk::ImageLayout::eUndefined;
-
-  vma::AllocationCreateInfo img_ai{};
-  img_ai.usage = vma::MemoryUsage::eAutoPreferDevice;
-  auto [img, alloc] = allocator_.createImageUnique(img_ci, img_ai);
-
-  vk::ImageViewCreateInfo view_ci{};
-  view_ci.image = img.get();
-  view_ci.viewType = vk::ImageViewType::eCube;
-  view_ci.format = vk::Format::eR8G8B8A8Unorm;
-  view_ci.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0u, mip_levels, 0u, 6u};
-  auto view = device_.createImageViewUnique(view_ci);
-
-  vk::BufferCreateInfo buf_ci{};
-  buf_ci.size = total_size;
-  buf_ci.usage = vk::BufferUsageFlagBits::eTransferSrc;
-  vma::AllocationCreateInfo buf_ai{};
-  buf_ai.usage = vma::MemoryUsage::eAuto;
-  buf_ai.flags = vma::AllocationCreateFlagBits::eHostAccessSequentialWrite |
-                 vma::AllocationCreateFlagBits::eMapped;
-  vma::AllocationInfo mapped{};
-  auto [sbuf, salloc] = allocator_.createBufferUnique(buf_ci, buf_ai, &mapped);
-  auto *dst = static_cast<std::uint8_t *>(mapped.pMappedData);
-  for (int face = 0; face < 6; ++face) {
-    std::memcpy(dst + static_cast<std::size_t>(face) * face_size,
-                face_pixels[face].data(), static_cast<std::size_t>(face_size));
-  }
-  allocator_.flushAllocation(salloc.get(), 0, total_size);
-
-  out.image = std::move(img);
-  out.allocation = std::move(alloc);
-  out.view = std::move(view);
-  out.staging_buf = std::move(sbuf);
-  out.staging_alloc = std::move(salloc);
-  out.width = face_w;
-  out.height = face_h;
-  out.mip_levels = mip_levels;
-  out.has_staging = true;
+  out.texture = device_->create_texture({
+      .extent = {face_w, face_h},
+      .format = single_channel ? rhi::PixelFormat::R8Unorm : rhi::PixelFormat::RGBA8Unorm,
+      .mip_levels = 0,
+      .cube = true,
+      .swizzle = single_channel ? rhi::Swizzle::RRR1 : rhi::Swizzle::Identity,
+      .debug_name = "Gaia " + prefix,
+  });
+  out.staging = std::move(staging);
   out.uploaded = false;
   return true;
 }
 
-void GaiaVisualizer::upload_cubemap(vk::CommandBuffer cmd, CubemapTexture &tex) {
-  if (tex.uploaded || !tex.has_staging) return;
-
-  // Transition all 6 layers x all mip levels to TransferDstOptimal
-  vk::ImageMemoryBarrier to_dst{};
-  to_dst.oldLayout = vk::ImageLayout::eUndefined;
-  to_dst.newLayout = vk::ImageLayout::eTransferDstOptimal;
-  to_dst.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
-  to_dst.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
-  to_dst.image = tex.image.get();
-  to_dst.subresourceRange = {vk::ImageAspectFlagBits::eColor, 0u, tex.mip_levels, 0u, 6u};
-  to_dst.srcAccessMask = {};
-  to_dst.dstAccessMask = vk::AccessFlagBits::eTransferWrite;
-  cmd.pipelineBarrier(vk::PipelineStageFlagBits::eTopOfPipe,
-                      vk::PipelineStageFlagBits::eTransfer,
-                      {}, nullptr, nullptr, to_dst);
-
-  // Copy mip 0 for all 6 faces
-  const vk::DeviceSize face_bytes = static_cast<vk::DeviceSize>(tex.width) * tex.height * 4u;
-  std::array<vk::BufferImageCopy, 6> copies{};
-  for (std::uint32_t face = 0; face < 6; ++face) {
-    copies[face].bufferOffset = face_bytes * face;
-    copies[face].imageSubresource = {vk::ImageAspectFlagBits::eColor, 0u, face, 1u};
-    copies[face].imageExtent = vk::Extent3D{tex.width, tex.height, 1u};
-  }
-  cmd.copyBufferToImage(tex.staging_buf.get(), tex.image.get(),
-                        vk::ImageLayout::eTransferDstOptimal, copies);
-
-  // Generate mipmaps across all 6 faces via vkCmdBlitImage for silky anti-aliased continents
-  std::int32_t mip_w = static_cast<std::int32_t>(tex.width);
-  std::int32_t mip_h = static_cast<std::int32_t>(tex.height);
-  for (std::uint32_t mip = 1; mip < tex.mip_levels; ++mip) {
-    vk::ImageMemoryBarrier to_src{};
-    to_src.oldLayout = vk::ImageLayout::eTransferDstOptimal;
-    to_src.newLayout = vk::ImageLayout::eTransferSrcOptimal;
-    to_src.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
-    to_src.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
-    to_src.image = tex.image.get();
-    to_src.subresourceRange = {vk::ImageAspectFlagBits::eColor, mip - 1u, 1u, 0u, 6u};
-    to_src.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
-    to_src.dstAccessMask = vk::AccessFlagBits::eTransferRead;
-    cmd.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
-                        vk::PipelineStageFlagBits::eTransfer,
-                        {}, nullptr, nullptr, to_src);
-
-    const std::int32_t next_w = std::max(1, mip_w / 2);
-    const std::int32_t next_h = std::max(1, mip_h / 2);
-    vk::ImageBlit blit{};
-    blit.srcOffsets[0] = vk::Offset3D{0, 0, 0};
-    blit.srcOffsets[1] = vk::Offset3D{mip_w, mip_h, 1};
-    blit.srcSubresource = {vk::ImageAspectFlagBits::eColor, mip - 1u, 0u, 6u};
-    blit.dstOffsets[0] = vk::Offset3D{0, 0, 0};
-    blit.dstOffsets[1] = vk::Offset3D{next_w, next_h, 1};
-    blit.dstSubresource = {vk::ImageAspectFlagBits::eColor, mip, 0u, 6u};
-    cmd.blitImage(tex.image.get(), vk::ImageLayout::eTransferSrcOptimal,
-                  tex.image.get(), vk::ImageLayout::eTransferDstOptimal,
-                  blit, vk::Filter::eLinear);
-
-    vk::ImageMemoryBarrier to_read{};
-    to_read.oldLayout = vk::ImageLayout::eTransferSrcOptimal;
-    to_read.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
-    to_read.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
-    to_read.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
-    to_read.image = tex.image.get();
-    to_read.subresourceRange = {vk::ImageAspectFlagBits::eColor, mip - 1u, 1u, 0u, 6u};
-    to_read.srcAccessMask = vk::AccessFlagBits::eTransferRead;
-    to_read.dstAccessMask = vk::AccessFlagBits::eShaderRead;
-    cmd.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
-                        vk::PipelineStageFlagBits::eFragmentShader,
-                        {}, nullptr, nullptr, to_read);
-
-    mip_w = next_w;
-    mip_h = next_h;
-  }
-
-  // Transition final mip to ShaderReadOnlyOptimal
-  vk::ImageMemoryBarrier last_read{};
-  last_read.oldLayout = vk::ImageLayout::eTransferDstOptimal;
-  last_read.newLayout = vk::ImageLayout::eShaderReadOnlyOptimal;
-  last_read.srcQueueFamilyIndex = vk::QueueFamilyIgnored;
-  last_read.dstQueueFamilyIndex = vk::QueueFamilyIgnored;
-  last_read.image = tex.image.get();
-  last_read.subresourceRange = {vk::ImageAspectFlagBits::eColor, tex.mip_levels - 1u, 1u, 0u, 6u};
-  last_read.srcAccessMask = vk::AccessFlagBits::eTransferWrite;
-  last_read.dstAccessMask = vk::AccessFlagBits::eShaderRead;
-  cmd.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,
-                      vk::PipelineStageFlagBits::eFragmentShader,
-                      {}, nullptr, nullptr, last_read);
-
-  tex.uploaded = true;
-}
-
-void GaiaVisualizer::preload(const std::vector<vk::RenderPass> &render_passes,
-                             vk::SampleCountFlagBits sample_count,
-                             vk::PipelineCache pipeline_cache) {
-  if (render_passes.empty()) return;
+void GaiaVisualizer::preload(std::span<const auroreengine::rhi::PassRef> passes) {
+  namespace rhi = auroreengine::rhi;
+  if (passes.empty()) return;
 
   if (!textures_ready_) {
-    if (!load_cubemap_from_disk("ground", ground_) ||
-        !load_cubemap_from_disk("clouds", clouds_) ||
-        !load_cubemap_from_disk("specular", specular_)) {
+    if (!load_cubemap_from_disk("ground", ground_, false) ||
+        !load_cubemap_from_disk("clouds", clouds_, true) ||
+        !load_cubemap_from_disk("specular", specular_, true)) {
       spdlog::warn("GaiaVisualizer: cubemap textures not found in {}", asset_dir_.string());
       textures_ready_ = false;
       return;
     }
-
-    vk::SamplerCreateInfo samp_ci{};
-    samp_ci.magFilter = vk::Filter::eLinear;
-    samp_ci.minFilter = vk::Filter::eLinear;
-    samp_ci.mipmapMode = vk::SamplerMipmapMode::eLinear;
-    samp_ci.addressModeU = vk::SamplerAddressMode::eClampToEdge;
-    samp_ci.addressModeV = vk::SamplerAddressMode::eClampToEdge;
-    samp_ci.addressModeW = vk::SamplerAddressMode::eClampToEdge;
-    samp_ci.maxLod = 12.0F;
-    cubemap_sampler_ = device_.createSamplerUnique(samp_ci);
-
-    std::array<vk::DescriptorSetLayoutBinding, 3> bindings{};
-    for (std::uint32_t i = 0; i < 3; ++i) {
-      bindings[i] = {i, vk::DescriptorType::eCombinedImageSampler, 1u,
-                     vk::ShaderStageFlagBits::eFragment};
+    if (!cubemap_sampler_) {
+      auto desc = rhi::SamplerDesc::linear_clamp();
+      desc.max_lod = 12.0F;
+      cubemap_sampler_ = device_->create_sampler(desc);
     }
-    dsl_ = device_.createDescriptorSetLayoutUnique({{}, bindings});
-
-    vk::PushConstantRange pcr{vk::ShaderStageFlagBits::eFragment, 0u, sizeof(PushConstants)};
-    pipeline_layout_ = device_.createPipelineLayoutUnique({{}, 1u, &dsl_.get(), 1u, &pcr});
-
-    vk::DescriptorPoolSize pool_size{vk::DescriptorType::eCombinedImageSampler, 3u};
-    pool_ = device_.createDescriptorPoolUnique({{}, 1u, 1u, &pool_size});
-    descriptor_set_ = device_.allocateDescriptorSets({pool_.get(), 1u, &dsl_.get()})[0];
-
-    std::array<vk::DescriptorImageInfo, 3> img_infos{{
-        {cubemap_sampler_.get(), ground_.view.get(), vk::ImageLayout::eShaderReadOnlyOptimal},
-        {cubemap_sampler_.get(), clouds_.view.get(), vk::ImageLayout::eShaderReadOnlyOptimal},
-        {cubemap_sampler_.get(), specular_.view.get(), vk::ImageLayout::eShaderReadOnlyOptimal},
-    }};
-    std::array<vk::WriteDescriptorSet, 3> writes{};
-    for (std::uint32_t i = 0; i < 3; ++i) {
-      writes[i] = {descriptor_set_, i, 0u, 1u, vk::DescriptorType::eCombinedImageSampler,
-                   &img_infos[i]};
-    }
-    device_.updateDescriptorSets(writes, {});
     textures_ready_ = true;
   }
 
-  auto vert_mod = device_.createShaderModuleUnique({{}, kGaiaVertSpv});
-  auto frag_mod = device_.createShaderModuleUnique({{}, kGaiaFragSpv});
-
-  std::array<vk::PipelineShaderStageCreateInfo, 2> stages{{
-      {{}, vk::ShaderStageFlagBits::eVertex, vert_mod.get(), "main"},
-      {{}, vk::ShaderStageFlagBits::eFragment, frag_mod.get(), "main"},
-  }};
-  vk::PipelineVertexInputStateCreateInfo vi{};
-  vk::PipelineInputAssemblyStateCreateInfo ia{{}, vk::PrimitiveTopology::eTriangleList};
-  vk::PipelineViewportStateCreateInfo vp{{}, 1u, nullptr, 1u, nullptr};
-  vk::PipelineRasterizationStateCreateInfo rast{};
-  rast.polygonMode = vk::PolygonMode::eFill;
-  rast.cullMode = vk::CullModeFlagBits::eNone;
-  rast.frontFace = vk::FrontFace::eCounterClockwise;
-  rast.lineWidth = 1.0F;
-  vk::PipelineMultisampleStateCreateInfo ms{{}, sample_count};
-  vk::PipelineDepthStencilStateCreateInfo ds{};
-  vk::PipelineColorBlendAttachmentState cba{};
-  cba.blendEnable = true;
-  cba.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
-  cba.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
-  cba.colorBlendOp = vk::BlendOp::eAdd;
-  cba.srcAlphaBlendFactor = vk::BlendFactor::eOne;
-  cba.dstAlphaBlendFactor = vk::BlendFactor::eZero;
-  cba.alphaBlendOp = vk::BlendOp::eAdd;
-  cba.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                       vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
-  vk::PipelineColorBlendStateCreateInfo cb{{}, false, vk::LogicOp::eCopy, 1u, &cba};
-  std::array<vk::DynamicState, 2> dyn_states{vk::DynamicState::eViewport, vk::DynamicState::eScissor};
-  vk::PipelineDynamicStateCreateInfo dyn{{}, dyn_states};
-
-  pipelines_.clear();
-  for (auto rp : render_passes) {
-    vk::GraphicsPipelineCreateInfo gp{};
-    gp.stageCount = static_cast<std::uint32_t>(stages.size());
-    gp.pStages = stages.data();
-    gp.pVertexInputState = &vi;
-    gp.pInputAssemblyState = &ia;
-    gp.pViewportState = &vp;
-    gp.pRasterizationState = &rast;
-    gp.pMultisampleState = &ms;
-    gp.pDepthStencilState = &ds;
-    gp.pColorBlendState = &cb;
-    gp.pDynamicState = &dyn;
-    gp.layout = pipeline_layout_.get();
-    gp.renderPass = rp;
-    auto res = device_.createGraphicsPipelineUnique(pipeline_cache, gp);
-    if (res.result != vk::Result::eSuccess) {
-      throw std::runtime_error("Failed to create GaiaVisualizer graphics pipeline");
-    }
-    pipelines_.emplace(rp, std::move(res.value));
+  if (!pipeline_) {
+    rhi::PipelineDesc desc{
+        .vertex = {.spirv = kGaiaVertSpv},
+        .fragment = {.spirv = kGaiaFragSpv},
+        .push_constant_size = sizeof(PushConstants),
+        .push_constant_stages = rhi::ShaderStage::Fragment,
+        .blend = {true, rhi::BlendFactor::SrcAlpha, rhi::BlendFactor::OneMinusSrcAlpha, rhi::BlendOp::Add,
+                  rhi::BlendFactor::One, rhi::BlendFactor::Zero, rhi::BlendOp::Add},
+        .debug_name = "OpenXMB Gaia Earth",
+    };
+    for (std::uint32_t i = 0; i < 3; ++i)
+      desc.bindings.push_back({.binding = i, .type = rhi::BindingType::Texture, .stages = rhi::ShaderStage::Fragment});
+    pipeline_ = device_->create_pipeline(std::move(desc));
   }
-  ready_ = true;
+  pipeline_.prepare(passes);
 }
 
-void GaiaVisualizer::ensure_uploaded(vk::CommandBuffer cmd) {
+void GaiaVisualizer::ensure_uploaded(auroreengine::rhi::CommandList &cmd) {
   if (!textures_ready_) return;
-  const bool had_pending = (ground_.has_staging && !ground_.uploaded) ||
-                           (clouds_.has_staging && !clouds_.uploaded) ||
-                           (specular_.has_staging && !specular_.uploaded);
-  upload_cubemap(cmd, ground_);
-  upload_cubemap(cmd, clouds_);
-  upload_cubemap(cmd, specular_);
+  const auto upload = [&cmd](CubemapTexture &t) {
+    if (t.uploaded || !t.staging) return false;
+    const auto e = t.texture.extent();
+    const std::size_t face_bytes = static_cast<std::size_t>(e.width) * e.height *
+                                   auroreengine::rhi::bytes_per_pixel(t.texture.format());
+    std::array<auroreengine::rhi::TextureUpload, 6> faces{};
+    for (std::uint32_t face = 0; face < 6; ++face)
+      faces[face] = {.buffer_offset = face_bytes * face, .layer = face};
+    cmd.upload(t.texture, t.staging, faces, true);
+    t.uploaded = true;
+    return true;
+  };
+  bool had_pending = upload(ground_);
+  had_pending = upload(clouds_) || had_pending;
+  had_pending = upload(specular_) || had_pending;
   if (had_pending) {
     // Wait a few frames so all in-flight command buffers finish reading the
     // staging buffers before freeing ~72 MiB of host-mapped memory.
@@ -517,11 +320,7 @@ void GaiaVisualizer::ensure_uploaded(vk::CommandBuffer cmd) {
   } else if (staging_retire_countdown_ > 0) {
     --staging_retire_countdown_;
     if (staging_retire_countdown_ == 0) {
-      auto release_staging = [](CubemapTexture &t) {
-        t.staging_buf.reset();
-        t.staging_alloc.reset();
-        t.has_staging = false;
-      };
+      auto release_staging = [](CubemapTexture &t) { t.staging.reset(); };
       release_staging(ground_);
       release_staging(clouds_);
       release_staging(specular_);
@@ -529,18 +328,41 @@ void GaiaVisualizer::ensure_uploaded(vk::CommandBuffer cmd) {
   }
 }
 
-void GaiaVisualizer::render(vk::CommandBuffer cmd, vk::RenderPass render_pass,
-                            const GaiaRenderInput &input) {
+void GaiaVisualizer::unload(auroreengine::window *win) {
+  if (!textures_ready_) return;
+  struct RetiredCubemaps {
+    CubemapTexture ground, clouds, specular;
+  };
+  auto retired = std::make_shared<RetiredCubemaps>();
+  retired->ground = std::move(ground_);
+  retired->clouds = std::move(clouds_);
+  retired->specular = std::move(specular_);
+  textures_ready_ = false;
+  staging_retire_countdown_ = 0;
+  if (win) {
+    win->retire_after_flight(std::move(retired));
+  }
+}
+
+void GaiaVisualizer::bind_and_draw(auroreengine::rhi::CommandList &cmd, const PushConstants &pc) {
+  cmd.bind_pipeline(pipeline_);
+  cmd.bind_texture(0, ground_.texture.ref(), cubemap_sampler_);
+  cmd.bind_texture(1, clouds_.texture.ref(), cubemap_sampler_);
+  cmd.bind_texture(2, specular_.texture.ref(), cubemap_sampler_);
+  cmd.push_constants(pc);
+  cmd.draw(3);
+}
+
+void GaiaVisualizer::render(auroreengine::rhi::CommandList &cmd, const GaiaRenderInput &input) {
   if (!ready()) return;
-  auto it = pipelines_.find(render_pass);
-  if (it == pipelines_.end()) return;
+  const auto extent = cmd.extent();
 
   const float t = static_cast<float>(input.time_seconds);
   const float aspect_ratio =
-      static_cast<float>(std::max(1u, input.extent.width)) /
-      static_cast<float>(std::max(1u, input.extent.height));
+      static_cast<float>(std::max(1u, extent.width)) /
+      static_cast<float>(std::max(1u, extent.height));
   if (input.geo) {
-    render_geo(cmd, it->second.get(), input, *input.geo, t, aspect_ratio);
+    render_geo(cmd, input, *input.geo, t, aspect_ratio);
     return;
   }
   const int idx = ((input.preset_index % preset_count) + preset_count) % preset_count;
@@ -574,9 +396,7 @@ void GaiaVisualizer::render(vk::CommandBuffer cmd, vk::RenderPass render_pass,
   const float sun_drift = std::sin(t * 0.018F) * 0.12F;
   Vec3 sun_dir = vnorm(rot_y(preset.sun_dir, sun_drift));
 
-  const float aspect =
-      static_cast<float>(std::max(1u, input.extent.width)) /
-      static_cast<float>(std::max(1u, input.extent.height));
+  const float aspect = aspect_ratio;
   constexpr float kDegToRad = 3.14159265359F / 180.0F;
   const float tan_half_fov = std::tan(preset.fovy_deg * 0.5F * kDegToRad);
 
@@ -593,16 +413,10 @@ void GaiaVisualizer::render(vk::CommandBuffer cmd, vk::RenderPass render_pass,
   };
   pc.atm_params = {0.86F * std::max(input.exposure_scale, 0.0F), preset.glare_boost, 1.05F,
                    std::clamp(input.fade_alpha, 0.0F, 1.0F)};
-
-  cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, it->second.get());
-  cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_.get(),
-                         0u, descriptor_set_, {});
-  cmd.pushConstants(pipeline_layout_.get(), vk::ShaderStageFlagBits::eFragment,
-                    0u, sizeof(PushConstants), &pc);
-  cmd.draw(3u, 1u, 0u, 0u);
+  bind_and_draw(cmd, pc);
 }
 
-void GaiaVisualizer::render_geo(vk::CommandBuffer cmd, vk::Pipeline pipeline,
+void GaiaVisualizer::render_geo(auroreengine::rhi::CommandList &cmd,
                                 const GaiaRenderInput &input, const GaiaGeoView &geo,
                                 float t, float aspect) {
   constexpr float kFovyDegrees = 40.0F;
@@ -634,13 +448,7 @@ void GaiaVisualizer::render_geo(vk::CommandBuffer cmd, vk::Pipeline pipeline,
   pc.audio_spin = {0.0F, 0.0F, 0.0F, 0.0F};
   pc.atm_params = {0.86F * std::max(input.exposure_scale, 0.0F), 1.0F, 1.05F,
                    std::clamp(input.fade_alpha, 0.0F, 1.0F)};
-
-  cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, pipeline);
-  cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_.get(),
-                         0u, descriptor_set_, {});
-  cmd.pushConstants(pipeline_layout_.get(), vk::ShaderStageFlagBits::eFragment,
-                    0u, sizeof(PushConstants), &pc);
-  cmd.draw(3u, 1u, 0u, 0u);
+  bind_and_draw(cmd, pc);
 }
 
 } // namespace openxmb::xmb

@@ -20,7 +20,6 @@ module;
 export module openxmb.app:about;
 import auroreengine;
 import glm;
-import vulkan_hpp;
 import openxmb.config;
 import :component;
 import :main;
@@ -61,13 +60,11 @@ std::vector<std::pair<std::string,std::string>> hardware(shell* shell) {
     rows.emplace_back("Operating System",SDL_GetPlatform());
     std::ifstream cpu("/proc/cpuinfo");std::string line;while(std::getline(cpu,line))if(line.starts_with("model name")) {rows.emplace_back("Processor",line.substr(line.find(':')+2));break;}
 #endif
-    const auto gpu=shell->get_window()->physicalDevice.getProperties();
-    rows.emplace_back("Graphics Processor",gpu.deviceName.data());
-    const auto heaps=shell->get_window()->physicalDevice.getMemoryProperties();std::uint64_t local=0;
-    for(unsigned i=0;i<heaps.memoryHeapCount;++i) if(heaps.memoryHeaps[i].flags&vk::MemoryHeapFlagBits::eDeviceLocal) local+=heaps.memoryHeaps[i].size;
-    rows.emplace_back(gpu.deviceType==vk::PhysicalDeviceType::eDiscreteGpu?"Dedicated Graphics Memory":"GPU Local Memory",decimal(local/1073741824.0)+" GiB");
-    rows.emplace_back("Graphics Driver",std::to_string(gpu.driverVersion));
-    rows.emplace_back("Vulkan",std::to_string((gpu.apiVersion>>22))+"."+std::to_string(((gpu.apiVersion>>12)&1023))+"."+std::to_string((gpu.apiVersion&4095)));
+    const auto gpu=shell->get_window()->graphics_device();
+    rows.emplace_back("Graphics Processor",gpu.name);
+    rows.emplace_back(gpu.discrete?"Dedicated Graphics Memory":"GPU Local Memory",decimal(static_cast<double>(gpu.local_memory_bytes)/1073741824.0)+" GiB");
+    rows.emplace_back("Graphics Driver",std::to_string(gpu.driver_version_code));
+    rows.emplace_back(gpu.backend,gpu.api_version);
     return rows;
 }
 std::string license_text() {

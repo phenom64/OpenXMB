@@ -1,8 +1,8 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-layout(std430,set=0,binding=0) readonly buffer WaveData {
+// The sampler's 16 setting rows; std140 matches the host vec4 rows.
+layout(std140, set=0, binding=0) uniform WaveData {
     vec4 settings[16];
-    float control[];
 } wave;
 layout(push_constant) uniform Push {
     vec4 tint;

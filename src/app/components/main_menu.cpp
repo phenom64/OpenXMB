@@ -51,8 +51,6 @@ import sdl2;
 import spdlog;
 import i18n;
 import glm;
-import vulkan_hpp;
-import vma;
 import auroreengine;
 import openxmb.xmb.root_scene;
 import openxmb.xmb.firmware_glass_icon_renderer;
@@ -711,7 +709,7 @@ void main_menu::prepare_icons() {
     for(auto& value : menus) value->prepare_icons();
 }
 
-void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengine::resource_loader& loader) {
+void main_menu::preload(auroreengine::resource_loader& loader) {
     using ::menu::make_simple;
     using ::menu::make_simple_of;
 
@@ -880,24 +878,33 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
         if(auto created = openxmb::xmb::SettingsCatalogController::create(*settings_catalog); created) {
             settings_controller.emplace(std::move(*created.controller));
             std::unordered_set<std::string> loaded_icon_refs;
+            std::map<std::filesystem::path, std::shared_ptr<auroreengine::texture>> icon_by_path;
+            std::map<std::filesystem::path, std::shared_ptr<auroreengine::texture>> glass_by_path;
             for(const auto& [node_id, node] : settings_catalog->nodes) {
                 (void)node_id;
                 if(node.icon_ref.empty() || !loaded_icon_refs.insert(node.icon_ref).second) {
                     continue;
                 }
-                auto texture = std::make_unique<auroreengine::texture>(device, allocator);
                 const auto path = config::CONFIG.resolve_icon(resolve_compat_icon_ref(asset_directory, node.icon_ref)
                     .value_or(asset_directory / "icons/icon_category_settings.png"));
                 try {
-                    loader.loadTexture(texture.get(), path);
-                    std::unique_ptr<auroreengine::texture> glass_texture;
+                    auto& shared_tex = icon_by_path[path];
+                    if(!shared_tex) {
+                        shared_tex = std::make_shared<auroreengine::texture>(loader.make_texture());
+                        loader.loadTexture(shared_tex.get(), path);
+                    }
+                    std::shared_ptr<auroreengine::texture> glass_texture;
                     if(const auto normal_map = menu::xmb_web_normal_map_for_icon(path)) {
-                        glass_texture = std::make_unique<auroreengine::texture>(device,allocator,vk::ImageUsageFlagBits::eSampled,vk::Format::eR8G8B8A8Unorm);
-                        loader.loadTexture(glass_texture.get(), *normal_map);
+                        auto& shared_glass = glass_by_path[*normal_map];
+                        if(!shared_glass) {
+                            shared_glass = std::make_shared<auroreengine::texture>(loader.make_texture(auroreengine::texture_encoding::linear));
+                            loader.loadTexture(shared_glass.get(), *normal_map);
+                        }
+                        glass_texture = shared_glass;
                     }
                     settings_icon_textures.push_back({
                         .semantic_id = node.icon_ref,
-                        .texture = std::move(texture),
+                        .texture = shared_tex,
                         .glass_texture = std::move(glass_texture),
                     });
                 } catch(const std::exception& error) {

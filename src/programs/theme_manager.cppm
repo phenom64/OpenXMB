@@ -230,7 +230,7 @@ private:
     }
     auto& item = textures_[path];
     if (!item.texture) {
-      item.texture = std::make_shared<auroreengine::texture>(loader_.getDevice(), loader_.getAllocator());
+      item.texture = std::make_shared<auroreengine::texture>(loader_.make_texture());
       item.ready = loader_.loadTexture(item.texture.get(), path);
     }
     item.used = ++texture_use_;
@@ -238,7 +238,7 @@ private:
   }
   void draw_image(auroreengine::gui_renderer& renderer, const std::filesystem::path& path, float x, float y, float width, float height, float opacity = 1.0F) {
     const auto texture = preview_texture(path);
-    if (texture && texture->loaded) renderer.draw_image(texture->imageView.get(), x, y, width * renderer.aspect_ratio, height, {1.0F, 1.0F, 1.0F, opacity});
+    if (texture && texture->loaded) renderer.draw_image(auroreengine::rhi::texture_ref(*texture), x, y, width * renderer.aspect_ratio, height, {1.0F, 1.0F, 1.0F, opacity});
   }
   auroreengine::resource_loader& loader_;
   std::shared_ptr<openxmb::themes::ThemeLibrary> library_;

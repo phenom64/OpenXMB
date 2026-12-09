@@ -60,9 +60,9 @@ class notice_phase final:public auroreengine::phase {
 public:
     notice_phase(auroreengine::window* window,const std::string& font):phase(window),
         icon(device,allocator,16,16),
-        image(device,{595,97},window->gpuFeatures),
-        text(font,32,device,allocator,{595,97},window->gpuFeatures),
-        shape(device,allocator,{595,97},window->gpuFeatures){image.setAllocator(allocator);}
+        image(window->rhi(),{595,97}),
+        text(font,32,window->rhi(),{595,97}),
+        shape(window->rhi(),{595,97}){image.set_mesh_batching(true);}
     ~notice_phase()override{try{win->waitIdle();}catch(...) {}}
     void preload()override{
         phase::preload();
@@ -74,11 +74,11 @@ public:
             vk::SubpassDependency(vk::SubpassExternal,0,vk::PipelineStageFlagBits::eTopOfPipe,vk::PipelineStageFlagBits::eColorAttachmentOutput,{},vk::AccessFlagBits::eColorAttachmentWrite),
             vk::SubpassDependency(0,vk::SubpassExternal,vk::PipelineStageFlagBits::eColorAttachmentOutput,vk::PipelineStageFlagBits::eTransfer,vk::AccessFlagBits::eColorAttachmentWrite,vk::AccessFlagBits::eTransferRead)};
         pass=device.createRenderPassUnique(vk::RenderPassCreateInfo({},color,subpass,dependencies));
-        image.preload({pass.get()},vk::SampleCountFlagBits::e1);shape.preload({pass.get()},vk::SampleCountFlagBits::e1);
+        passes={auroreengine::rhi::interop::wrap_pass(pass.get(),vk::SampleCountFlagBits::e1)};image.preload(passes);shape.preload(passes);
         // Mirrors the shell's resident atlas range; fixture strings are preloaded
         // so first-frame glyph staging timing is outside this test.
         text.set_preload_texts({std::string(fixture_label),std::string(fixture_grade),std::string(fixture_title),std::string(fixture_long_title),"\xE2\x80\xA6"});
-        add_task(text.preload(loader,{pass.get()},vk::SampleCountFlagBits::e1,{},nullptr,0x20,0x1ff));
+        add_task(text.preload(loader,passes,nullptr,0x20,0x1ff));
         // Fixture trophy icon: opaque pure blue, distinct from text and grade ink.
         add_task(loader->loadTexture(&icon,auroreengine::LoaderFunction{[](std::uint8_t* output,std::size_t size){
             require(size>=16*16*4,"icon upload capacity");
@@ -101,19 +101,19 @@ public:
         const auto& fixture=cases.at(completed);
         auto command=commandBuffers.at(frame);command.begin(vk::CommandBufferBeginInfo());
         require(text.get_atlas()==atlas&&atlas->image==atlas_image,"target resize discarded the resident font atlas");
-        text.stage_glyphs(command);
+        {auto glyphs=auroreengine::rhi::interop::wrap_commands(win->rhi(),command);text.stage_glyphs(glyphs);}
         const vk::ClearValue clear(vk::ClearColorValue(std::array<float,4>{0,0,0,0}));
         command.beginRenderPass(vk::RenderPassBeginInfo(pass.get(),framebuffer.get(),vk::Rect2D({0,0},extent),clear),vk::SubpassContents::eInline);
         // As the shell sets before render_gui.
         command.setViewport(0,vk::Viewport(0,0,static_cast<float>(extent.width),static_cast<float>(extent.height),0,1));command.setScissor(0,vk::Rect2D({0,0},extent));
         {
-            auroreengine::gui_renderer gui(command,frame,pass.get(),extent,&text,&image,&shape);
+            auroreengine::gui_renderer gui(auroreengine::rhi::interop::wrap_commands(win->rhi(),command,auroreengine::rhi::interop::wrap_pass(pass.get(),vk::SampleCountFlagBits::e1),extent),frame,{extent.width,extent.height},&text,&image,&shape);
             const app::trophy_notice_view::Notice<auroreengine::texture,glm::vec4> notice{fixture_label,fixture.grade,
                 glm::vec4(fixture_gold[0],fixture_gold[1],fixture_gold[2],fixture.alpha),fixture.title,fixture.art_slot,fixture.art_ready?&icon:nullptr};
             // The passive host's call: its framebuffer is exactly the banner.
             app::trophy_notice_view::draw(gui,notice,fixture.alpha,0,0,static_cast<float>(extent.width),static_cast<float>(extent.height),scale);
         }
-        command.endRenderPass();image.finish(frame);text.finish(frame);shape.finish(frame);
+        command.endRenderPass();
         const vk::BufferImageCopy copy(0,0,0,vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor,0,0,1),{},vk::Extent3D(extent.width,extent.height,1));
         command.copyImageToBuffer(target->image,vk::ImageLayout::eTransferSrcOptimal,readback.get(),copy);
         command.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer,vk::PipelineStageFlagBits::eHost,{},{},vk::BufferMemoryBarrier(vk::AccessFlagBits::eTransferWrite,vk::AccessFlagBits::eHostRead,vk::QueueFamilyIgnored,vk::QueueFamilyIgnored,readback.get(),0,vk::WholeSize),{});
@@ -142,8 +142,7 @@ private:
         mapping=std::make_unique<vma::MemoryMapping>(allocator,readback_memory.get());
         // Same retained renderers as the shell's swapchain recreation.
         const auto cache=text.textCacheStatistics();
-        text.set_target_extent(extent);image.set_target_extent(extent);shape.set_target_extent(extent);
-        text.prepare(static_cast<int>(slots));image.prepare(static_cast<int>(slots));shape.prepare(static_cast<int>(slots));
+        text.set_target_extent({extent.width,extent.height});image.set_target_extent({extent.width,extent.height});shape.set_target_extent({extent.width,extent.height});
         const auto retained=text.textCacheStatistics();
         require(cache.entries==retained.entries&&cache.glyphs==retained.glyphs,"target resize discarded the shaped-text cache");
     }
@@ -224,7 +223,7 @@ private:
             <<" grade="<<result.gold.count<<" passed\n";
     }
     auroreengine::texture icon;auroreengine::image_renderer image;auroreengine::font_renderer text;auroreengine::simple_renderer shape;
-    vk::UniqueRenderPass pass;std::unique_ptr<auroreengine::texture> target;vk::UniqueFramebuffer framebuffer;
+    std::vector<auroreengine::rhi::PassRef> passes;vk::UniqueRenderPass pass;std::unique_ptr<auroreengine::texture> target;vk::UniqueFramebuffer framebuffer;
     vma::UniqueBuffer readback;vma::UniqueAllocation readback_memory;std::unique_ptr<vma::MemoryMapping> mapping;
     std::vector<vk::Image> window_images;vk::Extent2D extent{};float scale{1};unsigned slots{},configured{};
     const auroreengine::texture* atlas{};vk::Image atlas_image{};std::vector<Result> results;
@@ -234,7 +233,7 @@ private:
 int main(int argc,char** argv)try{
     require(argc==2,"Supply the packaged Play-Regular.ttf path");
     auroreengine::window_config config;config.name="openxmb-trophy-notice-render";config.headless=true;config.width=32;config.height=32;
-    config.headless_frames=cases.size();config.headless_output_dir.clear();config.sampleCount=vk::SampleCountFlagBits::e1;
+    config.headless_frames=cases.size();config.headless_output_dir.clear();config.sampleCount=auroreengine::rhi::SampleCount::e1;
     auroreengine::window window{config};window.init();auto* phase=new notice_phase(&window,argv[1]);window.set_phase(phase);window.loop();window.waitIdle();
     require(phase->completed==cases.size(),"fixture did not render every banner case");
     std::cout<<"Trophy notice banner GPU render passed\n";

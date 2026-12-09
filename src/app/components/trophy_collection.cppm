@@ -150,7 +150,7 @@ public:
     if(static_cast<std::size_t>(std::ranges::count_if(items_,[](const auto& item){return item.second.ready.valid();}))>=in_flight)return;
     entry item;item.used=frame_;std::error_code error;
     if(!fs::is_regular_file(path,error)||error)item.failed=true;
-    else try{item.image=std::make_shared<auroreengine::texture>(loader.getDevice(),loader.getAllocator());item.ready=loader.loadTexture(item.image.get(),path);}catch(...){item.image.reset();item.failed=true;}
+    else try{item.image=std::make_shared<auroreengine::texture>(loader.make_texture());item.ready=loader.loadTexture(item.image.get(),path);}catch(...){item.image.reset();item.failed=true;}
     items_.emplace(path,std::move(item));
   }
   [[nodiscard]] const auroreengine::texture* find(const fs::path& path) const {
@@ -166,7 +166,7 @@ public:
     for(auto it=items_.begin();it!=items_.end();++it)if(!it->second.ready.valid()&&it->second.used<frame_)stale.push_back(it);
     std::ranges::sort(stale,{},[](const auto& it){return it->second.used;});
     std::size_t excess=items_.size()-retain;bool idle=false;
-    for(const auto& it:stale){if(!excess)break;if(it->second.image&&!idle){if(window)window->waitIdle();else loader.getDevice().waitIdle();idle=true;}items_.erase(it);--excess;}
+    for(const auto& it:stale){if(!excess)break;if(it->second.image&&!idle){if(window)window->waitIdle();else loader.wait_idle();idle=true;}items_.erase(it);--excess;}
   }
 };
 }
@@ -316,7 +316,7 @@ public:
   ~trophy_collection() override {
     alive_->store(false);if(cancel_)cancel_->store(true);
     textures_.wait();
-    try{loader_.getDevice().waitIdle();}catch(...){}
+    try{loader_.wait_idle();}catch(...){}
   }
   [[nodiscard]] bool is_opaque() const override{return true;}
   [[nodiscard]] bool do_fade_out() const override{return true;}

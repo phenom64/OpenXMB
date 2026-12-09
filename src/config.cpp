@@ -741,16 +741,7 @@ void config::load_from_json() {
             
             if (render.contains("sample-count")) {
                 int sample_count = render["sample-count"].get<int>();
-                switch(sample_count) {
-                    case 1: setSampleCount(vk::SampleCountFlagBits::e1); break;
-                    case 2: setSampleCount(vk::SampleCountFlagBits::e2); break;
-                    case 4: setSampleCount(vk::SampleCountFlagBits::e4); break;
-                    case 8: setSampleCount(vk::SampleCountFlagBits::e8); break;
-                    case 16: setSampleCount(vk::SampleCountFlagBits::e16); break;
-                    case 32: setSampleCount(vk::SampleCountFlagBits::e32); break;
-                    case 64: setSampleCount(vk::SampleCountFlagBits::e64); break;
-                    default: setSampleCount(vk::SampleCountFlagBits::e4); break;
-                }
+                setSampleCount(sample_count);
             }
             
             if (render.contains("max-fps")) {
@@ -865,9 +856,9 @@ bool config::save_to_json() {
         config["controller"]["type"] = controllerType;
         
         // Render settings
-        config["render"]["sample-count"] = static_cast<int>(sampleCount);
+        config["render"]["sample-count"] = sampleCount;
         config["render"]["max-fps"] = maxFPS;
-        config["render"]["vsync"] = (preferredPresentMode == vk::PresentModeKHR::eFifoRelaxed);
+        config["render"]["vsync"] = vsync;
         config["render"]["show-fps"] = showFPS;
         config["render"]["show-mem"] = showMemory;
         config["render"]["icon-glass-refraction"] = iconGlassRefraction;
@@ -926,12 +917,13 @@ void config::resetThemeColourStrings() {
     themeMonthTimeColourStrings = build_month_time_colours(themeMonthColourStrings);
 }
 
-void config::setSampleCount(vk::SampleCountFlagBits count) {
+void config::setSampleCount(int count) {
+    count = count >= 8 ? 8 : count >= 4 ? 4 : count >= 2 ? 2 : count >= 1 ? 1 : 4;
     if(sampleCount == count) {
         return;
     }
     sampleCount = count;
-    notifyCallbacks("sample-count", std::to_string(static_cast<int>(count)));
+    notifyCallbacks("sample-count", std::to_string(count));
 }
 
 void config::setMaxFPS(double fps) {
@@ -1173,11 +1165,10 @@ void config::setLanguage(const std::string& lang) {
 }
 
 void config::setVSync(bool enabled) {
-    auto desired = enabled ? vk::PresentModeKHR::eFifoRelaxed : vk::PresentModeKHR::eMailbox;
-    if(preferredPresentMode == desired) {
+    if(vsync == enabled) {
         return;
     }
-    preferredPresentMode = desired;
+    vsync = enabled;
     notifyCallbacks("vsync", enabled ? "true" : "false");
 }
 

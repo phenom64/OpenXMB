@@ -22,6 +22,7 @@ module;
 
 #include <chrono>
 #include <cstdint>
+#include <span>
 #include <tuple>
 #include <vector>
 
@@ -32,8 +33,6 @@ import :shaders;
 
 import glm;
 import spdlog;
-import vulkan_hpp;
-import vma;
 
 namespace render {
 
@@ -84,120 +83,63 @@ export class wave_renderer {
         float speed = 0.78f;
         bool paused=false;
 
-        wave_renderer(vk::Device device, vma::Allocator allocator, vk::Extent2D frameSize) : device(device), allocator(allocator), frameSize(frameSize),
-            aspectRatio(static_cast<double>(frameSize.width)/frameSize.height) {}
+        explicit wave_renderer(auroreengine::rhi::Device& device) : device(&device) {}
         ~wave_renderer() = default;
 
-        void preload(const std::vector<vk::RenderPass>& renderPasses, vk::SampleCountFlagBits sampleCount, vk::PipelineCache pipelineCache = {})
+        void preload(std::span<const auroreengine::rhi::PassRef> passes)
         {
-            {
+            namespace rhi = auroreengine::rhi;
+            if(!pipeline) {
                 std::vector<glm::vec3> vertices;
                 std::vector<uint16_t> indices;
                 generate_grid(grid_quality, vertices, indices);
-                vertexCount = vertices.size();
                 indexCount = indices.size();
+                spdlog::debug("Grid made of {} vertices and {} indices", vertices.size(), indexCount);
 
-                spdlog::debug("Grid made of {} vertices and {} indices", vertexCount, indexCount);
+                vertexBuffer = device->create_buffer(vertices.size()*sizeof(vertices[0]), rhi::BufferUsage::Vertex,
+                    rhi::MemoryHint::CpuToGpuMapped, "Wave Renderer Vertices");
+                vertexBuffer.write(0, vertices.data(), vertices.size()*sizeof(vertices[0]));
+                indexBuffer = device->create_buffer(indices.size()*sizeof(indices[0]), rhi::BufferUsage::Index,
+                    rhi::MemoryHint::CpuToGpuMapped, "Wave Renderer Indices");
+                indexBuffer.write(0, indices.data(), indices.size()*sizeof(indices[0]));
 
-                {
-                    std::tie(vertexBuffer, vertexAllocation) = allocator.createBufferUnique(
-                        vk::BufferCreateInfo({}, vertices.size() * sizeof(vertices[0]), vk::BufferUsageFlagBits::eVertexBuffer),
-                        vma::AllocationCreateInfo({}, vma::MemoryUsage::eCpuToGpu));
-
-                    allocator.copyMemoryToAllocation(vertices.data(), vertexAllocation.get(), 0, vertices.size()*sizeof(glm::vec3));
-                    allocator.flushAllocation(vertexAllocation.get(), 0, vertices.size()*sizeof(glm::vec3));
-                }
-                {
-                    std::tie(indexBuffer, indexAllocation) = allocator.createBufferUnique(
-                        vk::BufferCreateInfo({}, indices.size() * sizeof(indices[0]), vk::BufferUsageFlagBits::eIndexBuffer),
-                        vma::AllocationCreateInfo({}, vma::MemoryUsage::eCpuToGpu));
-
-                    allocator.copyMemoryToAllocation(indices.data(), indexAllocation.get(), 0, indices.size()*sizeof(uint16_t));
-                    allocator.flushAllocation(indexAllocation.get(), 0, indices.size()*sizeof(uint16_t));
-                }
+                pipeline = device->create_pipeline({
+                    .vertex = shaders::wave_renderer::vert(),
+                    .fragment = shaders::wave_renderer::frag(),
+                    .vertex_bindings = {{.binding = 0, .stride = sizeof(glm::vec3)}},
+                    .vertex_attributes = {{.location = 0, .binding = 0, .format = rhi::VertexFormat::Float3}},
+                    .push_constant_size = sizeof(push_constants),
+                    .blend = {true, rhi::BlendFactor::One, rhi::BlendFactor::One, rhi::BlendOp::Add,
+                              rhi::BlendFactor::SrcAlpha, rhi::BlendFactor::OneMinusSrcAlpha, rhi::BlendOp::Add},
+                    .debug_name = "Wave Renderer Pipeline",
+                });
             }
-            {
-                vk::PushConstantRange range(vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment, 0, sizeof(push_constants));
-                vk::PipelineLayoutCreateInfo layout_info({}, {}, range);
-                pipelineLayout = device.createPipelineLayoutUnique(layout_info);
-            }
-            {
-                vk::VertexInputBindingDescription input_binding(0, sizeof(glm::vec3), vk::VertexInputRate::eVertex);
-                vk::VertexInputAttributeDescription input_attribute(0, 0, vk::Format::eR32G32B32Sfloat, 0);
-
-                vk::PipelineVertexInputStateCreateInfo vertex_input({}, input_binding, input_attribute);
-                vk::PipelineInputAssemblyStateCreateInfo input_assembly({}, vk::PrimitiveTopology::eTriangleList);
-                vk::PipelineTessellationStateCreateInfo tesselation({}, {});
-
-                vk::Viewport v{};
-                vk::Rect2D s{};
-                vk::PipelineViewportStateCreateInfo viewport({}, v, s);
-
-                vk::PipelineRasterizationStateCreateInfo rasterization({}, false, false, vk::PolygonMode::eFill, vk::CullModeFlagBits::eNone, vk::FrontFace::eCounterClockwise, false, 0.0f, 0.0f, 0.0f, 1.0f);
-                vk::PipelineMultisampleStateCreateInfo multisample({}, sampleCount);
-                vk::PipelineDepthStencilStateCreateInfo depthStencil({}, false, false);
-
-                vk::PipelineColorBlendAttachmentState attachment(true, vk::BlendFactor::eOne, vk::BlendFactor::eOne, vk::BlendOp::eAdd, vk::BlendFactor::eSrcAlpha, vk::BlendFactor::eOneMinusSrcAlpha, vk::BlendOp::eAdd);
-                attachment.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG | vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
-                vk::PipelineColorBlendStateCreateInfo colorBlend({}, false, vk::LogicOp::eClear, attachment);
-
-                std::array<vk::DynamicState, 2> dynamicStates{vk::DynamicState::eViewport, vk::DynamicState::eScissor};
-                vk::PipelineDynamicStateCreateInfo dynamic({}, dynamicStates);
-
-                {
-                    vk::UniqueShaderModule vertexShader = shaders::wave_renderer::vert(device);
-                    vk::UniqueShaderModule fragmentShader = shaders::wave_renderer::frag(device);
-                    std::array<vk::PipelineShaderStageCreateInfo, 2> shaders = {
-                        vk::PipelineShaderStageCreateInfo({}, vk::ShaderStageFlagBits::eVertex, vertexShader.get(), "main"),
-                        vk::PipelineShaderStageCreateInfo({}, vk::ShaderStageFlagBits::eFragment, fragmentShader.get(), "main")
-                    };
-
-                    vk::GraphicsPipelineCreateInfo pipeline_info({}, shaders, &vertex_input,
-                        &input_assembly, &tesselation, &viewport, &rasterization, &multisample, &depthStencil, &colorBlend, &dynamic, pipelineLayout.get(), {});
-                    pipelines = auroreengine::createPipelines(device, pipelineCache, pipeline_info, renderPasses, "Wave Renderer Pipeline");
-                }
-            }
+            pipeline.prepare(passes);
         }
-        void prepare(int imageCount) {}
-        void finish(int frame) {}
 
-        void render(vk::CommandBuffer cmd, int frame, vk::RenderPass renderPass) {
-            auto it = pipelines.find(renderPass);
-            if(it == pipelines.end()) return;
+        void render(auroreengine::rhi::CommandList& cmd) {
+            if(!pipeline) return;
 
             auto time = std::chrono::high_resolution_clock::now() - startTime;
             auto seconds = std::chrono::duration_cast<std::chrono::seconds>(time);
             auto partialSeconds = std::chrono::duration<float>(time-seconds);
 
-            cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, it->second.get());
-
+            cmd.bind_pipeline(pipeline);
             push_constants push{
                 .color=glm::vec4(waveColor, 1.0),
                 .time=paused?36.0F:(static_cast<float>(seconds.count()) + partialSeconds.count())*speed
             };
-            cmd.pushConstants(pipelineLayout.get(), vk::ShaderStageFlagBits::eVertex | vk::ShaderStageFlagBits::eFragment, 0, sizeof(push_constants), &push);
-
-            cmd.bindVertexBuffers(0, vertexBuffer.get(), {0});
-            cmd.bindIndexBuffer(indexBuffer.get(), 0, vk::IndexType::eUint16);
-            cmd.drawIndexed(indexCount, 1, 0, 0, 0);
+            cmd.push_constants(push);
+            cmd.bind_vertex_buffer(0, vertexBuffer);
+            cmd.bind_index_buffer(indexBuffer, auroreengine::rhi::IndexType::UInt16);
+            cmd.draw_indexed(indexCount);
         }
     private:
-        vk::Device device;
-        vma::Allocator allocator;
-
-        vk::Extent2D frameSize;
-        double aspectRatio;
-
-        unsigned int vertexCount{};
-        vma::UniqueBuffer vertexBuffer;
-        vma::UniqueAllocation vertexAllocation;
-
+        auroreengine::rhi::Device* device;
         unsigned int indexCount{};
-        vma::UniqueBuffer indexBuffer;
-        vma::UniqueAllocation indexAllocation;
-
-        vk::UniquePipelineLayout pipelineLayout;
-        auroreengine::UniquePipelineMap pipelines;
+        auroreengine::rhi::Buffer vertexBuffer;
+        auroreengine::rhi::Buffer indexBuffer;
+        auroreengine::rhi::Pipeline pipeline;
 };
 
 }

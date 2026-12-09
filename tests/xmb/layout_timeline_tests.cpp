@@ -320,39 +320,10 @@ std::string read_text(const std::filesystem::path &path) {
 void test_shader_interface() {
   const auto source_root =
       std::filesystem::path(__FILE__).parent_path().parent_path().parent_path();
-  const auto vertex =
-      read_text(source_root / "shaders/captured_wave.vert");
-  const auto fragment =
-      read_text(source_root / "shaders/captured_wave.frag");
-  const auto renderer =
-      read_text(source_root / "src/xmb/renderer/captured_wave_renderer.cppm");
   const auto shell = read_text(source_root / "src/app/shell.cpp");
 
-  require(vertex.contains("layout(location = 0) in vec4 in_clip"),
-          "shader clip attribute matches renderer location 0 / vec4");
-  require(vertex.contains("layout(location = 1) in vec3 in_normal"),
-          "shader normal attribute matches renderer location 1 / vec3");
-  require(vertex.contains("layout(location = 2) in vec2 in_uv"),
-          "shader UV attribute matches renderer location 2 / vec2");
-  require(
-      vertex.contains("layout(push_constant) uniform CapturedWaveParameters"),
-      "vertex shader declares captured-wave push block");
-  require(
-      fragment.contains("layout(push_constant) uniform CapturedWaveParameters"),
-      "fragment shader declares matching push block");
-  require(renderer.contains("sizeof(CapturedWaveRenderer::PushConstants)") &&
-              renderer.contains("sizeof(float) * 16"),
-          "renderer fixes shader push interface at 64 bytes");
   require(shell.contains("background_exposure_top"),
           "startup gradient exposure is wired into the native background pass");
-  require(renderer.contains("line_passes{7}"),
-          "renderer exposes seven reference line passes");
-  require(renderer.contains("line_spread_px{5.4F}"),
-          "renderer exposes 5.4px line spread");
-  require(renderer.contains("CapturedWaveBlendMode::boot_alpha_over"),
-          "renderer exposes boot alpha-over mode");
-  require(renderer.contains("CapturedWaveBlendMode::idle_additive"),
-          "renderer exposes idle additive mode");
   require(shell.contains("xmb_web_native_steady_wave_fill_alpha"),
           "native steady captured wave compensates for xmb-web supersampled composition");
   require(shell.contains("OPENXMB_HEADLESS_STARTUP"),

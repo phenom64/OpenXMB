@@ -37,8 +37,6 @@ import :message_overlay;
 import :text_entry;
 import auroreengine;
 import glm;
-import vulkan_hpp;
-import vma;
 import openxmb.config;
 import openxmb.utils;
 
@@ -207,7 +205,7 @@ public:
     if(decoded_&&!upload_.valid()&&origin_valid_) {
       auto image=std::make_shared<Image>(std::move(*decoded_));decoded_.reset();
       if(image->generation==decode_generation_)try {
-        incoming_=std::make_shared<auroreengine::texture>(loader_.getDevice(),loader_.getAllocator(),image->width,image->height);
+        incoming_=std::make_shared<auroreengine::texture>(loader_.make_texture(image->width,image->height));
         upload_generation_=image->generation;upload_preview_=image->preview;
         upload_=loader_.loadTexture(incoming_.get(),auroreengine::LoaderFunction{[image](std::uint8_t* target,std::size_t capacity) {
           if(image->rgba.size()>capacity)throw std::runtime_error("Artwork preview exceeds the texture upload limit.");
@@ -293,7 +291,7 @@ private:
   bool guard(){if(!origin_valid_)return false;if(!same_origin()){invalidate_origin();return false;}return true;}
   void cancel_jobs(){work_.cancel();decode_.cancel();++work_generation_;++decode_generation_;work_busy_=decode_busy_=false;decoded_.reset();}
   bool busy()const{return work_busy_||decode_busy_||(page_==Page::preview&&upload_.valid());}
-  void wait_gpu(){if(host_)host_->get_window()->waitIdle();else loader_.getDevice().waitIdle();}
+  void wait_gpu(){if(host_)host_->get_window()->waitIdle();else loader_.wait_idle();}
   std::size_t role_index()const{return static_cast<std::size_t>(std::find(artwork_detail::roles.begin(),artwork_detail::roles.end(),role_)-artwork_detail::roles.begin());}
   std::size_t row_count()const {
     if(page_==Page::home)return 7;

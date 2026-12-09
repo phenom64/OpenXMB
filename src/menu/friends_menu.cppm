@@ -51,7 +51,7 @@ class avatar_cache {
 
 public:
   explicit avatar_cache(auroreengine::resource_loader& loader)
-      : loader_(loader), fallback_(std::make_shared<auroreengine::texture>(loader.getDevice(), loader.getAllocator())) {
+      : loader_(loader), fallback_(std::make_shared<auroreengine::texture>(loader.make_texture())) {
     try {
       const auto path = config::CONFIG.resolve_icon(config::CONFIG.asset_directory / "icons/theme/icon_friend.png");
       static_cast<void>(loader_.loadTexture(fallback_.get(), path));
@@ -81,7 +81,7 @@ public:
       Item item;
       item.path = path;
       try {
-        item.texture = std::make_shared<auroreengine::texture>(loader_.getDevice(), loader_.getAllocator());
+        item.texture = std::make_shared<auroreengine::texture>(loader_.make_texture());
         item.ready = loader_.loadTexture(item.texture.get(), path);
       } catch(...) {
         item.failed = true;
@@ -173,7 +173,7 @@ public:
              const fs::path& icon_path, auroreengine::resource_loader& loader, app::shell* host)
       : title_(std::move(title)), detail_(std::move(detail)),
         web_url_(std::move(web_url)), client_url_(std::move(client_url)),
-        icon_(loader.getDevice(), loader.getAllocator()), host_(host) {
+        icon_(loader.make_texture()), host_(host) {
     if(!icon_path.empty()) loader.loadTexture(&icon_, icon_path);
   }
   std::string_view get_name() const override { return title_; }

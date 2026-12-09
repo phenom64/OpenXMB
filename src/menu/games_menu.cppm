@@ -58,7 +58,7 @@ class game_icon_cache {
   std::uint64_t sequence_{};
 public:
   game_icon_cache(auroreengine::resource_loader& loader,app::shell* host)
-      :loader_(loader),host_(host),fallback_(std::make_unique<auroreengine::texture>(loader.getDevice(),loader.getAllocator())) {
+      :loader_(loader),host_(host),fallback_(std::make_unique<auroreengine::texture>(loader.make_texture())) {
     try {
       // draw_image_a reads dimensions before checking loaded. Wait for this
       // one shared fallback to initialize rather than exposing empty metadata.
@@ -67,11 +67,11 @@ public:
     } catch(...) {
       // Keep known dimensions even when the fallback asset is unavailable;
       // its unloaded flag makes the renderer omit the empty texture.
-      fallback_=std::make_unique<auroreengine::texture>(loader.getDevice(),loader.getAllocator(),1,1);
+      fallback_=std::make_unique<auroreengine::texture>(loader.make_texture(1,1));
     }
     for(const auto* name:{"disc_ps1","disc_ps2_cd","disc_dvd","disc_bd","disc_unknown","default_ps2","default_ps3"}) {
       try {
-        auto texture=std::make_unique<auroreengine::texture>(loader.getDevice(),loader.getAllocator());
+        auto texture=std::make_unique<auroreengine::texture>(loader.make_texture());
         loader_.loadTexture(texture.get(),config::CONFIG.resolve_icon(config::CONFIG.asset_directory/"icons/discs"/(std::string(name)+".png"))).get();
         if(texture->loaded) stock_.emplace(name,std::move(texture));
       } catch(...) {}
@@ -85,7 +85,7 @@ public:
   const auroreengine::texture& fallback() const {return *fallback_;}
   ~game_icon_cache() {
     for(auto& [key,value]:items_) if(value.ready.valid()) value.ready.wait();
-    try {if(host_&&host_->get_window()) host_->get_window()->waitIdle();else loader_.getDevice().waitIdle();} catch(...) {}
+    try {if(host_&&host_->get_window()) host_->get_window()->waitIdle();else loader_.wait_idle();} catch(...) {}
   }
   const auroreengine::texture& icon(const desktop::Game& game) {
     const auto* found=loaded_icon(game);
@@ -133,7 +133,11 @@ public:
       return total;
     };
     const auto retire=[&](auto it) {
-      if(host_&&host_->get_window())host_->get_window()->waitIdle();else loader_.getDevice().waitIdle();
+      if(host_&&host_->get_window()) {
+        if(it->second.texture) host_->get_window()->retire_after_flight(std::move(it->second.texture));
+      } else {
+        loader_.wait_idle();
+      }
       items_.erase(it);
     };
     // Pre-recording only: all old GPU references are quiesced before erase.
@@ -181,7 +185,7 @@ public:
       // loader future is complete before it is replaced.
       value.texture.reset();
       try {
-        value.texture=std::make_shared<auroreengine::texture>(loader_.getDevice(),loader_.getAllocator());
+        value.texture=std::make_shared<auroreengine::texture>(loader_.make_texture());
         value.ready=loader_.loadTexture(value.texture.get(),path);
       } catch(...) {value.texture.reset();}
     }

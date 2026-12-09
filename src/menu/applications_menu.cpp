@@ -282,7 +282,7 @@ std::unique_ptr<action_menu_entry> applications_menu::create_action_menu_entry(c
         spdlog::warn("Could not resolve icon for application: {}", app.name);
     }
 
-    auroreengine::texture icon_texture(loader.getDevice(), loader.getAllocator());
+    auroreengine::texture icon_texture = loader.make_texture();
     std::string name = app.name;
     if(hidden) {
         name += " (hidden)"_();

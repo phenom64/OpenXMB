@@ -53,7 +53,6 @@ export module openxmb.app:main;
 
 import openxmb.render;
 import openxmb.utils;
-import openxmb.xmb.captured_wave_renderer;
 import openxmb.xmb.canyon_visualizer;
 import openxmb.xmb.firmware_glass_icon_renderer;
 import openxmb.xmb.firmware_dialog_blur;
@@ -117,7 +116,7 @@ namespace app
             // from anywhere, including tick() and overlays: the change is
             // handed to the engine after this frame's submit, and it rebuilds
             // before acquiring the next image. Headless runs rebuild at once.
-            void request_swapchain_rebuild(std::optional<vk::SampleCountFlagBits> samples = std::nullopt);
+            void request_swapchain_rebuild(std::optional<auroreengine::rhi::SampleCount> samples = std::nullopt);
             // Shows the real Earth behind the interface, turned to `place`
             // and lit as it is at OpenXMB's current time: the background fades
             // to black, then the Earth fades in. nullopt fades back again.
@@ -354,11 +353,11 @@ namespace app
                 if(index == overlays.size()-1 && overlays[index]->do_fade_out()) {
                     overlay_fade_direction = transition_direction::out;
                     overlay_fade_time = std::chrono::steady_clock::now();
-                    if(old_overlay) win->waitIdle();
+                    if(old_overlay) win->retire_after_flight(std::move(old_overlay));
                     old_overlay = std::move(overlays[index]);
                 } else {
                     overlay_fade_time = std::chrono::steady_clock::now() - overlay_transition_duration;
-                    win->waitIdle();
+                    win->retire_after_flight(std::move(overlays[index]));
                 }
                 overlays.erase(overlays.begin()+index);
 
@@ -398,8 +397,7 @@ namespace app
                 float mix = 0.0F; // 0 background .. 1 Earth, through black
                 std::chrono::steady_clock::time_point stepped{};
             } globe;
-            std::optional<vk::SampleCountFlagBits> pending_sample_count;
-            friend class blur_layer;
+            std::optional<auroreengine::rhi::SampleCount> pending_sample_count;
 
             // Monotonic timing for input and fades
             using time_point = std::chrono::time_point<std::chrono::steady_clock>;
@@ -420,18 +418,23 @@ namespace app
             std::unique_ptr<openxmb::xmb::MonthlyBackgroundRenderer> monthly_background_render;
             openxmb::xmb::StatusBarRenderer status_bar_render;
             bool monthly_background_failed{};
+            bool monthly_background_ready{};
+            bool wave_render_ready{};
+            bool procedural_wave_ready{};
             bool firmware_wave_failed{};
             bool gaia_visualizer_failed{};
             bool canyon_visualizer_failed{};
+            bool canyon_visualizer_ready{};
             int visualizer_preset_offset{0};
             float gaia_orbit_yaw{0.0F};
             float gaia_orbit_pitch{0.0F};
+            std::chrono::steady_clock::time_point gaia_last_used_{};
             float music_bass_smooth{0.0F};
             float music_mid_smooth{0.0F};
             float music_treble_smooth{0.0F};
 
-            vk::UniqueRenderPass backgroundRenderPass, shellRenderPass;
-            vk::SampleCountFlagBits renderPassSamples{};
+            vk::UniqueRenderPass backgroundRenderPass, backgroundDepthRenderPass, shellRenderPass;
+            auroreengine::rhi::SampleCount renderPassSamples{};
             vk::Format renderPassFormat{};
             vk::ImageLayout renderPassFinalLayout{};
 
@@ -440,37 +443,13 @@ namespace app
             std::vector<vk::UniqueImageView> backgroundAttachmentViews,backgroundMsaaViews;
             std::vector<std::unique_ptr<texture>> backgroundDepth;
             std::vector<vk::UniqueFramebuffer> backgroundFramebuffers;
+            std::vector<vk::UniqueFramebuffer> backgroundDepthFramebuffers;
 
-            vk::UniqueDescriptorSetLayout blurDescriptorSetLayout;
-            vk::UniquePipelineLayout blurPipelineLayout;
-            vk::UniquePipeline blurPipeline;
-            vk::UniquePipeline downsamplePipeline;
-            vk::UniquePipeline upsamplePipeline;
-
-            struct blur_frame_resources {
-                std::unique_ptr<texture> fullSrc;
-                std::unique_ptr<texture> fullDst;
-                std::unique_ptr<texture> halfSrc;
-                std::unique_ptr<texture> halfDst;
-                std::unique_ptr<texture> quarterSrc;
-                std::unique_ptr<texture> quarterDst;
-
-                vk::DescriptorSet downsampleSet{};
-                vk::DescriptorSet halfBlurSet{};
-                vk::DescriptorSet upsampleSet{};
-                vk::DescriptorSet downsample2Set{};
-                vk::DescriptorSet quarterBlurSet{};
-                vk::DescriptorSet upsample2Set{};
-            };
+            std::unique_ptr<auroreengine::backdrop_blur> backdrop_blur;
 
             std::vector<vk::Image> swapchainImages;
             std::vector<std::unique_ptr<texture>> renderImages;
-            std::vector<blur_frame_resources> blurFrames;
             std::vector<vk::UniqueFramebuffer> framebuffers;
-            vk::UniqueDescriptorPool blurDescriptorPool;
-            std::vector<vk::DescriptorSet> blurDescriptorSets;
-            // Extra descriptor pool for downsample/upsample chain
-            vk::UniqueDescriptorPool blurExtraDescriptorPool;
 
             std::unique_ptr<texture> backgroundTexture;
 #if OPENXMB_ENABLE_VIDEO_PLAYER
@@ -520,10 +499,29 @@ namespace app
 
             bool fixed_components_loaded = false;
             void create_render_passes();
+            // RHI migration bridge: wraps the shell's raw passes and command
+            // buffer for renderers already on auroreengine::rhi. Removed once
+            // the shell itself records through the RHI.
+            vk::SampleCountFlagBits msaa_samples() const { return auroreengine::rhi::interop::to_vk(win->config.sampleCount); }
+            auroreengine::rhi::PassRef rhi_pass(vk::RenderPass pass) const {
+                return auroreengine::rhi::interop::wrap_pass(pass, msaa_samples(),
+                    pass == backgroundDepthRenderPass.get());
+            }
+            std::vector<auroreengine::rhi::PassRef> rhi_background_passes() const {
+                return {rhi_pass(backgroundRenderPass.get()), rhi_pass(backgroundDepthRenderPass.get())};
+            }
+            std::vector<auroreengine::rhi::PassRef> rhi_all_passes() const {
+                auto passes = rhi_background_passes();
+                passes.push_back(rhi_pass(shellRenderPass.get()));
+                return passes;
+            }
+            auroreengine::rhi::CommandList rhi_commands(vk::CommandBuffer cb, vk::RenderPass active) const {
+                return auroreengine::rhi::interop::wrap_commands(win->rhi(), cb, rhi_pass(active), win->swapchainExtent);
+            }
             void preload_fixed_components();
 
             void render_gui(gui_renderer& renderer);
-            void ensure_blur();
+            void ensure_background_depth();
 
             // input handling
             constexpr static int controller_axis_input_threshold = 10000;

@@ -22,14 +22,13 @@ module;
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
 export module openxmb.xmb.canyon_visualizer;
 
 import auroreengine;
-import vulkan_hpp;
-import vma;
 
 export namespace openxmb::xmb {
 
@@ -41,25 +40,17 @@ struct CanyonRenderInput {
   float treble{0.0F};
   int preset_index{0}; // 0..5 (Blue, Volcano, Voyage, Bir Sunset, Volvic Mist, Neon Canyon)
   float fade_alpha{1.0F};
-  vk::Extent2D extent{1920, 1080};
 };
 
 class CanyonVisualizer {
 public:
-  CanyonVisualizer(vk::Device device, vma::Allocator allocator);
+  explicit CanyonVisualizer(auroreengine::rhi::Device &device) : device_(&device) {}
   ~CanyonVisualizer() = default;
 
-  void preload(const std::vector<vk::RenderPass> &render_passes,
-               vk::SampleCountFlagBits sample_count,
-               vk::PipelineCache pipeline_cache = {});
+  void preload(std::span<const auroreengine::rhi::PassRef> passes);
+  void render(auroreengine::rhi::CommandList &cmd, const CanyonRenderInput &input);
 
-  void prepare(int image_count);
-
-  void render(vk::CommandBuffer cmd, int frame_index,
-              vk::RenderPass render_pass,
-              const CanyonRenderInput &input);
-
-  [[nodiscard]] bool ready() const noexcept { return ready_ && !frames_.empty(); }
+  [[nodiscard]] bool ready() const noexcept { return static_cast<bool>(pipeline_); }
   static constexpr int preset_count = 6;
 
 private:
@@ -75,21 +66,8 @@ private:
   };
   static_assert(sizeof(CanyonUbo) == 208);
 
-  struct FrameData {
-    vma::UniqueBuffer ubo;
-    vma::UniqueAllocation alloc;
-    void *mapped{nullptr};
-    vk::DescriptorSet set{};
-  };
-
-  vk::Device device_;
-  vma::Allocator allocator_;
-  vk::UniqueDescriptorSetLayout dsl_;
-  vk::UniquePipelineLayout pipeline_layout_;
-  vk::UniqueDescriptorPool pool_;
-  auroreengine::UniquePipelineMap pipelines_;
-  std::vector<FrameData> frames_;
-  bool ready_{false};
+  auroreengine::rhi::Device *device_;
+  auroreengine::rhi::Pipeline pipeline_;
 };
 
 } // namespace openxmb::xmb
@@ -158,121 +136,27 @@ std::array<float, 3> lerp_rgb(const std::array<float, 3> &a,
 
 } // namespace
 
-CanyonVisualizer::CanyonVisualizer(vk::Device device, vma::Allocator allocator)
-    : device_(device), allocator_(allocator) {}
-
-void CanyonVisualizer::preload(const std::vector<vk::RenderPass> &render_passes,
-                               vk::SampleCountFlagBits sample_count,
-                               vk::PipelineCache pipeline_cache) {
-  if (render_passes.empty()) return;
-
-  if (!dsl_) {
-    vk::DescriptorSetLayoutBinding binding{0u, vk::DescriptorType::eUniformBuffer, 1u,
-                                           vk::ShaderStageFlagBits::eFragment};
-    dsl_ = device_.createDescriptorSetLayoutUnique({{}, 1u, &binding});
-    pipeline_layout_ = device_.createPipelineLayoutUnique({{}, 1u, &dsl_.get()});
+void CanyonVisualizer::preload(std::span<const auroreengine::rhi::PassRef> passes) {
+  namespace rhi = auroreengine::rhi;
+  if (passes.empty()) return;
+  if (!pipeline_) {
+    pipeline_ = device_->create_pipeline({
+        .vertex = {.spirv = kCanyonVertSpv},
+        .fragment = {.spirv = kCanyonFragSpv},
+        .bindings = {{.binding = 0, .type = rhi::BindingType::UniformBuffer,
+                      .stages = rhi::ShaderStage::Fragment}},
+        .blend = {true, rhi::BlendFactor::SrcAlpha, rhi::BlendFactor::OneMinusSrcAlpha, rhi::BlendOp::Add,
+                  rhi::BlendFactor::One, rhi::BlendFactor::Zero, rhi::BlendOp::Add},
+        .debug_name = "OpenXMB Canyon Visualizer",
+    });
   }
-
-  auto vert_mod = device_.createShaderModuleUnique({{}, kCanyonVertSpv});
-  auto frag_mod = device_.createShaderModuleUnique({{}, kCanyonFragSpv});
-
-  std::array<vk::PipelineShaderStageCreateInfo, 2> stages{{
-      {{}, vk::ShaderStageFlagBits::eVertex, vert_mod.get(), "main"},
-      {{}, vk::ShaderStageFlagBits::eFragment, frag_mod.get(), "main"},
-  }};
-  vk::PipelineVertexInputStateCreateInfo vi{};
-  vk::PipelineInputAssemblyStateCreateInfo ia{{}, vk::PrimitiveTopology::eTriangleList};
-  vk::PipelineViewportStateCreateInfo vp{{}, 1u, nullptr, 1u, nullptr};
-  vk::PipelineRasterizationStateCreateInfo rast{};
-  rast.polygonMode = vk::PolygonMode::eFill;
-  rast.cullMode = vk::CullModeFlagBits::eNone;
-  rast.frontFace = vk::FrontFace::eCounterClockwise;
-  rast.lineWidth = 1.0F;
-  vk::PipelineMultisampleStateCreateInfo ms{{}, sample_count};
-  vk::PipelineDepthStencilStateCreateInfo ds{};
-  vk::PipelineColorBlendAttachmentState cba{};
-  cba.blendEnable = true;
-  cba.srcColorBlendFactor = vk::BlendFactor::eSrcAlpha;
-  cba.dstColorBlendFactor = vk::BlendFactor::eOneMinusSrcAlpha;
-  cba.colorBlendOp = vk::BlendOp::eAdd;
-  cba.srcAlphaBlendFactor = vk::BlendFactor::eOne;
-  cba.dstAlphaBlendFactor = vk::BlendFactor::eZero;
-  cba.alphaBlendOp = vk::BlendOp::eAdd;
-  cba.colorWriteMask = vk::ColorComponentFlagBits::eR | vk::ColorComponentFlagBits::eG |
-                       vk::ColorComponentFlagBits::eB | vk::ColorComponentFlagBits::eA;
-  vk::PipelineColorBlendStateCreateInfo cb{{}, false, vk::LogicOp::eCopy, 1u, &cba};
-  std::array<vk::DynamicState, 2> dyn_states{vk::DynamicState::eViewport, vk::DynamicState::eScissor};
-  vk::PipelineDynamicStateCreateInfo dyn{{}, dyn_states};
-
-  pipelines_.clear();
-  for (auto rp : render_passes) {
-    vk::GraphicsPipelineCreateInfo gp{};
-    gp.stageCount = static_cast<std::uint32_t>(stages.size());
-    gp.pStages = stages.data();
-    gp.pVertexInputState = &vi;
-    gp.pInputAssemblyState = &ia;
-    gp.pViewportState = &vp;
-    gp.pRasterizationState = &rast;
-    gp.pMultisampleState = &ms;
-    gp.pDepthStencilState = &ds;
-    gp.pColorBlendState = &cb;
-    gp.pDynamicState = &dyn;
-    gp.layout = pipeline_layout_.get();
-    gp.renderPass = rp;
-    auto res = device_.createGraphicsPipelineUnique(pipeline_cache, gp);
-    if (res.result != vk::Result::eSuccess) {
-      throw std::runtime_error("Failed to create CanyonVisualizer graphics pipeline");
-    }
-    pipelines_.emplace(rp, std::move(res.value));
-  }
-  ready_ = true;
+  pipeline_.prepare(passes);
 }
 
-void CanyonVisualizer::prepare(int image_count) {
-  if (!dsl_ || image_count <= 0) return;
-  frames_.clear();
-  pool_.reset();
-
-  vk::DescriptorPoolSize pool_size{vk::DescriptorType::eUniformBuffer,
-                                   static_cast<std::uint32_t>(image_count)};
-  pool_ = device_.createDescriptorPoolUnique(
-      {{}, static_cast<std::uint32_t>(image_count), 1u, &pool_size});
-
-  std::vector<vk::DescriptorSetLayout> layouts(static_cast<std::size_t>(image_count), dsl_.get());
-  auto sets = device_.allocateDescriptorSets({pool_.get(), layouts});
-
-  frames_.resize(static_cast<std::size_t>(image_count));
-  for (int i = 0; i < image_count; ++i) {
-    vk::BufferCreateInfo bi{};
-    bi.size = sizeof(CanyonUbo);
-    bi.usage = vk::BufferUsageFlagBits::eUniformBuffer;
-    vma::AllocationCreateInfo ai{};
-    ai.usage = vma::MemoryUsage::eAuto;
-    ai.flags = vma::AllocationCreateFlagBits::eHostAccessSequentialWrite |
-               vma::AllocationCreateFlagBits::eMapped;
-    vma::AllocationInfo info{};
-    auto [buf, alloc] = allocator_.createBufferUnique(bi, ai, &info);
-
-    vk::DescriptorBufferInfo dbi{buf.get(), 0u, sizeof(CanyonUbo)};
-    vk::WriteDescriptorSet write{sets[static_cast<std::size_t>(i)], 0u, 0u, 1u,
-                                 vk::DescriptorType::eUniformBuffer, nullptr, &dbi};
-    device_.updateDescriptorSets(write, {});
-
-    frames_[static_cast<std::size_t>(i)] = FrameData{
-        std::move(buf), std::move(alloc), info.pMappedData,
-        sets[static_cast<std::size_t>(i)]};
-  }
-}
-
-void CanyonVisualizer::render(vk::CommandBuffer cmd, int frame_index,
-                              vk::RenderPass render_pass,
+void CanyonVisualizer::render(auroreengine::rhi::CommandList &cmd,
                               const CanyonRenderInput &input) {
   if (!ready()) return;
-  auto it = pipelines_.find(render_pass);
-  if (it == pipelines_.end()) return;
-
-  const auto idx_frame = static_cast<std::size_t>(frame_index) % frames_.size();
-  auto &fd = frames_[idx_frame];
+  const auto extent = cmd.extent();
 
   const float t = static_cast<float>(input.time_seconds);
   const int p0 = ((input.preset_index % preset_count) + preset_count) % preset_count;
@@ -291,8 +175,8 @@ void CanyonVisualizer::render(vk::CommandBuffer cmd, int frame_index,
   const float fovy = lerp_f(a.fovy_deg, b.fovy_deg, blend);
 
   const float aspect =
-      static_cast<float>(std::max(1u, input.extent.width)) /
-      static_cast<float>(std::max(1u, input.extent.height));
+      static_cast<float>(std::max(1u, extent.width)) /
+      static_cast<float>(std::max(1u, extent.height));
   constexpr float kDegToRad = 3.14159265359F / 180.0F;
 
   CanyonUbo ubo{};
@@ -319,13 +203,9 @@ void CanyonVisualizer::render(vk::CommandBuffer cmd, int frame_index,
     }
   }
 
-  std::memcpy(fd.mapped, &ubo, sizeof(CanyonUbo));
-  allocator_.flushAllocation(fd.alloc.get(), 0u, sizeof(CanyonUbo));
-
-  cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, it->second.get());
-  cmd.bindDescriptorSets(vk::PipelineBindPoint::eGraphics, pipeline_layout_.get(),
-                         0u, fd.set, {});
-  cmd.draw(3u, 1u, 0u, 0u);
+  cmd.bind_pipeline(pipeline_);
+  cmd.bind_uniform_data(0, ubo);
+  cmd.draw(3);
 }
 
 } // namespace openxmb::xmb
