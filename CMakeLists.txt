@@ -297,7 +297,7 @@ if(AUROREENGINE_LOCAL)
 else()
   FetchContent_Declare(auroreengine
     GIT_REPOSITORY https://github.com/phenom64/AuroreEngine.git
-    GIT_TAG        901286f4712ed50dba1443fdb83d59061d7bf5ed
+    GIT_TAG        b1f02648d9f6dec272d9297fccbc66f14c7dacac
     OVERRIDE_FIND_PACKAGE
   )
   FetchContent_GetProperties(auroreengine)
