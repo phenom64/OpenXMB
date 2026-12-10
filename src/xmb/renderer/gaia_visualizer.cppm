@@ -133,15 +133,12 @@ namespace {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc23-extensions"
 constexpr char kGaiaVertBytes[] = {
-#embed "shaders/firmware_fullscreen.vert.spv"
+#embed "shaders/firmware_fullscreen.vert.blob"
 };
 constexpr char kGaiaFragBytes[] = {
-#embed "shaders/gaia_earth.frag.spv"
+#embed "shaders/gaia_earth.frag.blob"
 };
 #pragma clang diagnostic pop
-
-constexpr auto kGaiaVertSpv = auroreengine::convert<std::to_array(kGaiaVertBytes), std::uint32_t>();
-constexpr auto kGaiaFragSpv = auroreengine::convert<std::to_array(kGaiaFragBytes), std::uint32_t>();
 
 struct Vec3 {
   float x, y, z;
@@ -281,8 +278,8 @@ void GaiaVisualizer::preload(std::span<const auroreengine::rhi::PassRef> passes)
 
   if (!pipeline_) {
     rhi::PipelineDesc desc{
-        .vertex = {.spirv = kGaiaVertSpv},
-        .fragment = {.spirv = kGaiaFragSpv},
+        .vertex = rhi::shader<std::to_array(kGaiaVertBytes)>(),
+        .fragment = rhi::shader<std::to_array(kGaiaFragBytes)>(),
         .push_constant_size = sizeof(PushConstants),
         .push_constant_stages = rhi::ShaderStage::Fragment,
         .blend = {true, rhi::BlendFactor::SrcAlpha, rhi::BlendFactor::OneMinusSrcAlpha, rhi::BlendOp::Add,

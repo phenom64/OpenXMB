@@ -54,19 +54,12 @@ static_assert(sizeof(MonthlyBackgroundRenderer::PushConstants) ==
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc23-extensions"
 constexpr char kMonthlyBackgroundVertexBytes[] = {
-#embed "shaders/monthly_background.vert.spv"
+#embed "shaders/monthly_background.vert.blob"
 };
 constexpr char kMonthlyBackgroundFragmentBytes[] = {
-#embed "shaders/monthly_background.frag.spv"
+#embed "shaders/monthly_background.frag.blob"
 };
 #pragma clang diagnostic pop
-
-constexpr std::array kMonthlyBackgroundVertexShader =
-    auroreengine::convert<std::to_array(kMonthlyBackgroundVertexBytes),
-                         std::uint32_t>();
-constexpr std::array kMonthlyBackgroundFragmentShader =
-    auroreengine::convert<std::to_array(kMonthlyBackgroundFragmentBytes),
-                         std::uint32_t>();
 
 } // namespace
 
@@ -79,8 +72,8 @@ void MonthlyBackgroundRenderer::preload(
   }
   if (!pipeline_) {
     pipeline_ = device_->create_pipeline({
-        .vertex = {.spirv = kMonthlyBackgroundVertexShader},
-        .fragment = {.spirv = kMonthlyBackgroundFragmentShader},
+        .vertex = rhi::shader<std::to_array(kMonthlyBackgroundVertexBytes)>(),
+        .fragment = rhi::shader<std::to_array(kMonthlyBackgroundFragmentBytes)>(),
         .push_constant_size = sizeof(PushConstants),
         .push_constant_stages = rhi::ShaderStage::Fragment,
         .debug_name = "OpenXMB Monthly Background",

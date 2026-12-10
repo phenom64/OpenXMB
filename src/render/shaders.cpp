@@ -36,44 +36,43 @@ namespace wave_renderer {
     #pragma clang diagnostic push
     #pragma clang diagnostic ignored "-Wc23-extensions"
     constexpr char vert_array[] = {
-    #embed "shaders/wave.vert.spv"
+    #embed "shaders/wave.vert.blob"
     };
     constexpr char frag_array[] = {
-    #embed "shaders/wave.frag.spv"
+    #embed "shaders/wave.frag.blob"
     };
     #pragma clang diagnostic pop
 
-    constexpr std::array vert_shader = auroreengine::convert<std::to_array(vert_array), uint32_t>();
-    constexpr std::array frag_shader = auroreengine::convert<std::to_array(frag_array), uint32_t>();
-
-    auroreengine::rhi::ShaderBlob vert() { return {.spirv = vert_shader}; }
-    auroreengine::rhi::ShaderBlob frag() { return {.spirv = frag_shader}; }
+    auroreengine::rhi::ShaderBlob vert() { return auroreengine::rhi::shader<std::to_array(vert_array)>(); }
+    auroreengine::rhi::ShaderBlob frag() { return auroreengine::rhi::shader<std::to_array(frag_array)>(); }
 }
 
 namespace procedural_wave {
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wc23-extensions"
     constexpr unsigned char vert_data[] = {
-    #embed "shaders/procedural_wave.vert.spv"
+    #embed "shaders/procedural_wave.vert.blob"
     };
     constexpr unsigned char frag_data[] = {
-    #embed "shaders/procedural_wave.frag.spv"
+    #embed "shaders/procedural_wave.frag.blob"
     };
-    constexpr auto vert_spv = auroreengine::convert<std::to_array(vert_data), uint32_t>();
-    constexpr auto frag_spv = auroreengine::convert<std::to_array(frag_data), uint32_t>();
-    auroreengine::rhi::ShaderBlob vert() { return {.spirv = vert_spv}; }
-    auroreengine::rhi::ShaderBlob frag() { return {.spirv = frag_spv}; }
+    #pragma clang diagnostic pop
+    auroreengine::rhi::ShaderBlob vert() { return auroreengine::rhi::shader<std::to_array(vert_data)>(); }
+    auroreengine::rhi::ShaderBlob frag() { return auroreengine::rhi::shader<std::to_array(frag_data)>(); }
 }
 
 namespace video_background {
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wc23-extensions"
     constexpr unsigned char vert_data[] = {
-    #embed "shaders/video_background.vert.spv"
+    #embed "shaders/video_background.vert.blob"
     };
     constexpr unsigned char frag_data[] = {
-    #embed "shaders/video_background.frag.spv"
+    #embed "shaders/video_background.frag.blob"
     };
-    constexpr auto vert_spv = auroreengine::convert<std::to_array(vert_data), uint32_t>();
-    constexpr auto frag_spv = auroreengine::convert<std::to_array(frag_data), uint32_t>();
-    auroreengine::rhi::ShaderBlob vert() { return {.spirv = vert_spv}; }
-    auroreengine::rhi::ShaderBlob frag() { return {.spirv = frag_spv}; }
+    #pragma clang diagnostic pop
+    auroreengine::rhi::ShaderBlob vert() { return auroreengine::rhi::shader<std::to_array(vert_data)>(); }
+    auroreengine::rhi::ShaderBlob frag() { return auroreengine::rhi::shader<std::to_array(frag_data)>(); }
 }
 
 }

@@ -114,15 +114,12 @@ namespace {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc23-extensions"
 constexpr char kGlassVertBytes[] = {
-#embed "shaders/firmware_glass_icon.vert.spv"
+#embed "shaders/firmware_glass_icon.vert.blob"
 };
 constexpr char kGlassFragBytes[] = {
-#embed "shaders/firmware_glass_icon.frag.spv"
+#embed "shaders/firmware_glass_icon.frag.blob"
 };
 #pragma clang diagnostic pop
-
-constexpr auto kGlassVertSpv = auroreengine::convert<std::to_array(kGlassVertBytes), std::uint32_t>();
-constexpr auto kGlassFragSpv = auroreengine::convert<std::to_array(kGlassFragBytes), std::uint32_t>();
 
 } // namespace
 
@@ -136,8 +133,8 @@ void FirmwareGlassIconRenderer::preload(std::span<const auroreengine::rhi::PassR
     sampler.max_lod = 0.0F; // base level only, as calibrated
     sampler_ = device_->create_sampler(sampler);
     rhi::PipelineDesc desc{
-        .vertex = {.spirv = kGlassVertSpv},
-        .fragment = {.spirv = kGlassFragSpv},
+        .vertex = rhi::shader<std::to_array(kGlassVertBytes)>(),
+        .fragment = rhi::shader<std::to_array(kGlassFragBytes)>(),
         .push_constant_size = sizeof(PushConstants),
         .topology = rhi::Topology::TriangleStrip,
         .blend = rhi::BlendState::premultiplied_alpha(),

@@ -80,22 +80,18 @@ namespace {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc23-extensions"
 constexpr char kVertBytes[] = {
-#embed "shaders/firmware_fullscreen.vert.spv"
+#embed "shaders/firmware_fullscreen.vert.blob"
 };
 constexpr char kCopyBytes[] = {
-#embed "shaders/firmware_screen_copy.frag.spv"
+#embed "shaders/firmware_screen_copy.frag.blob"
 };
 constexpr char kConeBytes[] = {
-#embed "shaders/firmware_cone_filter.frag.spv"
+#embed "shaders/firmware_cone_filter.frag.blob"
 };
 constexpr char kOutputBytes[] = {
-#embed "shaders/firmware_blur_output.frag.spv"
+#embed "shaders/firmware_blur_output.frag.blob"
 };
 #pragma clang diagnostic pop
-constexpr auto kVertSpv = auroreengine::convert<std::to_array(kVertBytes), std::uint32_t>();
-constexpr auto kCopySpv = auroreengine::convert<std::to_array(kCopyBytes), std::uint32_t>();
-constexpr auto kConeSpv = auroreengine::convert<std::to_array(kConeBytes), std::uint32_t>();
-constexpr auto kOutputSpv = auroreengine::convert<std::to_array(kOutputBytes), std::uint32_t>();
 
 constexpr auto kFormat = auroreengine::rhi::PixelFormat::RGBA16F;
 constexpr auto kOutputFormat = auroreengine::rhi::PixelFormat::RGBA8Unorm;
@@ -114,20 +110,20 @@ void FirmwareDialogBlur::preload() {
   const auto tex = [](std::uint32_t binding) {
     return rhi::BindingDesc{.binding = binding, .type = rhi::BindingType::Texture, .stages = rhi::ShaderStage::Fragment};
   };
-  const auto make = [&](std::span<const std::uint32_t> frag, std::vector<rhi::BindingDesc> bindings,
+  const auto make = [&](rhi::ShaderBlob frag, std::vector<rhi::BindingDesc> bindings,
                         std::uint32_t push_size, const char *name) {
     return device_->create_pipeline({
-        .vertex = {.spirv = kVertSpv},
-        .fragment = {.spirv = frag},
+        .vertex = rhi::shader<std::to_array(kVertBytes)>(),
+        .fragment = frag,
         .bindings = std::move(bindings),
         .push_constant_size = push_size,
         .push_constant_stages = rhi::ShaderStage::Fragment,
         .debug_name = name,
     });
   };
-  pipe_copy_ = make(kCopySpv, {tex(0)}, 0, "Firmware Blur Screen Copy");
-  pipe_cone_ = make(kConeSpv, {tex(0)}, sizeof(ConePush), "Firmware Blur Cone Filter");
-  pipe_output_ = make(kOutputSpv, {tex(0), tex(1), tex(2), tex(3), tex(4)}, sizeof(OutputPush), "Firmware Blur Output");
+  pipe_copy_ = make(rhi::shader<std::to_array(kCopyBytes)>(), {tex(0)}, 0, "Firmware Blur Screen Copy");
+  pipe_cone_ = make(rhi::shader<std::to_array(kConeBytes)>(), {tex(0)}, sizeof(ConePush), "Firmware Blur Cone Filter");
+  pipe_output_ = make(rhi::shader<std::to_array(kOutputBytes)>(), {tex(0), tex(1), tex(2), tex(3), tex(4)}, sizeof(OutputPush), "Firmware Blur Output");
   ready_ = true;
 }
 

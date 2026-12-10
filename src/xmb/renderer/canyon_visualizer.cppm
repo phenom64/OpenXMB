@@ -78,15 +78,12 @@ namespace {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc23-extensions"
 constexpr char kCanyonVertBytes[] = {
-#embed "shaders/firmware_fullscreen.vert.spv"
+#embed "shaders/firmware_fullscreen.vert.blob"
 };
 constexpr char kCanyonFragBytes[] = {
-#embed "shaders/canyon.frag.spv"
+#embed "shaders/canyon.frag.blob"
 };
 #pragma clang diagnostic pop
-
-constexpr auto kCanyonVertSpv = auroreengine::convert<std::to_array(kCanyonVertBytes), std::uint32_t>();
-constexpr auto kCanyonFragSpv = auroreengine::convert<std::to_array(kCanyonFragBytes), std::uint32_t>();
 
 struct CanyonPreset {
   std::array<float, 3> fog_rgb;
@@ -141,8 +138,8 @@ void CanyonVisualizer::preload(std::span<const auroreengine::rhi::PassRef> passe
   if (passes.empty()) return;
   if (!pipeline_) {
     pipeline_ = device_->create_pipeline({
-        .vertex = {.spirv = kCanyonVertSpv},
-        .fragment = {.spirv = kCanyonFragSpv},
+        .vertex = rhi::shader<std::to_array(kCanyonVertBytes)>(),
+        .fragment = rhi::shader<std::to_array(kCanyonFragBytes)>(),
         .bindings = {{.binding = 0, .type = rhi::BindingType::UniformBuffer,
                       .stages = rhi::ShaderStage::Fragment}},
         .blend = {true, rhi::BlendFactor::SrcAlpha, rhi::BlendFactor::OneMinusSrcAlpha, rhi::BlendOp::Add,

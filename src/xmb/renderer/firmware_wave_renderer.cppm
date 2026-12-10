@@ -182,51 +182,39 @@ namespace {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wc23-extensions"
 constexpr char kFullscreenVertBytes[] = {
-#embed "shaders/firmware_fullscreen.vert.spv"
+#embed "shaders/firmware_fullscreen.vert.blob"
 };
 constexpr char kBgFragBytes[] = {
-#embed "shaders/firmware_bg.frag.spv"
+#embed "shaders/firmware_bg.frag.blob"
 };
 constexpr char kRibbonVertBytes[] = {
-#embed "shaders/firmware_ribbon.vert.spv"
+#embed "shaders/firmware_ribbon.vert.blob"
 };
 constexpr char kRibbonFragBytes[] = {
-#embed "shaders/firmware_ribbon.frag.spv"
+#embed "shaders/firmware_ribbon.frag.blob"
 };
 constexpr char kCompositeFragBytes[] = {
-#embed "shaders/firmware_composite.frag.spv"
+#embed "shaders/firmware_composite.frag.blob"
 };
 constexpr char kGlarePreFragBytes[] = {
-#embed "shaders/firmware_glare_pre.frag.spv"
+#embed "shaders/firmware_glare_pre.frag.blob"
 };
 constexpr char kGlareBlurFragBytes[] = {
-#embed "shaders/firmware_glare_blur.frag.spv"
+#embed "shaders/firmware_glare_blur.frag.blob"
 };
 constexpr char kGlareAccFragBytes[] = {
-#embed "shaders/firmware_glare_acc.frag.spv"
+#embed "shaders/firmware_glare_acc.frag.blob"
 };
 constexpr char kPresentFragBytes[] = {
-#embed "shaders/firmware_present.frag.spv"
+#embed "shaders/firmware_present.frag.blob"
 };
 constexpr char kParticlesVertBytes[] = {
-#embed "shaders/firmware_particles.vert.spv"
+#embed "shaders/firmware_particles.vert.blob"
 };
 constexpr char kParticlesFragBytes[] = {
-#embed "shaders/firmware_particles.frag.spv"
+#embed "shaders/firmware_particles.frag.blob"
 };
 #pragma clang diagnostic pop
-
-constexpr auto kFullscreenVertSpv = auroreengine::convert<std::to_array(kFullscreenVertBytes), std::uint32_t>();
-constexpr auto kBgFragSpv = auroreengine::convert<std::to_array(kBgFragBytes), std::uint32_t>();
-constexpr auto kRibbonVertSpv = auroreengine::convert<std::to_array(kRibbonVertBytes), std::uint32_t>();
-constexpr auto kRibbonFragSpv = auroreengine::convert<std::to_array(kRibbonFragBytes), std::uint32_t>();
-constexpr auto kCompositeFragSpv = auroreengine::convert<std::to_array(kCompositeFragBytes), std::uint32_t>();
-constexpr auto kGlarePreFragSpv = auroreengine::convert<std::to_array(kGlarePreFragBytes), std::uint32_t>();
-constexpr auto kGlareBlurFragSpv = auroreengine::convert<std::to_array(kGlareBlurFragBytes), std::uint32_t>();
-constexpr auto kGlareAccFragSpv = auroreengine::convert<std::to_array(kGlareAccFragBytes), std::uint32_t>();
-constexpr auto kPresentFragSpv = auroreengine::convert<std::to_array(kPresentFragBytes), std::uint32_t>();
-constexpr auto kParticlesVertSpv = auroreengine::convert<std::to_array(kParticlesVertBytes), std::uint32_t>();
-constexpr auto kParticlesFragSpv = auroreengine::convert<std::to_array(kParticlesFragBytes), std::uint32_t>();
 
 struct BgPush {
   std::array<float, 4> times{};
@@ -357,11 +345,11 @@ void FirmwareWaveRenderer::create_pipelines() {
     return rhi::BindingDesc{.binding = binding, .type = rhi::BindingType::Texture, .stages = stages};
   };
   constexpr auto additive = rhi::BlendState::additive();
-  const auto fullscreen = [&](std::span<const std::uint32_t> frag, std::vector<rhi::BindingDesc> bindings,
+  const auto fullscreen = [&](rhi::ShaderBlob frag, std::vector<rhi::BindingDesc> bindings,
                               std::uint32_t push_size, bool blend, const char *name) {
     return device_->create_pipeline({
-        .vertex = {.spirv = kFullscreenVertSpv},
-        .fragment = {.spirv = frag},
+        .vertex = rhi::shader<std::to_array(kFullscreenVertBytes)>(),
+        .fragment = frag,
         .bindings = std::move(bindings),
         .push_constant_size = push_size,
         .push_constant_stages = rhi::ShaderStage::Fragment,
@@ -369,19 +357,19 @@ void FirmwareWaveRenderer::create_pipelines() {
         .debug_name = name,
     });
   };
-  pipe_bg_ = fullscreen(kBgFragSpv, {tex(0), tex(1), tex(2), tex(3)}, sizeof(BgPush), false, "Firmware Wave Background");
-  pipe_composite_ = fullscreen(kCompositeFragSpv, {tex(0), tex(1)}, sizeof(CompositePush), false, "Firmware Wave Composite");
-  pipe_glare_pre_ = fullscreen(kGlarePreFragSpv, {tex(0)}, sizeof(GlarePrePush), false, "Firmware Glare Source");
-  pipe_glare_blur_ = fullscreen(kGlareBlurFragSpv, {tex(0)}, sizeof(GlareBlurPush), false, "Firmware Glare Blur");
-  pipe_glare_acc_ = fullscreen(kGlareAccFragSpv, {tex(0)}, sizeof(GlareAccPush), true, "Firmware Glare Accumulate");
-  pipe_present_ = fullscreen(kPresentFragSpv, {tex(0), tex(1)}, sizeof(PresentPush), false, "Firmware Wave Present");
+  pipe_bg_ = fullscreen(rhi::shader<std::to_array(kBgFragBytes)>(), {tex(0), tex(1), tex(2), tex(3)}, sizeof(BgPush), false, "Firmware Wave Background");
+  pipe_composite_ = fullscreen(rhi::shader<std::to_array(kCompositeFragBytes)>(), {tex(0), tex(1)}, sizeof(CompositePush), false, "Firmware Wave Composite");
+  pipe_glare_pre_ = fullscreen(rhi::shader<std::to_array(kGlarePreFragBytes)>(), {tex(0)}, sizeof(GlarePrePush), false, "Firmware Glare Source");
+  pipe_glare_blur_ = fullscreen(rhi::shader<std::to_array(kGlareBlurFragBytes)>(), {tex(0)}, sizeof(GlareBlurPush), false, "Firmware Glare Blur");
+  pipe_glare_acc_ = fullscreen(rhi::shader<std::to_array(kGlareAccFragBytes)>(), {tex(0)}, sizeof(GlareAccPush), true, "Firmware Glare Accumulate");
+  pipe_present_ = fullscreen(rhi::shader<std::to_array(kPresentFragBytes)>(), {tex(0), tex(1)}, sizeof(PresentPush), false, "Firmware Wave Present");
 
   // Ribbon: TriangleStrip + primitive restart + additive ONE+ONE into R only.
   auto ribbon_blend = additive;
   ribbon_blend.write_mask = rhi::ColorWrite::R;
   pipe_ribbon_ = device_->create_pipeline({
-      .vertex = {.spirv = kRibbonVertSpv},
-      .fragment = {.spirv = kRibbonFragSpv},
+      .vertex = rhi::shader<std::to_array(kRibbonVertBytes)>(),
+      .fragment = rhi::shader<std::to_array(kRibbonFragBytes)>(),
       .bindings = {{.binding = 0, .type = rhi::BindingType::UniformBuffer, .stages = rhi::ShaderStage::Vertex}},
       .push_constant_size = sizeof(RibbonPush),
       .topology = rhi::Topology::TriangleStrip,
@@ -390,8 +378,8 @@ void FirmwareWaveRenderer::create_pipelines() {
       .debug_name = "Firmware Wave Ribbon",
   });
   pipe_particles_ = device_->create_pipeline({
-      .vertex = {.spirv = kParticlesVertSpv},
-      .fragment = {.spirv = kParticlesFragSpv},
+      .vertex = rhi::shader<std::to_array(kParticlesVertBytes)>(),
+      .fragment = rhi::shader<std::to_array(kParticlesFragBytes)>(),
       .vertex_bindings = {{.binding = 0, .stride = sizeof(FirmwareParticleInstance), .per_instance = true}},
       .vertex_attributes = {{.location = 0, .binding = 0, .format = rhi::VertexFormat::Float4,
                              .offset = offsetof(FirmwareParticleInstance, pos_alpha)},
