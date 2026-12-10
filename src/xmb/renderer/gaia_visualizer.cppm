@@ -86,6 +86,9 @@ public:
   // Gaia/Globe is no longer displayed; next preload() reloads on demand.
   void unload(auroreengine::window *win);
 
+  // Caps each cubemap face's longer edge on load (0: full resolution).
+  void set_max_face_dimension(std::uint32_t dim) noexcept { max_face_dimension_ = dim; }
+
   [[nodiscard]] bool ready() const noexcept { return static_cast<bool>(pipeline_) && textures_ready_; }
   static constexpr int preset_count = 6;
 
@@ -123,6 +126,7 @@ private:
 
   bool textures_ready_{false};
   std::uint32_t staging_retire_countdown_{0};
+  std::uint32_t max_face_dimension_{0};
 };
 
 } // namespace openxmb::xmb
@@ -186,6 +190,8 @@ bool GaiaVisualizer::load_cubemap_from_disk(const std::string &prefix,
                                             bool single_channel) {
   namespace rhi = auroreengine::rhi;
   const std::uint32_t bpp = single_channel ? 1u : 4u;
+  std::uint32_t src_w = 0;
+  std::uint32_t src_h = 0;
   std::uint32_t face_w = 0;
   std::uint32_t face_h = 0;
   rhi::Buffer staging;
@@ -212,33 +218,73 @@ bool GaiaVisualizer::load_cubemap_from_disk(const std::string &prefix,
       return false;
     }
     if (face == 0) {
-      face_w = static_cast<std::uint32_t>(rgba->w);
-      face_h = static_cast<std::uint32_t>(rgba->h);
+      src_w = static_cast<std::uint32_t>(rgba->w);
+      src_h = static_cast<std::uint32_t>(rgba->h);
+      face_w = src_w;
+      face_h = src_h;
+      if (max_face_dimension_ > 0u && std::max(src_w, src_h) > max_face_dimension_) {
+        const double ratio = static_cast<double>(max_face_dimension_) / static_cast<double>(std::max(src_w, src_h));
+        face_w = std::max(1u, static_cast<std::uint32_t>(std::lround(src_w * ratio)));
+        face_h = std::max(1u, static_cast<std::uint32_t>(std::lround(src_h * ratio)));
+      }
       face_size = static_cast<std::size_t>(face_w) * face_h * bpp;
       staging = device_->create_buffer(face_size * 6u, rhi::BufferUsage::TransferSrc,
                                        rhi::MemoryHint::CpuToGpuMapped, "Gaia " + prefix + " Staging");
       dst = static_cast<std::uint8_t *>(staging.mapped());
-    } else if (static_cast<std::uint32_t>(rgba->w) != face_w ||
-               static_cast<std::uint32_t>(rgba->h) != face_h) {
+    } else if (static_cast<std::uint32_t>(rgba->w) != src_w ||
+               static_cast<std::uint32_t>(rgba->h) != src_h) {
       spdlog::warn("GaiaVisualizer: mismatched face dimensions in {}", path.string());
       return false;
     }
     std::uint8_t *face_dst = dst + static_cast<std::size_t>(face) * static_cast<std::size_t>(face_size);
     const auto *src = static_cast<const std::uint8_t *>(rgba->pixels);
-    if (single_channel) {
-      for (std::uint32_t y = 0; y < face_h; ++y) {
-        const auto *row = src + static_cast<std::size_t>(y) * static_cast<std::size_t>(rgba->pitch);
-        auto *out_row = face_dst + static_cast<std::size_t>(y) * face_w;
-        for (std::uint32_t x = 0; x < face_w; ++x) {
-          out_row[x] = row[x * 4u];
+    const bool downscale = (face_w != src_w || face_h != src_h);
+    if (!downscale) {
+      if (single_channel) {
+        for (std::uint32_t y = 0; y < face_h; ++y) {
+          const auto *row = src + static_cast<std::size_t>(y) * static_cast<std::size_t>(rgba->pitch);
+          auto *out_row = face_dst + static_cast<std::size_t>(y) * face_w;
+          for (std::uint32_t x = 0; x < face_w; ++x) {
+            out_row[x] = row[x * 4u];
+          }
+        }
+      } else {
+        const std::size_t row_bytes = static_cast<std::size_t>(face_w) * 4u;
+        for (std::uint32_t y = 0; y < face_h; ++y) {
+          std::memcpy(face_dst + y * row_bytes,
+                      src + static_cast<std::size_t>(y) * static_cast<std::size_t>(rgba->pitch),
+                      row_bytes);
         }
       }
     } else {
-      const std::size_t row_bytes = static_cast<std::size_t>(face_w) * 4u;
       for (std::uint32_t y = 0; y < face_h; ++y) {
-        std::memcpy(face_dst + y * row_bytes,
-                    src + static_cast<std::size_t>(y) * static_cast<std::size_t>(rgba->pitch),
-                    row_bytes);
+        const std::uint32_t sy0 = (y * src_h) / face_h;
+        const std::uint32_t sy1 = std::max(sy0 + 1u, ((y + 1u) * src_h) / face_h);
+        for (std::uint32_t x = 0; x < face_w; ++x) {
+          const std::uint32_t sx0 = (x * src_w) / face_w;
+          const std::uint32_t sx1 = std::max(sx0 + 1u, ((x + 1u) * src_w) / face_w);
+          const std::uint32_t count = (sy1 - sy0) * (sx1 - sx0);
+          if (single_channel) {
+            std::uint32_t sum = 0;
+            for (std::uint32_t sy = sy0; sy < sy1; ++sy) {
+              const auto *row = src + static_cast<std::size_t>(sy) * static_cast<std::size_t>(rgba->pitch);
+              for (std::uint32_t sx = sx0; sx < sx1; ++sx) sum += row[sx * 4u];
+            }
+            face_dst[static_cast<std::size_t>(y) * face_w + x] = static_cast<std::uint8_t>((sum + count / 2u) / count);
+          } else {
+            std::uint32_t sum[4]{0, 0, 0, 0};
+            for (std::uint32_t sy = sy0; sy < sy1; ++sy) {
+              const auto *row = src + static_cast<std::size_t>(sy) * static_cast<std::size_t>(rgba->pitch);
+              for (std::uint32_t sx = sx0; sx < sx1; ++sx) {
+                for (std::uint32_t c = 0; c < 4u; ++c) sum[c] += row[sx * 4u + c];
+              }
+            }
+            auto *out_px = face_dst + (static_cast<std::size_t>(y) * face_w + x) * 4u;
+            for (std::uint32_t c = 0; c < 4u; ++c) {
+              out_px[c] = static_cast<std::uint8_t>((sum[c] + count / 2u) / count);
+            }
+          }
+        }
       }
     }
   }

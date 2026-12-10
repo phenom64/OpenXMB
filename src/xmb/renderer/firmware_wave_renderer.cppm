@@ -612,8 +612,12 @@ void FirmwareWaveRenderer::prerender(auroreengine::rhi::CommandList &cmd,
     cmd.end_pass();
   }
 
-  // 6. Pass 4: HDR Glare Extraction -> 6-Mip Pyramid -> Separable 15-Tap RGB Gaussian -> AccGlare
+  // 6. Pass 4: HDR Glare Extraction -> Mip Pyramid -> Separable 15-Tap RGB Gaussian -> AccGlare
+  // On low-resolution handheld targets (<= 540p, e.g. 720x480), 3 mips (128x64..32x16)
+  // preserve glare appearance while cutting 9 offscreen render passes per frame.
   {
+    const std::size_t active_glare_mips = (extent_.height <= 540u) ? 3u : kGlareMipCount;
+
     // 4a. GlareSourcePre (1920x1080 -> 128x540)
     fullscreen(glare_pre_rt_, pipe_glare_pre_);
     cmd.bind_texture(0, composite_rt_.color(), linear_clamp_sampler_);
@@ -622,8 +626,8 @@ void FirmwareWaveRenderer::prerender(auroreengine::rhi::CommandList &cmd,
     cmd.draw(3);
     cmd.end_pass();
 
-    // 4b. Downsample pyramid: 128x540 -> 128x64 -> 64x32 -> ... -> 4x2
-    for (std::size_t m = 0; m < kGlareMipCount; ++m) {
+    // 4b. Downsample pyramid: 128x540 -> 128x64 -> 64x32 -> ...
+    for (std::size_t m = 0; m < active_glare_mips; ++m) {
       fullscreen(glare_mip_rt_[m], pipe_glare_blur_);
       cmd.bind_texture(0, m == 0 ? glare_pre_rt_.color() : glare_mip_rt_[m - 1].color(), linear_clamp_sampler_);
       GlareBlurPush copy_push{};
@@ -633,7 +637,7 @@ void FirmwareWaveRenderer::prerender(auroreengine::rhi::CommandList &cmd,
       cmd.end_pass();
     }
 
-    // 4c. Separable 15-tap per-channel RGB Gaussian across all 6 mips (H then V)
+    // 4c. Separable 15-tap per-channel RGB Gaussian across active mips (H then V)
     const auto wR = compute_firmware_gaussian_weights(scene.gaussian_rad[0]);
     const auto wG = compute_firmware_gaussian_weights(scene.gaussian_rad[1]);
     const auto wB = compute_firmware_gaussian_weights(scene.gaussian_rad[2]);
@@ -645,7 +649,7 @@ void FirmwareWaveRenderer::prerender(auroreengine::rhi::CommandList &cmd,
     gpush.wB0 = {wB[0], wB[1], wB[2], wB[3]};
     gpush.wB1 = {wB[4], wB[5], wB[6], wB[7]};
 
-    for (std::size_t m = 0; m < kGlareMipCount; ++m) {
+    for (std::size_t m = 0; m < active_glare_mips; ++m) {
       const auto ext = kGlareMipExtents[m];
       // Horizontal
       fullscreen(glare_h_rt_[m], pipe_glare_blur_);
@@ -664,13 +668,23 @@ void FirmwareWaveRenderer::prerender(auroreengine::rhi::CommandList &cmd,
       cmd.end_pass();
     }
 
-    // 4d. Clear glare_acc_rt_ and additively accumulate all 6 blurred mips (AccGlare)
+    // 4d. Clear glare_acc_rt_ and additively accumulate active blurred mips (AccGlare)
     {
       const auto weights = compute_firmware_glare_weights(scene.glare_level, scene.glare_sum_pow);
+      float weight_scale = 1.0F;
+      if (active_glare_mips < kGlareMipCount) {
+        float sum_all = 0.0F;
+        float sum_active = 0.0F;
+        for (std::size_t m = 0; m < kGlareMipCount; ++m) {
+          sum_all += weights[m];
+          if (m < active_glare_mips) sum_active += weights[m];
+        }
+        if (sum_active > 1e-6F) weight_scale = sum_all / sum_active;
+      }
       fullscreen(glare_acc_rt_, pipe_glare_acc_);
-      for (std::size_t m = 0; m < kGlareMipCount; ++m) {
+      for (std::size_t m = 0; m < active_glare_mips; ++m) {
         cmd.bind_texture(0, glare_v_rt_[m].color(), linear_clamp_sampler_);
-        const GlareAccPush apush{.params = {weights[m], 0.0F, 0.0F, 0.0F}};
+        const GlareAccPush apush{.params = {weights[m] * weight_scale, 0.0F, 0.0F, 0.0F}};
         cmd.push_constants(apush);
         cmd.draw(3);
       }

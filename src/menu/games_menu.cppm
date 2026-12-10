@@ -44,9 +44,9 @@ class game_icon_cache {
     std::uint64_t touched{};
     bool icon_tried{},background_tried{},loading_background{},published{};
   };
-  static constexpr std::size_t max_textures=20;
+  std::size_t max_textures = config::handheld_profile() ? 12u : 20u;
   static constexpr std::size_t max_requests=40;
-  static constexpr std::uint64_t max_bytes=64ull*1024*1024;
+  std::uint64_t max_bytes = config::handheld_profile() ? (16ull*1024*1024) : (64ull*1024*1024);
   auroreengine::resource_loader& loader_;
   app::shell* host_;
   std::unique_ptr<auroreengine::texture> fallback_;

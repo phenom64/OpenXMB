@@ -615,6 +615,11 @@ int main(int argc, char *argv[]) try {
     window_config.preferredPresentMode = config::CONFIG.vsync ? auroreengine::rhi::PresentMode::FifoRelaxed : auroreengine::rhi::PresentMode::Mailbox;
     window_config.sampleCount = auroreengine::rhi::sample_count_from_int(config::CONFIG.sampleCount);
     window_config.fpsLimit = config::CONFIG.maxFPS;
+    if(config::handheld_profile()) {
+        window_config.max_texture_dimension = 1024;
+        spdlog::info("Handheld profile active (MSAA {}x, max texture {} px, text scale {:.2f})",
+                     config::CONFIG.sampleCount, window_config.max_texture_dimension, config::CONFIG.textScale);
+    }
     window_config.width = program.get<int>("--width");
     window_config.height = program.get<int>("--height");
     window_config.fullscreen = !windowed;

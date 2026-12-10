@@ -662,6 +662,9 @@ namespace app
         initial_setup_active=((!win->config.headless||config::CONFIG.freshSession)&&config::CONFIG.initialSetupRequired)||
             std::getenv("OPENXMB_SETUP_PAGE")||truthy_environment_flag("OPENXMB_FORCE_SETUP");
         font_render = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
+        if(config::handheld_profile()) {
+            font_render->set_atlas_size(1024, 1024);
+        }
         try {
             wordmark_font_render = std::make_unique<font_renderer>(config::CONFIG.fallback_font.string(), 64, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
             wordmark_font_render->set_atlas_size(512, 256);
@@ -690,6 +693,9 @@ namespace app
                 if(std::filesystem::exists(source_fallback / "ground_0.jpg")) gaia_dir = source_fallback;
             }
             gaia_visualizer = std::make_unique<openxmb::xmb::GaiaVisualizer>(win->rhi(), gaia_dir);
+            if(config::handheld_profile()) {
+                gaia_visualizer->set_max_face_dimension(512);
+            }
         }
         canyon_visualizer = std::make_unique<openxmb::xmb::CanyonVisualizer>(win->rhi());
         firmware_dialog_blur = std::make_unique<openxmb::xmb::FirmwareDialogBlur>(win->rhi());

@@ -101,7 +101,7 @@ namespace menu {
             }
         }
     private:
-        static constexpr std::size_t budget=12u*1024*1024;
+        std::size_t budget = config::handheld_profile() ? (4u*1024*1024) : (12u*1024*1024);
         using entry=std::pair<std::string,openxmb::photos::Bitmap>;
         std::mutex mutex_;
         std::list<entry> images_;
@@ -112,7 +112,7 @@ namespace menu {
     class media_preview_entry;
 
     struct file_preview_context {
-        static constexpr std::size_t max_gpu_textures = 48;
+        std::size_t max_gpu_textures = config::handheld_profile() ? 24u : 48u;
         std::shared_ptr<thumbnail_cache> thumbnails=std::make_shared<thumbnail_cache>();
         openxmb::menu_preview::Queue queue{openxmb::menu_preview::decode,24,
             [cache=thumbnails](const openxmb::menu_preview::Request& request) {cache->store(request.key,request.image);}};

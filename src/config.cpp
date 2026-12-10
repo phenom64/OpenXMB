@@ -50,6 +50,35 @@ import openxmb.constants;
 namespace config
 {
 
+bool handheld_profile() noexcept
+{
+    static const bool enabled = []() {
+        auto lower_eq = [](std::string_view value, std::string_view target) {
+            if (value.size() != target.size()) return false;
+            for (std::size_t i = 0; i < value.size(); ++i) {
+                if (std::tolower(static_cast<unsigned char>(value[i])) != target[i]) return false;
+            }
+            return true;
+        };
+        if (const char* flag = std::getenv("OPENXMB_HANDHELD"); flag && *flag) {
+            std::string_view v(flag);
+            if (lower_eq(v, "1") || lower_eq(v, "true") || lower_eq(v, "yes") || lower_eq(v, "on")) return true;
+            if (lower_eq(v, "0") || lower_eq(v, "false") || lower_eq(v, "no") || lower_eq(v, "off")) return false;
+        }
+        if (const char* profile = std::getenv("OPENXMB_PROFILE"); profile && *profile) {
+            std::string_view v(profile);
+            if (lower_eq(v, "h700") || lower_eq(v, "handheld") || lower_eq(v, "rg34xx")) return true;
+            if (lower_eq(v, "desktop")) return false;
+        }
+#if defined(OPENXMB_EMBEDDED_LINUX)
+        return true;
+#else
+        return false;
+#endif
+    }();
+    return enabled;
+}
+
 namespace
 {
     constexpr int current_config_version = 5;
@@ -537,7 +566,8 @@ void config::load_from_json() {
     set_default_user_dirs(*this);
     resetThemeColourStrings();
     setFontPath("default");
-    textScale = 1.0;
+    sampleCount = handheld_profile() ? 2 : 4;
+    textScale = handheld_profile() ? 1.35 : 1.0;
     iconColor = textColor = clockColor = particleColor = glm::vec3(1.0f);
     iconColorAuto=true;
     iconStyle = "default";
