@@ -2859,7 +2859,7 @@ namespace app
             // NSWindow*, used to compare the shell with the session window.
             if(SDL_GetWindowWMInfo(win->win.get(),&info)&&info.subsystem==SDL_SYSWM_COCOA)
                 games->shell_handle=reinterpret_cast<std::uintptr_t>(info.info.cocoa.window);
-#else
+#elif defined(OPENXMB_ENABLE_X11) && defined(SDL_VIDEO_DRIVER_X11)
             if(SDL_GetWindowWMInfo(win->win.get(),&info)&&info.subsystem==SDL_SYSWM_X11)
                 games->shell_handle=static_cast<std::uintptr_t>(info.info.x11.window);
 #endif

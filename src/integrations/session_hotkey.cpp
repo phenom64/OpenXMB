@@ -1,10 +1,13 @@
 #include "openxmb/integrations/session_hotkey.hpp"
 #include <thread>
 #ifdef __linux__
-#include "x11_support.hpp"
+#include "overlay_backend.hpp"
 #include "xdg_portal.hpp"
+#ifdef OPENXMB_ENABLE_X11
+#include "x11_support.hpp"
 #include <xcb/xcbext.h>
 #include <X11/extensions/XKBproto.h>
+#endif
 #endif
 #ifdef __APPLE__
 #include "macos_support.hpp"
@@ -13,14 +16,18 @@ namespace openxmb::integrations {
 struct SessionHotkey::Impl {
   std::thread::id owner{std::this_thread::get_id()};
 #ifdef __linux__
+#ifdef OPENXMB_ENABLE_X11
   std::unique_ptr<x11_detail::Connection> x;
   xcb_keycode_t key{};bool held{};
+#endif
   // Wayland sessions bind the shortcut through the desktop portal instead.
   portal::GlobalShortcut portal;bool portal_active{};
   void release()noexcept {
     portal.stop();portal_active=false;
+#ifdef OPENXMB_ENABLE_X11
     if(x&&*x&&key)(void)x->check(xcb_ungrab_key_checked(x->c,key,x->screen->root,XCB_MOD_MASK_ANY));
     x.reset();key=0;held=false;
+#endif
   }
 #elif defined(__APPLE__)
   std::unique_ptr<macos_detail::Hotkey> hotkey;
@@ -30,7 +37,7 @@ struct SessionHotkey::Impl {
 #endif
   bool on_owner()const{return owner==std::this_thread::get_id();}
 };
-#ifdef __linux__
+#if defined(__linux__) && defined(OPENXMB_ENABLE_X11)
 namespace {
 xcb_extension_t xkb_extension{"XKEYBOARD",0};
 template<class Reply,class Request>
@@ -60,6 +67,7 @@ Result SessionHotkey::configure(unsigned key){
   impl_->release();
   if(key<1||key>4)return {false,"Choose a session shortcut from Ctrl+Shift+F1 through Ctrl+Shift+F4."};
 #ifdef __linux__
+#ifdef OPENXMB_ENABLE_X11
   if(!x11_detail::x11_session()) {
     // Wayland offers no passive key grab; xdg-desktop-portal GlobalShortcuts is
     // the sanctioned route and binds asynchronously (see take_error()).
@@ -89,6 +97,13 @@ Result SessionHotkey::configure(unsigned key){
     if(!subset)break;
   }
   return {true,"X11 session shortcut registered."};
+#else
+  if(detail::wayland_session()) {
+    const auto requested=impl_->portal.start("openxmb-session-xmb","Open the in-game XMB","CTRL+SHIFT+F"+std::to_string(key));
+    impl_->portal_active=bool(requested);return requested;
+  }
+  return {false,"Global session shortcut is unavailable without X11 or Wayland."};
+#endif
 #elif defined(__APPLE__)
   Result error{true,{}};
   impl_->hotkey=macos_detail::make_hotkey(key,error);
@@ -101,6 +116,7 @@ Result SessionHotkey::configure_home(){
   if(!impl_->on_owner())return {false,"Configure the session shortcut on its owning UI thread."};
   impl_->release();
 #ifdef __linux__
+#ifdef OPENXMB_ENABLE_X11
   if(!x11_detail::x11_session()) {
     const auto requested=impl_->portal.start("openxmb-session-xmb","Open the in-game XMB","Home");
     impl_->portal_active=bool(requested);return requested;
@@ -126,6 +142,13 @@ Result SessionHotkey::configure_home(){
     if(!subset)break;
   }
   return {true,"X11 Home session shortcut registered."};
+#else
+  if(detail::wayland_session()) {
+    const auto requested=impl_->portal.start("openxmb-session-xmb","Open the in-game XMB","Home");
+    impl_->portal_active=bool(requested);return requested;
+  }
+  return {false,"Global session shortcut is unavailable without X11 or Wayland."};
+#endif
 #elif defined(__APPLE__)
   Result error{true,{}};
   impl_->hotkey=macos_detail::make_home_hotkey(error);
@@ -139,6 +162,7 @@ unsigned SessionHotkey::take_presses(){
   if(!impl_->on_owner())return 0;
 #ifdef __linux__
   if(impl_->portal_active)return impl_->portal.take_activations();
+#ifdef OPENXMB_ENABLE_X11
   if(!impl_->x||!*impl_->x){impl_->release();return 0;}
   unsigned presses{};
   for(unsigned count=0;count<256;++count){x11_detail::Reply<xcb_generic_event_t> event{xcb_poll_for_event(impl_->x->c)};if(!event)break;
@@ -149,6 +173,9 @@ unsigned SessionHotkey::take_presses(){
     else if(!impl_->held){impl_->held=true;++presses;}
   }
   return presses;
+#else
+  return 0;
+#endif
 #elif defined(__APPLE__)
   return impl_->hotkey?impl_->hotkey->take_presses():0;
 #else

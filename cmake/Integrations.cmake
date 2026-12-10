@@ -49,11 +49,15 @@ elseif(APPLE)
     "-framework QuartzCore" "-framework CoreGraphics" "-framework ImageIO" "-framework Carbon"
     "-framework ScreenCaptureKit" "-framework UniformTypeIdentifiers")
 else()
-  find_package(X11 REQUIRED)
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(OPENXMB_XCB REQUIRED IMPORTED_TARGET xcb xcb-render xcb-res)
-  target_include_directories(openxmb_integrations PRIVATE ${X11_INCLUDE_DIR})
-  target_link_libraries(openxmb_integrations PUBLIC ${X11_LIBRARIES} PkgConfig::OPENXMB_XCB ${CMAKE_DL_LIBS})
+  if(OPENXMB_ENABLE_X11)
+    find_package(X11 REQUIRED)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(OPENXMB_XCB REQUIRED IMPORTED_TARGET xcb xcb-render xcb-res)
+    target_include_directories(openxmb_integrations PRIVATE ${X11_INCLUDE_DIR})
+    target_link_libraries(openxmb_integrations PUBLIC ${X11_LIBRARIES} PkgConfig::OPENXMB_XCB)
+    target_compile_definitions(openxmb_integrations PUBLIC OPENXMB_ENABLE_X11=1)
+  endif()
+  target_link_libraries(openxmb_integrations PUBLIC ${CMAKE_DL_LIBS})
   # Wayland: layer-shell overlay, desktop-portal screenshots and global
   # shortcuts. libdbus-1 is dlopen'd at run time; wayland-client and xkbcommon
   # are optional build-time dependencies (see cmake/WaylandOverlay.cmake).
@@ -166,7 +170,7 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
       -DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/retro-smoke
       -P "${_openxmb_integrations_root}/tests/integrations/retro_smoke.cmake")
 endif()
-if(OPENXMB_BUILD_NATIVE_TESTS AND UNIX AND NOT APPLE)
+if(OPENXMB_BUILD_NATIVE_TESTS AND UNIX AND NOT APPLE AND OPENXMB_ENABLE_X11)
   find_program(OPENXMB_XVFB_RUN xvfb-run)
   if(OPENXMB_XVFB_RUN)
     find_program(OPENXMB_XCOMPMGR xcompmgr)
@@ -240,7 +244,7 @@ endif()
 
 # A native child web surface keeps page rendering out of the Vulkan frame loop.
 # WebKit is optional; platforms without it retain the explicit system browser.
-if(UNIX AND NOT APPLE)
+if(UNIX AND NOT APPLE AND OPENXMB_ENABLE_X11 AND NOT OPENXMB_EMBEDDED_LINUX)
   find_package(PkgConfig QUIET)
   if(PkgConfig_FOUND)
     pkg_check_modules(OPENXMB_WEBKIT QUIET IMPORTED_TARGET webkit2gtk-4.1 gtk+-3.0)

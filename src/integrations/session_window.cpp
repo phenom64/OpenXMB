@@ -281,7 +281,7 @@ SessionCaptureResult capture_session_window(const SessionWindowTarget& target, c
   return saved ? SessionCaptureResult{CaptureState::saved, "Session window captured."} : SessionCaptureResult{CaptureState::unavailable, "Could not save the PNG screenshot at the requested location."};
 }
 } // namespace openxmb::integrations
-#elif defined(__linux__)
+#elif defined(__linux__) && defined(OPENXMB_ENABLE_X11)
 #include "x11_support.hpp"
 #include <atomic>
 #include <chrono>
