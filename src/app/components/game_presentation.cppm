@@ -23,6 +23,9 @@ module;
 export module openxmb.app:game_presentation;
 import auroreengine;
 import glm;
+#if OPENXMB_ENABLE_VIDEO_PLAYER
+import openxmb.render;
+#endif
 
 namespace app {
 namespace desktop = openxmb::desktop;
@@ -45,8 +48,10 @@ private:
 #if OPENXMB_ENABLE_VIDEO_PLAYER
   openxmb::video::worker movie;
   std::optional<openxmb::video::frame> pending;
+  // Frames arrive as YUV planes and convert on the GPU; the menu shows the
+  // movie as an ordinary texture, so each converted frame is copied into it.
+  std::unique_ptr<render::video_texture> movie_surface;
   std::unique_ptr<auroreengine::texture> movie_texture;
-  std::vector<auroreengine::rhi::Buffer> buffers;
   bool movie_current{};
   double movie_aspect{16.0 / 9.0};
 #endif
@@ -94,6 +99,7 @@ public:
       if (!selected->preview.empty()) {
         openxmb::video::options options;
         options.hardware_acceleration = "off";
+        options.native_yuv = true;
         options.audio_output = selected->music.empty();
         movie.set_path(selected->preview, options);
         movie.set_repeat(true);
@@ -159,16 +165,13 @@ public:
 #if OPENXMB_ENABLE_VIDEO_PLAYER
     if (!pending) return;
     const auto &image = *pending;
-    if (!movie_texture || movie_texture->width != image.width || movie_texture->height != image.height || buffers.size() != window->swapchainImageCount) {
-      wait_gpu(); movie_texture.reset(); buffers.clear();
+    if (!movie_surface) movie_surface = std::make_unique<render::video_texture>(window->rhi(), true, [this] { wait_gpu(); });
+    if (!movie_surface->upload(command, frame, window->swapchainImageCount, image)) return;
+    if (!movie_texture || movie_texture->width != image.width || movie_texture->height != image.height) {
+      wait_gpu(); movie_texture.reset();
       movie_texture = std::make_unique<auroreengine::texture>(loader.make_texture(image.width, image.height));
-      for (std::uint32_t i = 0; i < window->swapchainImageCount; ++i)
-        buffers.push_back(window->rhi().create_buffer(image.rgba.size(), auroreengine::rhi::BufferUsage::TransferSrc,
-                                                      auroreengine::rhi::MemoryHint::CpuToGpuMapped, "Game movie staging"));
     }
-    if (frame < 0 || static_cast<std::size_t>(frame) >= buffers.size()) return;
-    buffers[frame].write(0, image.rgba.data(), image.rgba.size());
-    command.upload(*movie_texture, buffers[frame]);
+    command.copy(movie_surface->target(), *movie_texture);
     movie_current = true;
     movie_aspect = image.aspect_ratio; pending.reset();
 #else

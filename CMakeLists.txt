@@ -284,7 +284,7 @@ if(AUROREENGINE_LOCAL)
 else()
   FetchContent_Declare(auroreengine
     GIT_REPOSITORY https://github.com/phenom64/AuroreEngine.git
-    GIT_TAG        8a8328e64b21e424a69bc2bc6c46ea36b26ee446
+    GIT_TAG        901286f4712ed50dba1443fdb83d59061d7bf5ed
     OVERRIDE_FIND_PACKAGE
   )
   FetchContent_GetProperties(auroreengine)
@@ -1556,12 +1556,9 @@ if(OPENXMB_BUILD_NATIVE_TESTS AND ENABLE_VIDEO_PLAYER)
   set_target_properties(openxmb_video_texture_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   add_test(NAME openxmb_video_texture_tests COMMAND openxmb_video_texture_tests)
   if(OPENXMB_BUILD_GPU_TESTS)
-    if(NOT TARGET Vulkan::Vulkan)
-      find_package(Vulkan REQUIRED)
-    endif()
     add_executable(openxmb_video_texture_gpu_tests tests/video/video_texture_gpu_tests.cpp)
     target_include_directories(openxmb_video_texture_gpu_tests PRIVATE include)
-    target_link_libraries(openxmb_video_texture_gpu_tests PRIVATE auroreengine::auroreengine Vulkan::Vulkan)
+    target_link_libraries(openxmb_video_texture_gpu_tests PRIVATE auroreengine::auroreengine)
     set_target_properties(openxmb_video_texture_gpu_tests PROPERTIES CXX_SCAN_FOR_MODULES ON)
     target_compile_features(openxmb_video_texture_gpu_tests PRIVATE cxx_std_23)
     add_test(NAME openxmb_video_texture_gpu COMMAND openxmb_video_texture_gpu_tests)

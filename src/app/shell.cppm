@@ -64,7 +64,6 @@ import openxmb.xmb.status_bar_renderer;
 import auroreengine;
 import glm;
 import sdl2;
-import vulkan_hpp;
 
 import :component;
 import :choice_overlay;

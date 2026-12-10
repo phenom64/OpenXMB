@@ -124,7 +124,6 @@ import i18n;
 import spdlog;
 import auroreengine;
 import glm;
-import vulkan_hpp;
 import sdl2;
 import openxmb.config;
 import openxmb.constants;

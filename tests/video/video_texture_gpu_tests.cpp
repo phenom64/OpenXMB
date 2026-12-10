@@ -14,7 +14,6 @@
 #include "../../src/render/video_color.hpp"
 
 import auroreengine;
-import vulkan_hpp;
 
 #include "../../src/render/video_texture_impl.hpp"
 
@@ -51,11 +50,7 @@ int main() {
     config.headless_frames=1;config.headless_output_dir.clear();config.sampleCount=auroreengine::rhi::SampleCount::e1;
     auroreengine::window window{config};window.init();
     auto& device=window.rhi();
-    const auto native_device=window.device.get();
-    auto pool=native_device.createCommandPoolUnique(vk::CommandPoolCreateInfo(vk::CommandPoolCreateFlagBits::eResetCommandBuffer,
-      window.queueFamilyIndices.graphicsFamily.value()));
-    const auto command=native_device.allocateCommandBuffers(vk::CommandBufferAllocateInfo(pool.get(),vk::CommandBufferLevel::ePrimary,1))[0];
-    const auto wait=[&]{native_device.waitIdle();};
+    const auto wait=[&]{window.waitIdle();};
     render::video_texture texture(device,true,wait);
     render::video_texture fallback(device,false,wait);
     int cases=0;
@@ -64,11 +59,10 @@ int main() {
       auto read=device.create_buffer(size,rhi::BufferUsage::TransferDst,rhi::MemoryHint::GpuToCpu,"Video Readback");
       // Like the window loop: a slot is recycled only once its work is done.
       if(recycle_slot) device.begin_frame(0);
-      command.reset();command.begin(vk::CommandBufferBeginInfo(vk::CommandBufferUsageFlagBits::eOneTimeSubmit));
-      auto list=rhi::interop::wrap_commands(device,command);
-      check(upload.upload(list,cases%3,3,frame),"Upload rejected frame");check(bool(upload.texture()),"Missing sampling view");
-      list.read_back(upload.target(),read);
-      command.end();window.graphicsQueue.submit(vk::SubmitInfo({},{},command));window.graphicsQueue.waitIdle();
+      device.execute([&](rhi::CommandList& list) {
+        check(upload.upload(list,cases%3,3,frame),"Upload rejected frame");check(bool(upload.texture()),"Missing sampling view");
+        list.read_back(upload.target(),read);
+      });
       read.invalidate();
       const auto* actual=reinterpret_cast<const std::uint8_t*>(read.bytes().data());
       const auto expected=render::video_detail::rgba_fallback(frame);
@@ -85,14 +79,14 @@ int main() {
     check(fallback.stats().cpu_fallback_frames==12,"CPU native fallback did not run");
     // Three submitted frames share plane/output images but keep separate
     // staging slots; synchronization validation checks the producer hazards.
-    const auto asynchronous=native_device.allocateCommandBuffers(vk::CommandBufferAllocateInfo(pool.get(),vk::CommandBufferLevel::ePrimary,3));
     const auto concurrent=fixture(7,5,true,video::color_matrix::bt2020,true);
+    std::vector<rhi::Device::Submission> in_flight;
     device.begin_frame(0);
     for(int i=0;i<3;++i) {
-      asynchronous[i].begin(vk::CommandBufferBeginInfo(vk::CommandBufferUsageFlagBits::eOneTimeSubmit));
-      auto list=rhi::interop::wrap_commands(device,asynchronous[i]);
-      check(texture.upload(list,i,3,concurrent),"In-flight slot upload failed");
-      asynchronous[i].end();window.graphicsQueue.submit(vk::SubmitInfo({},{},asynchronous[i]));++cases;
+      in_flight.push_back(device.submit([&](rhi::CommandList& list) {
+        check(texture.upload(list,i,3,concurrent),"In-flight slot upload failed");
+      }));
+      ++cases;
     }
     // Reconfiguration must wait for all three submissions before releasing.
     const auto large=fixture(1920,1080,false,video::color_matrix::bt709,false);
@@ -102,6 +96,29 @@ int main() {
     before=texture.stats().uploaded_bytes;run(texture,large_rgba);
     const auto rgba_bytes=texture.stats().uploaded_bytes-before;
     check(native_bytes==3110400&&rgba_bytes==8294400,"1080p upload byte reduction wrong");
+    for(auto& submission:in_flight) {check(submission.done(),"Reconfiguration released resources of unfinished work");submission.wait();}
+    // A converted frame copied into an ordinary texture (the game preview's
+    // menu icon) keeps every byte.
+    {
+      const auto frame=fixture(17,19,true,video::color_matrix::bt709,false);
+      auto icon=window.loader->make_readable_texture(17,19);
+      const auto size=static_cast<std::size_t>(17*19*4);
+      auto read=device.create_buffer(size,rhi::BufferUsage::TransferDst,rhi::MemoryHint::GpuToCpu,"Copy Readback");
+      device.begin_frame(0);
+      for(int pass=0;pass<2;++pass) // the second copy finds the texture already sampled
+        device.execute([&](rhi::CommandList& list) {
+          check(texture.upload(list,0,3,frame),"Copy source upload failed");
+          list.copy(texture.target(),icon);
+          list.read_back(icon,read);
+        });
+      read.invalidate();
+      const auto* actual=reinterpret_cast<const std::uint8_t*>(read.bytes().data());
+      const auto expected=render::video_detail::rgba_fallback(frame);
+      for(std::size_t i=0;i<size;++i) if(std::abs(int(actual[i])-int(expected[i]))>1)throw std::runtime_error("Copied frame differs at byte "+std::to_string(i));
+      check(icon.loaded,"Copy did not mark the texture loaded");
+      ++cases;
+      window.waitIdle();
+    }
     std::cout<<"1080p transfer bytes: native="<<native_bytes<<" RGBA="<<rgba_bytes<<" (62.5% fewer bytes)\n";
     std::cout<<"video_texture_gpu_tests: "<<cases<<" real GPU upload/readback cases passed (601/709/2020, full/limited, planar/NV12, odd/padded planes, reuse/reconfigure, RGBA and CPU fallback)\n";
     texture.reset();fallback.reset();window.waitIdle();
