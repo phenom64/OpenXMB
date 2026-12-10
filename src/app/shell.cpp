@@ -777,9 +777,9 @@ namespace app
     void shell::create_targets()
     {
         namespace rhi = auroreengine::rhi;
-        const rhi::Extent2D extent{win->swapchainExtent.width, win->swapchainExtent.height};
+        const rhi::Extent2D extent = win->present_extent();
         if(extent.width == 0 || extent.height == 0) return;
-        const auto present_format = rhi::interop::from_vk(win->swapchainFormat.format);
+        const auto present_format = win->present_format();
         // The scene is written through a UNORM view (its shaders encode sRGB
         // themselves) and sampled through the presentation format.
         const auto storage = present_format == rhi::PixelFormat::BGRA8Srgb ? rhi::PixelFormat::BGRA8Unorm :
