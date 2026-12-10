@@ -406,12 +406,14 @@ namespace menu {
         constexpr char argparse[] = {
             #embed "_deps/argparse-src/LICENSE"
         };
+#if !defined(AUROREENGINE_BACKEND_GLES32)
         constexpr char vulkanmemoryallocator_hpp[] = {
             #embed "_deps/vulkanmemoryallocator-hpp-src/LICENSE"
         };
         constexpr char vulkan_hpp[] = {
             #embed "_deps/vulkan-hpp-src/LICENSE.txt"
         };
+#endif
         constexpr char spdlog[] = {
             #embed "_deps/spdlog-src/LICENSE"
         };
@@ -598,12 +600,16 @@ namespace menu {
 #endif
             std::make_tuple<std::string_view, std::string_view, std::string_view>("argparse", "https://github.com/p-ranav/argparse", std::string_view(licenses::argparse, sizeof(licenses::argparse))),
             std::make_tuple<std::string_view, std::string_view, std::string_view>("glibmm", "https://gitlab.gnome.org/GNOME/glibmm", std::string_view(licenses::glibmm, sizeof(licenses::glibmm))),
+#if !defined(AUROREENGINE_BACKEND_GLES32)
             std::make_tuple<std::string_view, std::string_view, std::string_view>("Vulkan-Hpp", "https://github.com/KhronosGroup/Vulkan-Hpp", std::string_view(licenses::vulkan_hpp, sizeof(licenses::vulkan_hpp))),
+#endif
             std::make_tuple<std::string_view, std::string_view, std::string_view>("spdlog", "https://github.com/gabime/spdlog", std::string_view(licenses::spdlog, sizeof(licenses::spdlog))),
             std::make_tuple<std::string_view, std::string_view, std::string_view>("SDL2", "https://github.com/libsdl-org/SDL",std::string_view(licenses::sdl2, sizeof(licenses::sdl2))),
             std::make_tuple<std::string_view, std::string_view, std::string_view>("FreeType", "https://gitlab.freedesktop.org/freetype/freetype", std::string_view(licenses::freetype, sizeof(licenses::freetype))),
             std::make_tuple<std::string_view, std::string_view, std::string_view>("glm", "https://github.com/g-truc/glm", std::string_view(licenses::glm, sizeof(licenses::glm))),
+#if !defined(AUROREENGINE_BACKEND_GLES32)
             std::make_tuple<std::string_view, std::string_view, std::string_view>("VulkanMemoryAllocator-Hpp", "https://github.com/YaaZ/VulkanMemoryAllocator-Hpp", std::string_view(licenses::vulkanmemoryallocator_hpp, sizeof(licenses::vulkanmemoryallocator_hpp))),
+#endif
             // NOLINTEND(*-array-to-pointer-decay)
         };
         std::vector<std::unique_ptr<menu_entry>> license_entries;

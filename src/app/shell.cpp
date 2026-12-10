@@ -730,11 +730,11 @@ namespace app
         // GaiaVisualizer, and CanyonVisualizer initialize lazily on first use.
 
         if(config::CONFIG.backgroundType == config::config::background_type::image) {
-            backgroundTexture = std::make_unique<texture>(device, allocator);
+            backgroundTexture = std::make_unique<texture>(loader->make_texture());
             loader->loadTexture(backgroundTexture.get(), config::CONFIG.backgroundImage);
         }
-        iconGlassAmbientTexture = std::make_unique<texture>(device, allocator);
-        iconGlassEnvironmentTexture = std::make_unique<texture>(device, allocator);
+        iconGlassAmbientTexture = std::make_unique<texture>(loader->make_texture());
+        iconGlassEnvironmentTexture = std::make_unique<texture>(loader->make_texture());
         const auto glass_environment_directory =
             config::CONFIG.asset_directory / "materials";
         loader->loadTexture(iconGlassAmbientTexture.get(),
@@ -831,7 +831,7 @@ namespace app
 
         reload_button_icons();
 
-        cursorTexture = std::make_unique<texture>(device, allocator);
+        cursorTexture = std::make_unique<texture>(loader->make_texture());
         loader->loadTexture(cursorTexture.get(), existing_asset_or_fallback(
             config::CONFIG.asset_directory/"icons/icon_cursor.png",
             config::CONFIG.asset_directory/"icons/icon_category_settings.png"));
@@ -1068,7 +1068,7 @@ namespace app
                         std::erase_if(theme->textures,[&](const auto& item) { return std::find(needed.begin(),needed.end(),item.first)==needed.end(); });
                         if(theme->textures.size()>=128) break;
                     }
-                    auto image=std::make_unique<texture>(device,allocator);
+                    auto image=std::make_unique<texture>(loader->make_texture());
                     loader->loadTexture(image.get(),path);
                     theme->textures.emplace(path,std::move(image));
                 }
@@ -2180,7 +2180,7 @@ namespace app
             return {};
         }
         try {
-            auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
+            auto tex = std::make_shared<texture>(loader->make_texture(decoded->width, decoded->height));
             auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
             ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
                 std::memcpy(dst, rgba->data(), std::min(cap, rgba->size()));
@@ -2293,18 +2293,18 @@ namespace app
                     const std::uint32_t screen_height = std::max(1U, win->swapchainExtent.height);
                     const std::uint32_t intro_w = openxmb::xmb::ps2_intro_width(screen_height), intro_h = openxmb::xmb::ps2_intro_height(screen_height);
                     for(std::size_t i = 0; i < openxmb::xmb::kPs2IntroFrameCount; ++i)
-                        intro.push_back(std::make_shared<texture>(device, allocator, intro_w, intro_h));
+                        intro.push_back(std::make_shared<texture>(loader->make_texture(static_cast<int>(intro_w), static_cast<int>(intro_h))));
                     const float picture = static_cast<float>(screen_height) * (4.0F / 3.0F);
                     const float word_w = picture * fit.ink_width, word_h = static_cast<float>(screen_height) * fit.ink_height;
-                    ps2_wordmark = std::make_shared<texture>(device, allocator,
-                        static_cast<std::uint32_t>(std::ceil(word_w)) + 2 * openxmb::xmb::kPs2WordmarkPad,
-                        static_cast<std::uint32_t>(std::ceil(word_h)) + 2 * openxmb::xmb::kPs2WordmarkPad);
+                    ps2_wordmark = std::make_shared<texture>(loader->make_texture(
+                        static_cast<int>(std::ceil(word_w)) + 2 * static_cast<int>(openxmb::xmb::kPs2WordmarkPad),
+                        static_cast<int>(std::ceil(word_h)) + 2 * static_cast<int>(openxmb::xmb::kPs2WordmarkPad)));
                     const std::string pcsx2_pref = config::CONFIG.preference("runner.pcsx2.path");
                     ps2GamebootIntroReady = std::async(std::launch::async, render_ps2_intro_job{
                         loader, intro, ps2_wordmark, fit, intro_w, intro_h, word_w, word_h,
                         std::filesystem::path(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end())),
                         ps2_intro_done = std::make_shared<std::atomic<bool>>(false)});
-                    auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
+                    auto tex = std::make_shared<texture>(loader->make_texture(decoded->width, decoded->height));
                     auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
                     ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
                         std::memcpy(dst, rgba->data(), std::min(cap, rgba->size()));
@@ -2319,7 +2319,7 @@ namespace app
             try {
                 if(pack.logo_path.extension() == ".rco") {
                     if(auto decoded = openxmb::xmb::load_ps3_gameboot_logo_from_rco_file(pack.logo_path)) {
-                        auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
+                        auto tex = std::make_shared<texture>(loader->make_texture(decoded->width, decoded->height));
                         auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
                         ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
                             std::memcpy(dst, rgba->data(), std::min(cap, rgba->size()));
@@ -2327,7 +2327,7 @@ namespace app
                         logo = std::move(tex);
                     }
                 } else {
-                    auto tex = std::make_shared<texture>(device, allocator);
+                    auto tex = std::make_shared<texture>(loader->make_texture());
                     loader->loadTexture(tex.get(), pack.logo_path);
                     logo = std::move(tex);
                 }
@@ -3314,7 +3314,7 @@ namespace app
                                                 dst[i * 4 + 3] = 255;
                                             }
                                             try {
-                                                auto tex = std::make_shared<texture>(device, allocator, cw, ch);
+                                                auto tex = std::make_shared<texture>(loader->make_texture(cw, ch));
                                                 games->overlay_backdrop_ready = loader->loadTexture(tex.get(), [rgba](std::uint8_t* out, std::size_t cap) {
                                                     std::memcpy(out, rgba->data(), std::min(cap, rgba->size()));
                                                 });
@@ -3396,7 +3396,7 @@ namespace app
                 if(current&&!icon.empty()) {
                     std::error_code error;
                     if(std::filesystem::is_regular_file(icon,error)&&!error) {
-                        try {art.image=std::make_unique<texture>(device,allocator);art.ready=loader->loadTexture(art.image.get(),icon);}
+                        try {art.image=std::make_unique<texture>(loader->make_texture());art.ready=loader->loadTexture(art.image.get(),icon);}
                         catch(const std::exception& failure) {art.image.reset();art.failed=true;spdlog::warn("Trophy artwork unavailable: {}",failure.what());}
                     } else art.failed=true;
                 }
@@ -4365,7 +4365,7 @@ namespace app
         }
 #endif
         if(config::CONFIG.backgroundType == config::config::background_type::image) {
-            backgroundTexture = std::make_unique<texture>(device, allocator);
+            backgroundTexture = std::make_unique<texture>(loader->make_texture());
             loader->loadTexture(backgroundTexture.get(), config::CONFIG.backgroundImage);
         }
     }
@@ -4445,12 +4445,12 @@ namespace app
                 const auto stem=keyboard_glyphs::stem(code,mac);
                 const auto asset=config::CONFIG.asset_directory/"icons/keyboard"/("icon-"+std::string(stem)+".svg");
                 if(!stem.empty()&&std::filesystem::is_regular_file(asset)) {
-                    buttonTextures[i]=std::make_unique<texture>(device,allocator);loader->loadTexture(buttonTextures[i].get(),asset);continue;
+                    buttonTextures[i]=std::make_unique<texture>(loader->make_texture());loader->loadTexture(buttonTextures[i].get(),asset);continue;
                 }
             }
             if(family=="xbox") {
                 const auto artwork=input_bindings::xbox_artwork(code);
-                if(!artwork.empty()) {buttonTextures[i]=std::make_unique<texture>(device,allocator);loader->loadTexture(buttonTextures[i].get(),config::CONFIG.asset_directory/"icons/controller"/(std::string(artwork)+".png"));continue;}
+                if(!artwork.empty()) {buttonTextures[i]=std::make_unique<texture>(loader->make_texture());loader->loadTexture(buttonTextures[i].get(),config::CONFIG.asset_directory/"icons/controller"/(std::string(artwork)+".png"));continue;}
             }
             if(index<0||family=="default"||keyboard) {
                 if(keyboard)button_labels[i]=SDL_GetScancodeName(static_cast<SDL_Scancode>(code));
@@ -4459,7 +4459,7 @@ namespace app
             }
             const auto name=input_bindings::actions[static_cast<std::size_t>(index)];
             const auto icon=config::CONFIG.asset_directory/"icons"/std::format("icon_button_{}_{}.png",family,name);
-            buttonTextures[i]=std::make_unique<texture>(device,allocator);
+            buttonTextures[i]=std::make_unique<texture>(loader->make_texture());
             loader->loadTexture(buttonTextures[i].get(),icon);
         }
     }

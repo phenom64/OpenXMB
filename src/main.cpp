@@ -66,7 +66,9 @@ static_assert(FMT_VERSION == 110200, "OpenXMB requires its pinned fmt headers");
 
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
+#if !defined(AUROREENGINE_BACKEND_GLES32)
 #include <SDL2/SDL_vulkan.h>
+#endif
 
 import sdl2;
 import spdlog;
@@ -272,7 +274,7 @@ void print_gpus()
 {
     try {
         const auto probe = auroreengine::window::probe_graphics_devices();
-        std::cout << "  Vulkan loader " << probe.loader_version << '\n';
+        std::cout << "  Graphics loader " << probe.loader_version << '\n';
         for(const auto& device : probe.devices) {
             std::string msaa;
             for(const int count : device.sample_counts) msaa += (msaa.empty() ? "" : "/") + std::to_string(count) + "x";

@@ -257,7 +257,7 @@ FetchContent_MakeAvailable(fmt)
 include_directories(BEFORE "${fmt_SOURCE_DIR}/include")
 set(SPDLOG_FMT_EXTERNAL ON CACHE BOOL "Use the application's pinned formatter" FORCE)
 
-if(APPLE)
+if(APPLE AND NOT AUROREENGINE_BACKEND STREQUAL "GLES32")
   find_package(Vulkan REQUIRED)
 endif()
 
@@ -695,8 +695,10 @@ target_link_libraries(XMS PRIVATE OpenXMB::DialogsCore)
 target_link_libraries(XMS PRIVATE OpenXMB::LocalizationCore)
 target_link_libraries(XMS PRIVATE auroreengine::sdl2Module)
 target_link_libraries(XMS PRIVATE auroreengine::glmModule)
-target_link_libraries(XMS PRIVATE auroreengine::VulkanHppModule)
-target_link_libraries(XMS PRIVATE auroreengine::vmaModule)
+if(NOT AUROREENGINE_BACKEND STREQUAL "GLES32")
+  target_link_libraries(XMS PRIVATE auroreengine::VulkanHppModule)
+  target_link_libraries(XMS PRIVATE auroreengine::vmaModule)
+endif()
 target_link_libraries(XMS PRIVATE auroreengine::spdlogModule)
 target_link_libraries(XMS PRIVATE Freetype::Freetype)
 target_link_libraries(XMS PRIVATE i18nModule)
@@ -1055,7 +1057,9 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
 endif()
 
 if(APPLE)
-  target_link_libraries(XMS PRIVATE ${Vulkan_LIBRARIES})
+  if(NOT AUROREENGINE_BACKEND STREQUAL "GLES32")
+    target_link_libraries(XMS PRIVATE ${Vulkan_LIBRARIES})
+  endif()
   find_library(ICONV_LIBRARY iconv)
   if(ICONV_LIBRARY)
     target_link_libraries(XMS PRIVATE ${ICONV_LIBRARY})
@@ -1168,14 +1172,15 @@ if(UNIX)
     # On macOS, set the RPATH so the executable can find Homebrew libraries.
     # This must be done BEFORE the install() command for the target.
     if(APPLE)
-        find_package(Vulkan REQUIRED)
-        # Using @executable_path makes the application more portable by telling
-        # the dynamic linker to look for libraries relative to the executable's location.
-        # We also add the Vulkan library's actual directory as a fallback.
-        get_filename_component(VULKAN_LIB_DIR ${Vulkan_LIBRARIES} DIRECTORY)
-        set_target_properties(XMS PROPERTIES
-            INSTALL_RPATH "@executable_path/../lib;${VULKAN_LIB_DIR}"
-        )
+        if(NOT AUROREENGINE_BACKEND STREQUAL "GLES32")
+            find_package(Vulkan REQUIRED)
+            get_filename_component(VULKAN_LIB_DIR ${Vulkan_LIBRARIES} DIRECTORY)
+            set_target_properties(XMS PROPERTIES
+                INSTALL_RPATH "@executable_path/../lib;${VULKAN_LIB_DIR}"
+            )
+        else()
+            set_target_properties(XMS PROPERTIES INSTALL_RPATH "@executable_path/../lib")
+        endif()
     endif()
 
     # Install the main executable binary.
