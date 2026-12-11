@@ -752,6 +752,7 @@ target_sources(XMS PUBLIC FILE_SET CXX_MODULES FILES
   src/app/components/dialog_chrome.cppm
   src/app/components/info_table_overlay.cppm
   src/app/components/wizard_overlay.cppm
+  src/app/components/system_control_overlays.cppm
   src/app/components/power_overlay.cppm
   src/app/components/user_information.cppm
   src/app/components/passcode_entry.cppm
