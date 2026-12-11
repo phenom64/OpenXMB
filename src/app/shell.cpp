@@ -116,6 +116,7 @@ module;
 #include <charconv>
 #include "openxmb/xmb/firmware_wave.hpp"
 #include "openxmb/xmb/status_bar.hpp"
+#include "openxmb/integrations/system_controls.hpp"
 #include <map>
 
 module openxmb.app;
@@ -138,6 +139,7 @@ import openxmb.xmb.monthly_background_renderer;
 import :startup_overlay;
 import :passcode_entry;
 import :message_overlay;
+import :power_overlay;
 import :progress_overlay;
 import :programs;
 import :theme_manager;
@@ -4043,10 +4045,60 @@ namespace app
         globe.target=place;
     }
 
+    void shell::open_power_overlay() {
+        if(!overlays.empty() && dynamic_cast<app::power_overlay*>(overlays.back().get()) != nullptr) return;
+        int port = guide_pill_port_;
+        int bars = guide_pill_bars_;
+        bool charging = guide_pill_charging_;
+        if(win && !win->controllers.empty()) {
+            auto* ctrl = win->controllers.begin()->second.get();
+            if(ctrl) {
+                const int idx = SDL_GameControllerGetPlayerIndex(ctrl);
+                if(idx >= 0 && idx < 4) port = idx + 1;
+                if(auto* joy = SDL_GameControllerGetJoystick(ctrl)) {
+                    switch(SDL_JoystickCurrentPowerLevel(joy)) {
+                        case SDL_JOYSTICK_POWER_FULL: bars = 3; charging = false; break;
+                        case SDL_JOYSTICK_POWER_MEDIUM: bars = 2; charging = false; break;
+                        case SDL_JOYSTICK_POWER_LOW: bars = 1; charging = false; break;
+                        case SDL_JOYSTICK_POWER_EMPTY: bars = 0; charging = false; break;
+                        case SDL_JOYSTICK_POWER_WIRED: bars = -1; charging = true; break;
+                        default: bars = -1; charging = false; break;
+                    }
+                }
+            }
+        }
+        emplace_overlay<app::power_overlay>(has_running_session(), port, bars, charging);
+    }
+
     bool shell::render_status_clock(gui_renderer& renderer) {
         const auto local=shell_civil_time();
         if(!local)return false;
-        status_bar_render.render(renderer,{local->day,local->month,local->hour,local->minute,local->second},1.0F,{},ingame_mode);
+        openxmb::xmb::StatusBarCompanion companion{};
+        if(!win->config.headless) {
+            const auto now = std::chrono::steady_clock::now();
+            if(power_polled_at_.time_since_epoch().count() == 0 ||
+               now - power_polled_at_ > std::chrono::seconds(5)) {
+                power_polled_at_ = now;
+                const auto p = openxmb::integrations::query_system_power();
+                cached_has_battery_ = p.has_battery && p.percent >= 0;
+                cached_battery_percent_ = p.percent;
+                cached_battery_charging_ = p.charging;
+            }
+            if(cached_has_battery_) {
+                companion.show_battery = true;
+                companion.battery_percent = cached_battery_percent_;
+                companion.battery_charging = cached_battery_charging_;
+            }
+            if(guide_pill_until_ > now) {
+                const float remaining = std::chrono::duration<float>(guide_pill_until_ - now).count();
+                companion.show_controller = true;
+                companion.controller_opacity = std::clamp(remaining / 0.4F, 0.0F, 1.0F);
+                companion.controller_port = guide_pill_port_;
+                companion.controller_bars = guide_pill_bars_;
+                companion.controller_charging = guide_pill_charging_;
+            }
+        }
+        status_bar_render.render(renderer,{local->day,local->month,local->hour,local->minute,local->second},1.0F,{},ingame_mode,companion);
         return true;
     }
 
@@ -4498,6 +4550,15 @@ namespace app
             emplace_overlay<app::message_overlay>("Game Session",std::exchange(games->pending_notice,{}),std::vector<std::string>{"OK"});
         }
         tick_games();
+        if(guide_hold_active_ && !guide_hold_triggered_ && !has_running_session()) {
+            const auto held_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - guide_hold_started_).count();
+            if(held_ms >= 750) {
+                guide_hold_triggered_ = true;
+                guide_pill_until_ = {};
+                open_power_overlay();
+            }
+        }
         if(menu_reload_pending && overlays.empty() && !old_overlay && !games->sessions.active_session() &&
            !(games->overlay&&games->overlay->active())) {
             menu_reload_pending=false;
@@ -5013,16 +5074,38 @@ namespace app
                 games->overlay_xinput.last_sdl_button[idx] = std::chrono::steady_clock::now();
         }
 #endif
-        if(static_cast<int>(button)==SDL_CONTROLLER_BUTTON_GUIDE && has_running_session()) {
+        if(static_cast<int>(button)==SDL_CONTROLLER_BUTTON_GUIDE) {
             note_input_device(controller);
-            // GameInput v0 uses ExclusiveForegroundGuideButton and does not fire while
-            // another app owns focus; treat background SDL Guide events as background
-            // source so DualSense/DS4/Switch/Xbox controllers still open In-Game XMB
-            // even after a prior foreground GameInput Guide event.
-            const auto source = input_focused() ? GuideTiming::Source::sdl : GuideTiming::Source::background;
-            const bool accepted=games->guide_edges.edge(source,true,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()));
-            spdlog::debug("Guide event: source=SDL({}) pressed=true accepted={}",input_focused()?"fg":"bg",accepted);
-            if(accepted)toggle_session_xmb();
+            if(has_running_session()) {
+                // GameInput v0 uses ExclusiveForegroundGuideButton and does not fire while
+                // another app owns focus; treat background SDL Guide events as background
+                // source so DualSense/DS4/Switch/Xbox controllers still open In-Game XMB
+                // even after a prior foreground GameInput Guide event.
+                const auto source = input_focused() ? GuideTiming::Source::sdl : GuideTiming::Source::background;
+                const bool accepted=games->guide_edges.edge(source,true,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()));
+                spdlog::debug("Guide event: source=SDL({}) pressed=true accepted={}",input_focused()?"fg":"bg",accepted);
+                if(accepted)toggle_session_xmb();
+                return;
+            }
+            if(input_focused() && !guide_hold_active_) {
+                guide_hold_active_ = true;
+                guide_hold_triggered_ = false;
+                guide_hold_started_ = std::chrono::steady_clock::now();
+                if(controller) {
+                    const int idx = SDL_GameControllerGetPlayerIndex(controller);
+                    guide_pill_port_ = (idx >= 0 && idx < 4) ? (idx + 1) : 1;
+                    if(auto* joy = SDL_GameControllerGetJoystick(controller)) {
+                        switch(SDL_JoystickCurrentPowerLevel(joy)) {
+                            case SDL_JOYSTICK_POWER_FULL: guide_pill_bars_ = 3; guide_pill_charging_ = false; break;
+                            case SDL_JOYSTICK_POWER_MEDIUM: guide_pill_bars_ = 2; guide_pill_charging_ = false; break;
+                            case SDL_JOYSTICK_POWER_LOW: guide_pill_bars_ = 1; guide_pill_charging_ = false; break;
+                            case SDL_JOYSTICK_POWER_EMPTY: guide_pill_bars_ = 0; guide_pill_charging_ = false; break;
+                            case SDL_JOYSTICK_POWER_WIRED: guide_pill_bars_ = -1; guide_pill_charging_ = true; break;
+                            default: guide_pill_bars_ = -1; guide_pill_charging_ = false; break;
+                        }
+                    }
+                }
+            }
             return;
         }
         if(!input_focused())return;
@@ -5050,6 +5133,16 @@ namespace app
             const auto ts = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
             static_cast<void>(games->guide_edges.edge(GuideTiming::Source::sdl,false,ts));
             static_cast<void>(games->guide_edges.edge(GuideTiming::Source::background,false,ts));
+            if(guide_hold_active_) {
+                const bool was_tap = !guide_hold_triggered_ && !has_running_session();
+                guide_hold_active_ = false;
+                guide_hold_triggered_ = false;
+                if(was_tap) {
+                    // PS3 authentic behavior: tapping Guide on idle XMB briefly shows the
+                    // top-right controller charge pill next to the clock bar.
+                    guide_pill_until_ = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                }
+            }
             return;
         }
         button_timing.release(static_cast<unsigned>(button));

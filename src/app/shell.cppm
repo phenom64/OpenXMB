@@ -143,6 +143,7 @@ namespace app
             void show_youtube_information();
             void start_system_update();
             void request_quit();
+            void open_power_overlay();
             void offer_libretro_cores(std::vector<std::string> names,std::string reason);
             void update_libretro_cores();
             void show_game_information(const openxmb::desktop::Game& game);
@@ -411,6 +412,17 @@ namespace app
             openxmb::xmb::FirmwareIconParams glass_scene_icons{};
             std::unique_ptr<openxmb::xmb::MonthlyBackgroundRenderer> monthly_background_render;
             openxmb::xmb::StatusBarRenderer status_bar_render;
+            time_point guide_hold_started_{};
+            bool guide_hold_active_{false};
+            bool guide_hold_triggered_{false};
+            time_point guide_pill_until_{};
+            int guide_pill_port_{1};
+            int guide_pill_bars_{-1};
+            bool guide_pill_charging_{false};
+            time_point power_polled_at_{};
+            bool cached_has_battery_{false};
+            int cached_battery_percent_{-1};
+            bool cached_battery_charging_{false};
             bool monthly_background_failed{};
             bool monthly_background_ready{};
             bool wave_render_ready{};
