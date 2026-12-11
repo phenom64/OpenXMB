@@ -228,6 +228,7 @@ std::string platform_label(std::string_view runner, std::string_view provider) {
   if(runner == "rpcs3" || provider == "rpcs3") return "PlayStation 3";
   if(runner == "pcsx2") return "PlayStation 2";
   if(runner == "duckstation") return "PlayStation";
+  if(runner == "ppsspp") return "PlayStation Portable";
   if(runner == "retroarch") return "RetroArch";
   if(runner == "steam") return "Steam";
   if(runner == "youtube") return "YouTube";

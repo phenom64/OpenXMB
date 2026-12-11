@@ -809,6 +809,7 @@ void main_menu::preload(auroreengine::resource_loader& loader) {
         top_rows.push_back(panel_entry("Trophy Collection", "trophies", "theme/icon_trophy.png"));
         top_rows.push_back(panel_menu("Game Data Utility", asset_directory/"icons/discs/icon_gamedata_util.png", std::move(utility_children)));
         top_rows.push_back(tool_entry("Memory Card Utility (PS/PS2)", "memcards", "discs/icon_memcard_util.png", &menu::tools::memory_cards));
+        top_rows.push_back(tool_entry("Saved Data Utility (minis/PSP™)", "pspsaves", "theme/icon_savedata.png", &menu::tools::psp_savedata));
 
         std::vector<openxmb::desktop::Game> games;
         try { games = openxmb::desktop::Library{}.games(); }

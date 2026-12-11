@@ -183,13 +183,17 @@ void icons() {
   require(inserted_disc_icon("pcsx2", DiscMedium::cd) == "disc_ps2_cd", "PS2 CD-ROM titles use the blue-bottom CD");
   require(inserted_disc_icon("pcsx2", DiscMedium::dvd) == "disc_dvd" && inserted_disc_icon("pcsx2", DiscMedium::unknown) == "disc_dvd", "PS2 DVD titles (and unmeasured PS2 discs) use the DVD");
   require(inserted_disc_icon("rpcs3", DiscMedium::blu_ray) == "disc_bd", "PS3 discs rest on the Blu-ray icon");
-  require(inserted_disc_icon("ppsspp", DiscMedium::unknown) == "disc_unknown" && inserted_disc_icon("", DiscMedium::cd) == "disc_unknown", "other discs are unknown");
+  require(inserted_disc_icon("ppsspp", DiscMedium::unknown) == "disc_psp", "PSP discs use the UMD disc icon");
+  require(inserted_disc_icon("", DiscMedium::cd) == "disc_unknown", "other discs are unknown");
   Game ps3; ps3.runner = "rpcs3";
   Game ps2; ps2.runner = "pcsx2";
+  Game psp; psp.runner = "ppsspp";
   Game steam; steam.runner = "steam";
-  require(missing_artwork_icon(ps3) == "default_ps3" && missing_artwork_icon(ps2) == "default_ps2" && missing_artwork_icon(steam).empty(), "installed games fall back by platform");
+  require(missing_artwork_icon(ps3) == "default_ps3" && missing_artwork_icon(ps2) == "default_ps2" && missing_artwork_icon(psp) == "default_psp" && missing_artwork_icon(steam).empty(), "installed games fall back by platform");
   Game disc = ps3; disc.id = "disc-blus30001";
   require(reveals_disc_icon(disc) && !reveals_disc_icon(ps3), "only an inserted PS3 disc morphs to its ICON0; installed PS3 games show it at once");
+  Game psp_disc = psp; psp_disc.id = "disc-ulus10041";
+  require(reveals_disc_icon(psp_disc) && !reveals_disc_icon(psp), "inserted PSP UMD reveals its ICON0");
   Game ps2_disc = ps2; ps2_disc.id = "disc-slus20062";
   require(!reveals_disc_icon(ps2_disc), "PS2 discs keep their disc icon");
 }
@@ -237,7 +241,7 @@ void scan(const fs::path& root) {
 #else
   setenv("RPCS3_DATA_DIR", rpcs3.c_str(), 1);
 #endif
-  GameDiscoveryOptions registered; registered.installed_steam = false; registered.registered_pcsx2 = false; registered.registered_duckstation = false;
+  GameDiscoveryOptions registered; registered.installed_steam = false; registered.registered_pcsx2 = false; registered.registered_duckstation = false; registered.registered_ppsspp = false;
   const auto listed = discover_games({}, registered);
   const auto disc = std::ranges::find_if(listed, [&](const auto& entry) { return entry.game.content == elsewhere / "Registered Disc.iso"; });
   require(disc != listed.end() && disc->game.runner == "rpcs3" && disc->game.title == "Test Disc Game" && disc->game.title_id == "BLUS30001",

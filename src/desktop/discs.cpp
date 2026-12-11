@@ -20,6 +20,7 @@
 #include <string_view>
 
 #include "openxmb/integrations/disc.hpp"
+#include <zlib.h>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -187,6 +188,206 @@ public:
   }
 };
 
+// Compressed ISO (.cso / CISO v1): decompresses 2048-byte ISO9660 blocks on
+// demand via raw deflate (zlib wbits=-15) and reuses the ISO9660 parser.
+class CsoSource final : public Source {
+  std::ifstream input_;
+  std::uint64_t file_size_{};
+  std::uint64_t total_bytes_{};
+  std::uint32_t block_size_{};
+  std::uint8_t index_shift_{};
+  std::vector<std::uint32_t> index_;
+  std::uint32_t root_lba_{}, root_size_{};
+  std::string label_;
+
+  static std::uint32_t u32(const unsigned char* p) {
+    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
+           (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
+  }
+  static std::uint64_t u64(const unsigned char* p) {
+    return static_cast<std::uint64_t>(u32(p)) | (static_cast<std::uint64_t>(u32(p + 4)) << 32);
+  }
+
+  bool read_sector(std::uint32_t lba, unsigned char* out) {
+    if (block_size_ != sector_bytes || static_cast<std::size_t>(lba) + 1 >= index_.size()) return false;
+    const std::uint32_t entry = index_[lba];
+    const std::uint32_t next = index_[lba + 1];
+    const bool uncompressed = (entry & 0x80000000U) != 0U;
+    const std::uint64_t offset = static_cast<std::uint64_t>(entry & 0x7FFFFFFFU) << index_shift_;
+    const std::uint64_t next_off = static_cast<std::uint64_t>(next & 0x7FFFFFFFU) << index_shift_;
+    if (offset >= file_size_) return false;
+    const std::uint64_t read_len = next_off > offset ? (next_off - offset) : (file_size_ - offset);
+    if (read_len == 0 || read_len > 65536 || offset + read_len > file_size_) return false;
+    input_.clear();
+    input_.seekg(static_cast<std::streamoff>(offset));
+    if (uncompressed) {
+      if (read_len < sector_bytes) return false;
+      input_.read(reinterpret_cast<char*>(out), sector_bytes);
+      return input_.gcount() == static_cast<std::streamsize>(sector_bytes);
+    }
+    std::vector<unsigned char> comp(static_cast<std::size_t>(read_len));
+    input_.read(reinterpret_cast<char*>(comp.data()), static_cast<std::streamsize>(comp.size()));
+    if (input_.gcount() != static_cast<std::streamsize>(comp.size())) return false;
+    z_stream zs{};
+    zs.next_in = comp.data();
+    zs.avail_in = static_cast<uInt>(comp.size());
+    zs.next_out = out;
+    zs.avail_out = sector_bytes;
+    if (inflateInit2(&zs, -15) != Z_OK) return false;
+    const int rc = inflate(&zs, Z_FINISH);
+    const bool ok = (rc == Z_STREAM_END || rc == Z_OK) && zs.total_out == sector_bytes;
+    inflateEnd(&zs);
+    return ok;
+  }
+
+  std::optional<std::vector<unsigned char>> extent(std::uint32_t lba, std::uint64_t bytes, std::size_t limit) {
+    if (bytes > limit) return std::nullopt;
+    std::vector<unsigned char> data(static_cast<std::size_t>(bytes));
+    std::array<unsigned char, sector_bytes> sector{};
+    for (std::uint64_t done = 0; done < bytes; done += sector_bytes) {
+      if (!read_sector(lba + static_cast<std::uint32_t>(done / sector_bytes), sector.data())) return std::nullopt;
+      std::memcpy(data.data() + done, sector.data(), static_cast<std::size_t>(std::min<std::uint64_t>(sector_bytes, bytes - done)));
+    }
+    return data;
+  }
+
+  struct Entry { std::uint32_t lba{}, size{}; bool directory{}; };
+  std::optional<Entry> child(const Entry& directory, std::string_view name) {
+    const auto records = extent(directory.lba, directory.size, 4 * 1024 * 1024);
+    if (!records) return std::nullopt;
+    const auto& d = *records;
+    const auto wanted = upper(std::string{name});
+    std::size_t at = 0;
+    while (at < d.size()) {
+      const auto length = d[at];
+      if (length == 0) { at = (at / sector_bytes + 1) * sector_bytes; continue; }
+      if (length < 34 || at + length > d.size()) break;
+      const auto name_length = d[at + 32];
+      if (33u + name_length > length) break;
+      const bool dot = name_length == 1 && d[at + 33] <= 1;
+      if (!dot) {
+        std::string entry(reinterpret_cast<const char*>(&d[at + 33]), name_length);
+        if (const auto version = entry.find(';'); version != std::string::npos) entry.resize(version);
+        if (!entry.empty() && entry.back() == '.') entry.pop_back();
+        if (upper(entry) == wanted) return Entry{u32(&d[at + 2]), u32(&d[at + 10]), (d[at + 25] & 2) != 0};
+      }
+      at += length;
+    }
+    return std::nullopt;
+  }
+
+public:
+  explicit CsoSource(const fs::path& image) {
+    std::error_code error;
+    file_size_ = fs::file_size(image, error);
+    if (error || file_size_ < 24) return;
+    input_.open(image, std::ios::binary);
+    if (!input_) return;
+    std::array<unsigned char, 24> hdr{};
+    input_.read(reinterpret_cast<char*>(hdr.data()), 24);
+    if (input_.gcount() != 24 || std::memcmp(hdr.data(), "CISO", 4) != 0) return;
+    total_bytes_ = u64(&hdr[8]);
+    block_size_ = u32(&hdr[16]);
+    index_shift_ = hdr[21];
+    if (block_size_ != sector_bytes || total_bytes_ < 17ull * sector_bytes) return;
+    const std::uint64_t total_blocks = (total_bytes_ + block_size_ - 1) / block_size_;
+    if (total_blocks > 2000000ull || 24 + (total_blocks + 1) * 4 > file_size_) return;
+    index_.resize(static_cast<std::size_t>(total_blocks + 1));
+    input_.read(reinterpret_cast<char*>(index_.data()), static_cast<std::streamsize>(index_.size() * 4));
+    if (input_.gcount() != static_cast<std::streamsize>(index_.size() * 4)) { index_.clear(); return; }
+    std::array<unsigned char, sector_bytes> pvd{};
+    if (!read_sector(16, pvd.data())) return;
+    if (pvd[0] != 1 || std::memcmp(&pvd[1], "CD001", 5) != 0) return;
+    root_lba_ = u32(&pvd[156 + 2]);
+    root_size_ = u32(&pvd[156 + 10]);
+    label_ = trim(std::string(reinterpret_cast<const char*>(&pvd[40]), 32));
+  }
+  [[nodiscard]] bool valid() const { return root_size_ != 0; }
+  std::string label() override { return label_; }
+  std::optional<std::vector<unsigned char>> read(std::initializer_list<std::string_view> parts, std::size_t limit) override {
+    if (!valid()) return std::nullopt;
+    Entry current{root_lba_, root_size_, true};
+    for (const auto part : parts) {
+      if (!current.directory) return std::nullopt;
+      const auto next = child(current, part);
+      if (!next) return std::nullopt;
+      current = *next;
+    }
+    if (current.directory) return std::nullopt;
+    return extent(current.lba, current.size, limit);
+  }
+};
+
+// PlayStation PBP container (.pbp / EBOOT.PBP): extracts embedded PARAM.SFO
+// and XMB media directly, disambiguating PS1 POPS ("ME") from PSP EBOOTs.
+class PbpSource final : public Source {
+  std::ifstream input_;
+  std::uint64_t file_size_{};
+  std::array<std::uint32_t, 9> offsets_{};
+  bool valid_{};
+
+  static std::uint32_t u32(const unsigned char* p) {
+    return static_cast<std::uint32_t>(p[0]) | (static_cast<std::uint32_t>(p[1]) << 8) |
+           (static_cast<std::uint32_t>(p[2]) << 16) | (static_cast<std::uint32_t>(p[3]) << 24);
+  }
+
+  std::optional<std::vector<unsigned char>> read_slot(std::size_t slot, std::size_t limit) {
+    if (!valid_ || slot >= 8) return std::nullopt;
+    const std::uint32_t begin = offsets_[slot];
+    const std::uint32_t end = offsets_[slot + 1];
+    if (end <= begin || end > file_size_) return std::nullopt;
+    const std::size_t len = static_cast<std::size_t>(end - begin);
+    if (len > limit) return std::nullopt;
+    std::vector<unsigned char> buf(len);
+    input_.clear();
+    input_.seekg(static_cast<std::streamoff>(begin));
+    input_.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(len));
+    if (input_.gcount() != static_cast<std::streamsize>(len)) return std::nullopt;
+    return buf;
+  }
+
+public:
+  explicit PbpSource(const fs::path& image) {
+    std::error_code error;
+    file_size_ = fs::file_size(image, error);
+    if (error || file_size_ < 40) return;
+    input_.open(image, std::ios::binary);
+    if (!input_) return;
+    std::array<unsigned char, 40> hdr{};
+    input_.read(reinterpret_cast<char*>(hdr.data()), 40);
+    if (input_.gcount() != 40 || hdr[0] != 0x00 || hdr[1] != 'P' || hdr[2] != 'B' || hdr[3] != 'P') return;
+    for (std::size_t i = 0; i < 8; ++i) offsets_[i] = u32(&hdr[8 + i * 4]);
+    offsets_[8] = static_cast<std::uint32_t>(std::min<std::uint64_t>(file_size_, 0xFFFFFFFFULL));
+    for (std::size_t i = 0; i < 8; ++i) {
+      if (offsets_[i] > offsets_[i + 1]) return;
+    }
+    valid_ = true;
+  }
+  [[nodiscard]] bool valid() const { return valid_; }
+  std::optional<std::vector<unsigned char>> read(std::initializer_list<std::string_view> parts, std::size_t limit) override {
+    if (!valid_ || parts.size() == 0) return std::nullopt;
+    const std::string leaf = upper(std::string{*(parts.end() - 1)});
+    if (leaf == "PARAM.SFO") return read_slot(0, limit);
+    if (leaf == "ICON0.PNG") return read_slot(1, limit);
+    if (leaf == "ICON1.PMF") return read_slot(2, limit);
+    if (leaf == "PIC0.PNG") return read_slot(3, limit);
+    if (leaf == "PIC1.PNG") return read_slot(4, limit);
+    if (leaf == "SND0.AT3") return read_slot(5, limit);
+    return std::nullopt;
+  }
+  [[nodiscard]] bool has_ps1_psar() {
+    if (!valid_) return false;
+    const auto begin = offsets_[7];
+    const auto end = offsets_[8];
+    if (end <= begin + 8) return false;
+    std::array<char, 8> sig{};
+    input_.clear();
+    input_.seekg(static_cast<std::streamoff>(begin));
+    input_.read(sig.data(), 8);
+    return std::memcmp(sig.data(), "PSISOIMG", 8) == 0 || std::memcmp(sig.data(), "PSTITLEI", 8) == 0;
+  }
+};
+
 std::string text_of(const std::vector<unsigned char>& bytes) { return {bytes.begin(), bytes.end()}; }
 
 // "SLUS_200.62" -> "SLUS-20062"; anything else keeps its upper-case file name.
@@ -231,6 +432,14 @@ std::optional<DiscIdentity> identify(Source& source, const std::string& label_hi
     }
   }
   if (const auto values = sfo("PSP_GAME")) {
+    const auto category = upper(field(*values, "CATEGORY"));
+    // Disambiguate PS1 POPS EBOOTs ("ME") so PS1 always stays on DuckStation!
+    if (category == "ME") {
+      identity.system = DiscSystem::ps1;
+      identity.title = title_for(field(*values, "TITLE"));
+      identity.title_id = upper(field(*values, "DISC_ID"));
+      return identity;
+    }
     identity.system = DiscSystem::psp;
     identity.title = title_for(field(*values, "TITLE"));
     identity.title_id = upper(field(*values, "DISC_ID"));
@@ -340,41 +549,119 @@ std::optional<DiscIdentity> identify_disc_volume(const fs::path& root) {
 }
 
 std::optional<DiscIdentity> identify_disc_image(const fs::path& image) {
+  std::error_code ec;
+  if (fs::is_directory(image, ec) && !ec) return identify_disc_volume(image);
   auto data = image;
-  if (lower(utf8(image.extension())) == ".cue") data = first_cue_track(image);
+  const auto ext = lower(utf8(image.extension()));
+  if (ext == ".cue") data = first_cue_track(image);
   if (data.empty()) return std::nullopt;
+  if (ext == ".cso") {
+    CsoSource source(data);
+    if (!source.valid()) return std::nullopt;
+    return identify(source, source.label(), utf8(image.stem()));
+  }
+  if (ext == ".pbp") {
+    PbpSource source(data);
+    if (!source.valid()) return std::nullopt;
+    auto id = identify(source, {}, utf8(image.stem()));
+    if (id && source.has_ps1_psar()) id->system = DiscSystem::ps1;
+    return id;
+  }
   IsoSource source(data);
   if (!source.valid()) return std::nullopt;
   return identify(source, source.label(), utf8(image.stem()));
+}
+
+std::optional<UmdMediaIdentity> identify_umd_media(const fs::path& path) {
+  std::unique_ptr<Source> source;
+  std::error_code ec;
+  if (fs::is_directory(path, ec) && !ec) {
+    source = std::make_unique<FolderSource>(path);
+  } else {
+    const auto ext = lower(utf8(path.extension()));
+    if (ext == ".cso") {
+      auto cso = std::make_unique<CsoSource>(path);
+      if (cso->valid()) source = std::move(cso);
+    } else if (ext == ".iso") {
+      auto iso = std::make_unique<IsoSource>(path);
+      if (iso->valid()) source = std::move(iso);
+    }
+  }
+  if (!source) return std::nullopt;
+  // Game UMDs belong to the Games column, never Video/Music.
+  if (source->read({"PSP_GAME", "PARAM.SFO"}, max_metadata_bytes)) return std::nullopt;
+  const auto parse_umd_dir = [&](std::string_view dir, UmdMediaKind kind) -> std::optional<UmdMediaIdentity> {
+    const auto sfo_bytes = source->read({dir, "PARAM.SFO"}, max_metadata_bytes);
+    if (!sfo_bytes) return std::nullopt;
+    UmdMediaIdentity out;
+    out.kind = kind;
+    out.label = source->label();
+    try {
+      const auto vals = parse_param_sfo(*sfo_bytes);
+      if (auto it = vals.find("TITLE"); it != vals.end()) out.title = trim(it->second);
+      if (auto it = vals.find("DISC_ID"); it != vals.end()) out.title_id = upper(trim(it->second));
+    } catch (const std::exception&) {}
+    if (out.title.empty()) out.title = out.label.empty() ? utf8(path.stem()) : out.label;
+    return out;
+  };
+  if (auto vid = parse_umd_dir("UMD_VIDEO", UmdMediaKind::video)) return vid;
+  if (auto mus = parse_umd_dir("UMD_AUDIO", UmdMediaKind::music)) return mus;
+  return std::nullopt;
 }
 
 Game disc_image_game(const fs::path& image, const DiscIdentity& identity, const fs::path& media_directory) {
   Game game = base_game(identity);
   game.content = image;
   game.working_directory = image.parent_path();
-  if (identity.system == DiscSystem::ps3 && !media_directory.empty() && !identity.title_id.empty()) {
-    auto data = image;
-    if (lower(utf8(image.extension())) == ".cue") data = first_cue_track(image);
-    IsoSource source(data);
-    const auto directory = media_directory / identifier(identity.title_id);
-    for (const auto& [name, target] : std::initializer_list<std::pair<const char*, fs::path Game::*>>{
-             {"ICON0.PNG", &Game::icon}, {"PIC1.PNG", &Game::background}, {"ICON1.PAM", &Game::preview}, {"SND0.AT3", &Game::music}}) {
-      const auto destination = directory / name;
-      std::error_code error;
-      if (fs::is_regular_file(destination, error)) { game.*target = destination; continue; }
-      const auto bytes = source.valid() ? source.read({"PS3_GAME", name}, max_media_bytes) : std::nullopt;
-      if (!bytes || bytes->empty()) continue;
-      fs::create_directories(directory, error);
-      // Publish whole files only: write beside, then rename.
-      const auto partial = directory / (std::string(name) + ".partial");
-      {
-        std::ofstream output(partial, std::ios::binary | std::ios::trunc);
-        output.write(reinterpret_cast<const char*>(bytes->data()), static_cast<std::streamsize>(bytes->size()));
-        if (!output) { output.close(); fs::remove(partial, error); continue; }
+  const bool extract_ps3 = (identity.system == DiscSystem::ps3);
+  const bool extract_psp = (identity.system == DiscSystem::psp);
+  if ((extract_ps3 || extract_psp) && !media_directory.empty()) {
+    const std::string cache_key = identifier(identity.title_id.empty() ? utf8(image.stem()) : identity.title_id);
+    if (!cache_key.empty()) {
+      std::unique_ptr<Source> source;
+      std::error_code ec;
+      if (fs::is_directory(image, ec) && !ec) {
+        source = std::make_unique<FolderSource>(image);
+      } else {
+        auto data = image;
+        const auto ext = lower(utf8(image.extension()));
+        if (ext == ".cue") data = first_cue_track(image);
+        if (ext == ".cso") {
+          auto s = std::make_unique<CsoSource>(data);
+          if (s->valid()) source = std::move(s);
+        } else if (ext == ".pbp") {
+          auto s = std::make_unique<PbpSource>(data);
+          if (s->valid()) source = std::move(s);
+        } else {
+          auto s = std::make_unique<IsoSource>(data);
+          if (s->valid()) source = std::move(s);
+        }
       }
-      fs::rename(partial, destination, error);
-      if (error) { fs::remove(partial, error); continue; }
-      game.*target = destination;
+      const char* root_dir = extract_ps3 ? "PS3_GAME" : "PSP_GAME";
+      const char* preview_name = extract_ps3 ? "ICON1.PAM" : "ICON1.PMF";
+      const auto directory = media_directory / cache_key;
+      for (const auto& [name, target] : std::initializer_list<std::pair<const char*, fs::path Game::*>>{
+               {"ICON0.PNG", &Game::icon}, {"PIC1.PNG", &Game::background}, {preview_name, &Game::preview}, {"SND0.AT3", &Game::music}}) {
+        const auto destination = directory / name;
+        std::error_code error;
+        if (fs::is_regular_file(destination, error)) { game.*target = destination; continue; }
+        auto bytes = source ? source->read({root_dir, name}, max_media_bytes) : std::nullopt;
+        if ((!bytes || bytes->empty()) && std::string_view(name) == "PIC1.PNG" && source) {
+          bytes = source->read({root_dir, "PIC0.PNG"}, max_media_bytes);
+        }
+        if (!bytes || bytes->empty()) continue;
+        fs::create_directories(directory, error);
+        // Publish whole files only: write beside, then rename.
+        const auto partial = directory / (std::string(name) + ".partial");
+        {
+          std::ofstream output(partial, std::ios::binary | std::ios::trunc);
+          output.write(reinterpret_cast<const char*>(bytes->data()), static_cast<std::streamsize>(bytes->size()));
+          if (!output) { output.close(); fs::remove(partial, error); continue; }
+        }
+        fs::rename(partial, destination, error);
+        if (error) { fs::remove(partial, error); continue; }
+        game.*target = destination;
+      }
     }
   }
   return game;
@@ -445,17 +732,19 @@ std::string_view inserted_disc_icon(std::string_view runner, DiscMedium medium) 
   if (runner == "duckstation") return "disc_ps1";
   if (runner == "pcsx2") return medium == DiscMedium::cd ? "disc_ps2_cd" : "disc_dvd";
   if (runner == "rpcs3") return "disc_bd";
+  if (runner == "ppsspp") return "disc_psp";
   return "disc_unknown";
 }
 
 std::string_view missing_artwork_icon(const Game& game) noexcept {
   if (game.runner == "rpcs3") return "default_ps3";
   if (game.runner == "pcsx2") return "default_ps2";
+  if (game.runner == "ppsspp") return "default_psp";
   return {};
 }
 
 bool reveals_disc_icon(const Game& game) noexcept {
-  return is_inserted_disc_game(game) && game.runner == "rpcs3";
+  return is_inserted_disc_game(game) && (game.runner == "rpcs3" || game.runner == "ppsspp");
 }
 
 std::vector<InsertedDisc> discover_inserted_game_discs(std::vector<OpticalVolume> volumes) {

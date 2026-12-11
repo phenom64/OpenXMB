@@ -30,6 +30,7 @@ namespace openxmb::xmb {
 enum class GamebootBrand {
   openxmb,
   ps3,
+  psp,
   // Emulator-native PS2 (PCSX2) and PS1 (DuckStation): OpenXMB runs a fast
   // logo-less wave/sparkle/underglow fade to black and hands off immediately
   // so the emulator plays the authentic BIOS disc logo animation.
@@ -64,6 +65,10 @@ struct DecodedGamebootLogo {
 
 // Searches candidate RPCS3 roots for dev_flash/vsh/resource/custom_render_plugin.rco.
 [[nodiscard]] std::optional<std::filesystem::path> find_ps3_gameboot_rco(
+    const std::vector<std::filesystem::path>& candidate_roots);
+
+// Searches candidate PPSSPP memstick/NAND roots for PSP/NAND/flash0/vsh/resource/gameboot.pmf.
+[[nodiscard]] std::optional<std::filesystem::path> find_psp_gameboot_pmf(
     const std::vector<std::filesystem::path>& candidate_roots);
 
 // Decrypts and decodes the genuine Sony PlayStation 2 disc logo embedded in

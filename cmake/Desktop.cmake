@@ -28,7 +28,7 @@ target_include_directories(openxmb_desktop_core PUBLIC "${PROJECT_SOURCE_DIR}/in
 target_include_directories(openxmb_desktop_core PRIVATE ${OPENXMB_FFMPEG_INCLUDE_DIRS})
 target_link_directories(openxmb_desktop_core PUBLIC ${OPENXMB_FFMPEG_LIBRARY_DIRS})
 target_link_libraries(openxmb_desktop_core PUBLIC nlohmann_json::nlohmann_json SDL2::SDL2 SDL2_mixer::SDL2_mixer ${OPENXMB_FFMPEG_LIBRARIES})
-target_link_libraries(openxmb_desktop_core PRIVATE pugixml::pugixml)
+target_link_libraries(openxmb_desktop_core PRIVATE pugixml::pugixml ZLIB::ZLIB)
 find_package(LibArchive REQUIRED)
 target_link_libraries(openxmb_desktop_core PRIVATE LibArchive::LibArchive)
 target_compile_definitions(openxmb_desktop_core PRIVATE OPENXMB_HAVE_LIBARCHIVE=1)

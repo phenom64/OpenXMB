@@ -800,6 +800,136 @@ std::vector<fs::path> duckstation_game_roots(const fs::path& selected_executable
   }
   return result;
 }
+std::vector<fs::path> ppsspp_data_directories(const fs::path& selected_executable) {
+  std::vector<fs::path> candidates;
+  if (const auto value = environment_path("PPSSPP_MEMSTICK_DIR")) candidates.emplace_back(*value);
+  if (const auto exe = emulator_executable_by_id("ppsspp", selected_executable)) {
+    const auto parent = exe->parent_path();
+    candidates.emplace_back(parent / "memstick");
+    candidates.emplace_back(parent);
+  }
+#ifdef _WIN32
+  candidates.emplace_back("D:/Emulation/PSP/PPSSPP/memstick");
+  candidates.emplace_back("C:/Emulation/PSP/PPSSPP/memstick");
+  if (const auto value = environment_path("USERPROFILE")) {
+    candidates.emplace_back(*value / "Documents/PPSSPP");
+    candidates.emplace_back(*value / "Emulation/PSP/PPSSPP/memstick");
+  }
+  if (const auto value = environment_path("APPDATA")) candidates.emplace_back(*value / "PPSSPP");
+#elif defined(__APPLE__)
+  if (const auto value = environment_path("HOME")) candidates.emplace_back(*value / ".config/ppsspp");
+#else
+  if (const auto value = environment_path("XDG_CONFIG_HOME")) candidates.emplace_back(*value / "ppsspp");
+  else if (const auto value = environment_path("HOME")) candidates.emplace_back(*value / ".config/ppsspp");
+  if (const auto value = environment_path("HOME")) {
+    candidates.emplace_back(*value / ".var/app/org.ppsspp.PPSSPP/config/ppsspp");
+    candidates.emplace_back(*value / "Emulation/PSP/PPSSPP/memstick");
+  }
+#endif
+  std::vector<fs::path> dirs;
+  std::set<std::string> seen;
+  for (const auto& candidate : candidates) {
+    std::error_code ec;
+    if (!fs::is_directory(candidate, ec) || ec) continue;
+    if (seen.insert(path_identity(candidate)).second) dirs.push_back(candidate);
+  }
+  return dirs;
+}
+
+std::vector<fs::path> ppsspp_game_roots(const fs::path& selected_executable) {
+  std::vector<fs::path> roots;
+  std::set<std::string> seen;
+  const auto add_root = [&](const fs::path& p) {
+    std::error_code ec;
+    if (!fs::is_directory(p, ec) || ec) return;
+    if (seen.insert(path_identity(p)).second) roots.push_back(p);
+  };
+  for (const auto& dir : ppsspp_data_directories(selected_executable)) {
+    add_root(dir / "PSP/GAME");
+    add_root(dir / "ISO");
+    const auto ini = dir / "PSP/SYSTEM/ppsspp.ini";
+    std::ifstream in(ini);
+    std::string line;
+    while (std::getline(in, line)) {
+      if (line.starts_with("CurrentDirectory = ")) {
+        auto val = line.substr(19);
+        while (!val.empty() && (val.back() == '\r' || val.back() == '\n' || val.back() == ' ')) val.pop_back();
+        if (!val.empty()) add_root(fs::u8path(val));
+      }
+    }
+  }
+#ifdef _WIN32
+  if (const auto value = environment_path("USERPROFILE")) add_root(*value / "Emulation/PSP");
+  add_root("D:/Emulation/PSP");
+#else
+  if (const auto value = environment_path("HOME")) add_root(*value / "Emulation/PSP");
+#endif
+  return roots;
+}
+
+std::vector<PspSaveEntry> discover_psp_savedata(const fs::path& selected_executable) {
+  std::vector<PspSaveEntry> saves;
+  std::set<std::string> seen;
+  for (const auto& dir : ppsspp_data_directories(selected_executable)) {
+    const auto savedata = dir / "PSP/SAVEDATA";
+    std::error_code ec;
+    if (!fs::is_directory(savedata, ec) || ec) continue;
+    for (fs::directory_iterator it(savedata, ec), end; !ec && it != end; it.increment(ec)) {
+      if (!it->is_directory(ec) || ec) continue;
+      const auto save_dir = it->path();
+      if (!seen.insert(path_identity(save_dir)).second) continue;
+      PspSaveEntry entry;
+      entry.directory = save_dir;
+      entry.id = path_text(save_dir.filename());
+      entry.title = entry.id;
+      const auto sfo = save_dir / "PARAM.SFO";
+      if (fs::is_regular_file(sfo, ec) && !ec) {
+        try {
+          const auto meta = read_param_sfo(sfo);
+          if (auto t = meta.find("TITLE"); t != meta.end() && !t->second.empty()) entry.title = t->second;
+          if (auto t = meta.find("SAVEDATA_TITLE"); t != meta.end() && !t->second.empty()) entry.subtitle = t->second;
+          if (auto t = meta.find("SAVEDATA_DETAIL"); t != meta.end() && !t->second.empty()) entry.detail = t->second;
+        } catch (const std::exception&) {}
+      }
+      const auto icon = save_dir / "ICON0.PNG";
+      if (fs::is_regular_file(icon, ec) && !ec) entry.icon_path = icon;
+      std::uint64_t total_bytes = 0;
+      for (fs::recursive_directory_iterator fit(save_dir, ec), fend; !ec && fit != fend; fit.increment(ec)) {
+        if (fit->is_regular_file(ec) && !ec) total_bytes += fit->file_size(ec);
+      }
+      entry.size_bytes = total_bytes;
+      const auto ftime = fs::last_write_time(save_dir, ec);
+      if (!ec) {
+        const auto sctp = std::chrono::time_point_cast<std::chrono::system_clock::duration>(
+            ftime - fs::file_time_type::clock::now() + std::chrono::system_clock::now());
+        const auto tt = std::chrono::system_clock::to_time_t(sctp);
+        std::tm local{};
+#ifdef _WIN32
+        localtime_s(&local, &tt);
+#else
+        localtime_r(&tt, &local);
+#endif
+        char buf[32]{};
+        std::snprintf(buf, sizeof(buf), "%d/%d/%04d %d:%02d",
+                      local.tm_mday, local.tm_mon + 1, local.tm_year + 1900, local.tm_hour, local.tm_min);
+        entry.modified = buf;
+      }
+      saves.push_back(std::move(entry));
+    }
+  }
+  std::sort(saves.begin(), saves.end(), [](const PspSaveEntry& a, const PspSaveEntry& b) {
+    return a.title < b.title;
+  });
+  return saves;
+}
+
+void delete_psp_savedata(const fs::path& directory) {
+  std::error_code ec;
+  if (directory.empty() || !fs::is_directory(directory, ec)) return;
+  fs::remove_all(directory, ec);
+  if (ec) throw std::runtime_error("Could not delete PSP saved data: " + ec.message());
+}
+
 Game import_rpcs3_game(const fs::path &directory,const fs::path& selected_executable) {
   auto folder = fs::absolute(directory).lexically_normal();
   if (folder.filename() == "PARAM.SFO") folder = folder.parent_path();
@@ -1038,9 +1168,10 @@ GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, Game
   }
   const bool scan_pcsx2 = (options.registered_rpcs3 && options.registered_pcsx2) || !options.pcsx2_executable.empty();
   const bool scan_duckstation = (options.registered_rpcs3 && options.registered_duckstation) || !options.duckstation_executable.empty();
+  const bool scan_ppsspp = (options.registered_rpcs3 && options.registered_ppsspp) || !options.ppsspp_executable.empty();
   const auto pcsx2_dirs = scan_pcsx2 ? pcsx2_data_directories(options.pcsx2_executable) : std::vector<fs::path>{};
   const auto duckstation_dirs = scan_duckstation ? duckstation_data_directories(options.duckstation_executable) : std::vector<fs::path>{};
-  std::set<std::string> pcsx2_root_keys, duckstation_root_keys;
+  std::set<std::string> pcsx2_root_keys, duckstation_root_keys, ppsspp_root_keys;
   if(scan_pcsx2) {
     for (const auto& detected : pcsx2_game_roots(options.pcsx2_executable)) {
       pcsx2_root_keys.insert(path_identity(detected));
@@ -1053,6 +1184,12 @@ GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, Game
       roots.push_back(detected);
     }
   }
+  if(scan_ppsspp) {
+    for (const auto& detected : ppsspp_game_roots(options.ppsspp_executable)) {
+      ppsspp_root_keys.insert(path_identity(detected));
+      roots.push_back(detected);
+    }
+  }
   if(options.installed_steam)for(auto& candidate:discover_steam_games())accept(std::move(candidate.game),candidate.refresh_metadata);
   std::set<std::string> visited;
   for (const auto &root : roots) {
@@ -1060,6 +1197,7 @@ GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, Game
     if (!visited.insert(root_key).second) continue;
     const bool is_pcsx2_root = pcsx2_root_keys.contains(root_key);
     const bool is_duckstation_root = duckstation_root_keys.contains(root_key);
+    const bool is_ppsspp_root = ppsspp_root_keys.contains(root_key);
     if (fs::is_regular_file(root / "PARAM.SFO") || fs::is_regular_file(root / "PS3_GAME/PARAM.SFO")) {
       Game found;
       try { found = import_rpcs3_game(root,options.rpcs3_executable); } catch (const std::exception &) { continue; }
@@ -1078,6 +1216,12 @@ GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, Game
         if (it->is_directory() && (fs::is_regular_file(path / "PARAM.SFO") || fs::is_regular_file(path / "PS3_GAME/PARAM.SFO"))) {
           it.disable_recursion_pending();
           found = import_rpcs3_game(path,options.rpcs3_executable);
+        } else if (it->is_directory() && fs::is_regular_file(path / "PSP_GAME/PARAM.SFO")) {
+          it.disable_recursion_pending();
+          const auto identity = identify_disc_volume(path);
+          if (!identity) continue;
+          found = disc_image_game(path, *identity, default_data_root() / "disc-media");
+          refresh_meta = true;
         } else if (path.filename() == "PARAM.SFO") found = import_rpcs3_game(path.parent_path(),options.rpcs3_executable);
         else if (path.filename() == "openxmb-game.json" || path.filename().string().ends_with(".openxmb-game.json")) {
           found = game(read(path));
@@ -1086,16 +1230,19 @@ GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, Game
           for (auto *media : {&found.icon, &found.background, &found.preview, &found.music, &found.cover, &found.logo, &found.working_directory, &found.core})
             if (!media->empty() && media->is_relative()) *media = path.parent_path() / *media;
           if(found.runner!="steam" && !found.content.empty() && found.content.is_relative()) found.content=path.parent_path()/found.content;
-        } else if (const auto extension = lower(path.extension().string()); (extension == ".iso" || extension == ".cue") && it->is_regular_file()) {
-          // PS1/PS2/PS3/PSP disc images become runner entries, identified from
-          // their own SYSTEM.CNF or PARAM.SFO rather than from the file name.
+        } else if (const auto extension = lower(path.extension().string()); (extension == ".iso" || extension == ".cue" || extension == ".cso" || extension == ".pbp") && it->is_regular_file()) {
+          // PS1/PS2/PS3/PSP disc images (.iso, .cue, .cso, .pbp) become runner
+          // entries, identified from their own SYSTEM.CNF or PARAM.SFO.
+          // PS1 POPS .pbp EBOOTs resolve to DiscSystem::ps1 -> DuckStation only!
           const auto identity = identify_disc_image(path);
           if (identity) {
             found = disc_image_game(path, *identity, default_data_root() / "disc-media");
-          } else if (is_pcsx2_root) {
+          } else if (is_pcsx2_root && (extension == ".iso" || extension == ".cue" || extension == ".cso")) {
             found = fallback_emulator_disc_game(path, "pcsx2", "PlayStation 2 (PCSX2)", "PlayStation 2");
-          } else if (is_duckstation_root) {
+          } else if (is_duckstation_root && (extension == ".iso" || extension == ".cue" || extension == ".pbp")) {
             found = fallback_emulator_disc_game(path, "duckstation", "PlayStation (DuckStation)", "PlayStation");
+          } else if (is_ppsspp_root && (extension == ".iso" || extension == ".cso" || extension == ".pbp")) {
+            found = fallback_emulator_disc_game(path, "ppsspp", "PlayStation Portable (PPSSPP)", "PlayStation Portable");
           } else {
             continue;
           }
@@ -1109,17 +1256,15 @@ GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, Game
             } else {
               found.title = clean_emulator_display_title(found.title);
             }
-            // Leave icon/cover/background empty so SteamGridDB fetches proper
-            // wide XMB game icons and hero backgrounds (not portrait covers).
             refresh_meta = true;
-          } else if (found.runner == "duckstation") {
-            found.title = clean_emulator_display_title(found.title);
+          } else if (found.runner == "duckstation" || found.runner == "ppsspp") {
+            if (found.runner == "duckstation") found.title = clean_emulator_display_title(found.title);
             refresh_meta = true;
           }
-        } else if (const auto extension = lower(path.extension().string()); is_pcsx2_root && it->is_regular_file() && (extension == ".chd" || extension == ".cso" || extension == ".gz")) {
+        } else if (const auto extension = lower(path.extension().string()); is_pcsx2_root && it->is_regular_file() && (extension == ".chd" || extension == ".gz")) {
           found = fallback_emulator_disc_game(path, "pcsx2", "PlayStation 2 (PCSX2)", "PlayStation 2");
           refresh_meta = true;
-        } else if (const auto extension = lower(path.extension().string()); is_duckstation_root && it->is_regular_file() && (extension == ".chd" || extension == ".pbp" || extension == ".m3u")) {
+        } else if (const auto extension = lower(path.extension().string()); is_duckstation_root && it->is_regular_file() && (extension == ".chd" || extension == ".m3u")) {
           found = fallback_emulator_disc_game(path, "duckstation", "PlayStation (DuckStation)", "PlayStation");
           refresh_meta = true;
         } else if (path.extension() == ".desktop") found = desktop_file(path);

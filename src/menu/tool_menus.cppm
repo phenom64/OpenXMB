@@ -43,6 +43,8 @@ module;
 export module openxmb.app:tool_menus;
 import :menu_base;
 import :menu_utils;
+import :info_table_overlay;
+import :wizard_overlay;
 import :live_menu;
 import :main;
 import :choice_overlay;
@@ -119,6 +121,7 @@ desktop::GameDiscoveryOptions discovery_options() {
     options.rpcs3_executable = fs::u8path(config::CONFIG.preference("runner.rpcs3.path"));
     options.pcsx2_executable = fs::u8path(config::CONFIG.preference("runner.pcsx2.path"));
     options.duckstation_executable = fs::u8path(config::CONFIG.preference("runner.duckstation.path"));
+    options.ppsspp_executable = fs::u8path(config::CONFIG.preference("runner.ppsspp.path"));
     return options;
 }
 } // namespace
@@ -156,33 +159,58 @@ export std::unique_ptr<menu> memory_cards(std::string name, fs::path icon, app::
             const auto cards = desktop::discover_memory_cards(opts);
             std::vector<live_row> rows;
 
-            // PS3-authentic top row: New Internal Memory Card
+            // PS3-authentic top row: Create New Internal Memory Card (025509..025541)
             rows.push_back(live_row::action(
-                tr("New Internal Memory Card"),
+                tr("Create New Internal Memory Card"),
                 tr("Create a PlayStation or PlayStation 2 memory card."),
                 "theme/icon_gamedata.png",
                 [shell, tree, card_options] {
-                    choose(shell, tree,
-                           {tr("Internal Memory Card (PS2)"), tr("Internal Memory Card (PS)")},
-                           0U,
-                           [shell, tree, card_options](unsigned idx) {
-                               const auto kind = (idx == 0) ? desktop::MemoryCardKind::ps2 : desktop::MemoryCardKind::ps1;
-                               const std::string def_name = (kind == desktop::MemoryCardKind::ps2)
-                                   ? "Internal Memory Card (PS2)"
-                                   : "Internal Memory Card (PS)";
-                               ask(shell, tree,
-                                   tr(kind == desktop::MemoryCardKind::ps2 ? "PS2 Memory Card Name" : "PS Memory Card Name"),
-                                   def_name,
-                                   [kind, card_options](std::string card_name) {
-                                       static_cast<void>(desktop::create_memory_card(kind, card_name, {}, card_options()));
-                                   });
-                           });
+                    std::vector<app::wizard_overlay::Step> steps;
+                    app::wizard_overlay::Step pick;
+                    pick.kind = app::wizard_overlay::StepKind::choice;
+                    pick.prompt = tr("Select the internal memory card to be created.");
+                    pick.choices = {
+                        {tr("Internal Memory Card (PS2)"),
+                         tr("You can save up to 7998 KB of saved data for PlayStation®2 format software on the system storage.")},
+                        {tr("Internal Memory Card (PS)"),
+                         tr("You can save up to 120 KB (15 blocks) of saved data for PlayStation® format software on the system storage.")},
+                    };
+                    steps.push_back(std::move(pick));
+                    shell->emplace_overlay<app::wizard_overlay>("", std::move(steps),
+                        [shell, tree, card_options](const std::vector<app::wizard_overlay::Step>& done) {
+                            if(done.empty()) return;
+                            const auto kind = (done[0].selected == 0) ? desktop::MemoryCardKind::ps2 : desktop::MemoryCardKind::ps1;
+                            const std::string def_name = "Internal Memory Card";
+                            auto* dlg = shell->emplace_overlay<app::message_overlay>(
+                                tr("Enter a name for the internal memory card."), "",
+                                std::vector<std::string>{"OK"});
+                            dlg->set_text_field(tr("Memory Card Name"), def_name,
+                                [shell, tree, kind, card_options](std::string card_name) {
+                                    try {
+                                        const auto created = desktop::create_memory_card(kind, card_name, {}, card_options());
+                                        const auto opts = card_options();
+                                        const auto existing = desktop::discover_memory_cards(opts);
+                                        bool slot1_taken = false;
+                                        for(const auto& c : existing) if(c.kind == kind && c.assigned_slot == 1) slot1_taken = true;
+                                        if(!slot1_taken) {
+                                            desktop::assign_memory_card_slot(created, kind, 1, opts);
+                                            shell->emplace_overlay<app::message_overlay>(
+                                                "",
+                                                tr("The internal memory card was assigned to slot 1.\nTo change the slot, select the internal memory card from [Memory Card Utility] and then change the slot from the options menu."),
+                                                std::vector<std::string>{});
+                                        }
+                                        tree->refresh();
+                                    } catch(const std::exception& e) {
+                                        notice(shell, tr("Memory Card Utility"), e.what());
+                                    }
+                                });
+                        });
                 }));
 
             for(const auto& card : cards) {
                 const fs::path card_path = card.path;
                 const auto kind = card.kind;
-                rows.push_back(live_row::folder(
+                auto card_row = live_row::folder(
                     card.display_name.empty() ? card.name : card.display_name,
                     card_subtitle(card),
                     "theme/icon_savedata.png",
@@ -373,7 +401,119 @@ export std::unique_ptr<menu> memory_cards(std::string name, fs::path icon, app::
                                 }));
                             return sub;
                         });
-                    }));
+                    });
+                // PS3 Triangle Options on each Memory Card (025601, 025614, 025622):
+                // Assign Slots ▸, Delete (two-column), Information (slot badge + editable Title).
+                card_row.act = [shell, tree, card_path, kind, card, card_options, format_kb](action input) {
+                    if(input != action::options) return result::unsupported;
+                    auto* drawer = shell->emplace_overlay<app::choice_overlay>(
+                        std::vector<std::string>{tr("Assign Slots"), tr("Delete"), tr("Information")}, 0u,
+                        [shell, tree, card_path, kind, card, format_kb](unsigned idx) {
+                            if(idx == 1) {
+                                auto* dlg = shell->emplace_overlay<app::message_overlay>(
+                                    "", tr("The internal memory card will be deleted.\nAre you sure you want to continue?"),
+                                    std::vector<std::string>{tr("Yes"), tr("No")},
+                                    [tree, card_path](unsigned cidx) {
+                                        if(cidx != 0) return;
+                                        try { desktop::delete_memory_card(card_path); tree->refresh(); } catch(...) {}
+                                    });
+                                dlg->set_two_column_target(config::CONFIG.asset_directory / "icons/discs/icon_memcard_util.png",
+                                                           card.display_name.empty() ? card.name : card.display_name);
+                            } else if(idx == 2) {
+                                std::vector<app::info_table_overlay::Row> irows{
+                                    {"Title", card.display_name.empty() ? card.name : card.display_name, true,
+                                     tr("Memory Card Name"),
+                                     [tree, card_path](std::string new_name) {
+                                         try { static_cast<void>(desktop::rename_memory_card(card_path, new_name)); tree->refresh(); } catch(...) {}
+                                     }},
+                                    {"Format", kind == desktop::MemoryCardKind::ps2 ? "PS2 (8 MB)" : "PS (128 KB)"},
+                                    {"Status", card.formatted ? tr("Formatted") : tr("Unformatted")},
+                                    {"Size", format_kb(card.total_bytes)},
+                                    {"Free Space", format_kb(card.free_bytes)},
+                                    {"Saves", std::to_string(card.saves.size())},
+                                };
+                                auto* info = shell->emplace_overlay<app::info_table_overlay>("", std::move(irows));
+                                info->set_preview_icon(config::CONFIG.asset_directory / "icons/discs/icon_memcard_util.png",
+                                                       card.assigned_slot);
+                            }
+                        });
+                    drawer->set_close_on_options(true);
+                    const unsigned cur_slot = card.assigned_slot == 1 ? 0u : card.assigned_slot == 2 ? 1u : 2u;
+                    drawer->set_sub_menu(0, app::choice_overlay::sub_menu{
+                        .items = {tr("Slot 1"), tr("Slot 2"), tr("Not Assigned")},
+                        .selected = cur_slot,
+                        .on_select = [tree, card_path, kind, card_options](unsigned sidx) {
+                            const int target = sidx == 0 ? 1 : sidx == 1 ? 2 : 0;
+                            try { desktop::assign_memory_card_slot(card_path, kind, target, card_options()); tree->refresh(); } catch(...) {}
+                        }
+                    });
+                    return result::success;
+                };
+                rows.push_back(std::move(card_row));
+            }
+            return rows;
+        });
+    }, {}, [tree] { tree->refresh(); });
+}
+
+// ---------------------------------------------------------------- Saved Data Utility (minis/PSP™)
+export std::unique_ptr<menu> psp_savedata(std::string name, fs::path icon, app::shell* shell, auroreengine::resource_loader& loader) {
+    auto tree = std::make_shared<live_tree>(loader);
+    return live_menu::root(std::move(name), std::move(icon), tree, [shell, tree] {
+        return guarded([&] {
+            const auto exe = fs::u8path(config::CONFIG.preference("runner.ppsspp.path"));
+            const auto saves = desktop::discover_psp_savedata(exe);
+            std::vector<live_row> rows;
+            if(saves.empty()) {
+                rows.push_back(live_row::action(
+                    tr("There is no saved data."),
+                    tr("PPSSPP saves in memstick/PSP/SAVEDATA appear here automatically."),
+                    "theme/icon_savedata.png", {}));
+                return rows;
+            }
+            for(const auto& save : saves) {
+                const std::string kb = std::to_string((save.size_bytes + 1023u) / 1024u) + " KB";
+                std::string sub = save.modified.empty() ? kb : (save.modified + "   " + kb);
+                if(!save.subtitle.empty()) sub = save.subtitle + " • " + sub;
+                auto row = live_row::action(
+                    save.title,
+                    sub,
+                    image_or(save.icon_path, "theme/icon_savedata.png"),
+                    {});
+                row.keep_colour = !save.icon_path.empty();
+                row.act = [shell, tree, save, kb](action input) {
+                    if(input != action::ok && input != action::options) return result::unsupported;
+                    auto* drawer = shell->emplace_overlay<app::choice_overlay>(
+                        std::vector<std::string>{tr("Information"), tr("Delete")}, 0u,
+                        [shell, tree, save, kb](unsigned idx) {
+                            if(idx == 0) {
+                                std::vector<app::info_table_overlay::Row> irows{
+                                    {"Title", save.title},
+                                    {"Subtitle", save.subtitle.empty() ? "-" : save.subtitle},
+                                    {"Detail", save.detail.empty() ? "-" : save.detail},
+                                    {"Save ID", save.id},
+                                    {"Updated", save.modified.empty() ? "-" : save.modified},
+                                    {"Size", kb},
+                                    {"Format", "PSP™ Memory Stick"},
+                                };
+                                auto* info = shell->emplace_overlay<app::info_table_overlay>("", std::move(irows));
+                                if(!save.icon_path.empty()) info->set_preview_icon(save.icon_path);
+                            } else if(idx == 1) {
+                                auto* dlg = shell->emplace_overlay<app::message_overlay>(
+                                    "", tr("Are you sure you want to delete this saved data?"),
+                                    std::vector<std::string>{tr("Yes"), tr("No")},
+                                    [shell, tree, dir = save.directory](unsigned cidx) {
+                                        if(cidx != 0) return;
+                                        try { desktop::delete_psp_savedata(dir); tree->refresh(); }
+                                        catch(const std::exception& e) { notice(shell, tr("Delete"), e.what()); }
+                                    });
+                                dlg->set_two_column_target(save.icon_path, save.title);
+                            }
+                        });
+                    drawer->set_close_on_options(true);
+                    return result::success;
+                };
+                rows.push_back(std::move(row));
             }
             return rows;
         });

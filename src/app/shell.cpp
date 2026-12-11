@@ -117,6 +117,14 @@ module;
 #include "openxmb/xmb/firmware_wave.hpp"
 #include "openxmb/xmb/status_bar.hpp"
 #include "openxmb/integrations/system_controls.hpp"
+#if OPENXMB_ENABLE_VIDEO_PLAYER
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/imgutils.h>
+#include <libswscale/swscale.h>
+}
+#endif
 #include <map>
 
 module openxmb.app;
@@ -139,6 +147,7 @@ import openxmb.xmb.monthly_background_renderer;
 import :startup_overlay;
 import :passcode_entry;
 import :message_overlay;
+import :info_table_overlay;
 import :power_overlay;
 import :progress_overlay;
 import :programs;
@@ -857,7 +866,9 @@ namespace app
                 ? openxmb::xmb::GamebootBrand::ps3
                 : ((brand_env && std::string_view(brand_env) == "ps2")
                     ? openxmb::xmb::GamebootBrand::ps2_native
-                    : openxmb::xmb::GamebootBrand::openxmb);
+                    : ((brand_env && std::string_view(brand_env) == "psp")
+                        ? openxmb::xmb::GamebootBrand::psp
+                        : openxmb::xmb::GamebootBrand::openxmb));
             std::filesystem::path preview_content;
             if(const char* content_env = std::getenv("OPENXMB_PREVIEW_GAMEBOOT_CONTENT"); content_env && *content_env) {
                 preview_content = std::filesystem::u8path(content_env);
@@ -2281,8 +2292,72 @@ namespace app
         std::vector<std::shared_ptr<texture>> intro;
         std::shared_ptr<texture> ps2_wordmark;
         std::shared_ptr<std::atomic<bool>> ps2_intro_done;
+        std::vector<std::shared_ptr<texture>> psp_video;
+        double psp_fps = 29.97;
         if(brand == openxmb::xmb::GamebootBrand::ps3) {
             logo = ensure_ps3_gameboot_logo(rpcs3_hint);
+        } else if(brand == openxmb::xmb::GamebootBrand::psp && loader) {
+#if OPENXMB_ENABLE_VIDEO_PLAYER
+            std::vector<std::filesystem::path> psp_roots;
+            if(const char* env_pmf = std::getenv("OPENXMB_PSP_GAMEBOOT_PMF"); env_pmf && *env_pmf)
+                psp_roots.emplace_back(std::filesystem::u8path(env_pmf));
+            const std::string ppsspp_pref = config::CONFIG.preference("runner.ppsspp.path");
+            for(const auto& d : openxmb::desktop::ppsspp_data_directories(
+                    std::filesystem::path(std::u8string(ppsspp_pref.begin(), ppsspp_pref.end()))))
+                psp_roots.push_back(d);
+            if(const auto pmf = openxmb::xmb::find_psp_gameboot_pmf(psp_roots)) {
+                AVFormatContext* fmt = nullptr;
+                const auto pmf_utf8 = pmf->u8string();
+                const std::string pmf_path(pmf_utf8.begin(), pmf_utf8.end());
+                if(avformat_open_input(&fmt, pmf_path.c_str(), nullptr, nullptr) == 0 && fmt) {
+                    if(avformat_find_stream_info(fmt, nullptr) >= 0) {
+                        const int vidx = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+                        if(vidx >= 0) {
+                            AVStream* st = fmt->streams[vidx];
+                            if(st->avg_frame_rate.num > 0 && st->avg_frame_rate.den > 0)
+                                psp_fps = av_q2d(st->avg_frame_rate);
+                            const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
+                            AVCodecContext* ctx = codec ? avcodec_alloc_context3(codec) : nullptr;
+                            if(ctx && avcodec_parameters_to_context(ctx, st->codecpar) >= 0 && avcodec_open2(ctx, codec, nullptr) >= 0) {
+                                SwsContext* sws = sws_getContext(ctx->width, ctx->height, ctx->pix_fmt,
+                                                                 ctx->width, ctx->height, AV_PIX_FMT_RGBA,
+                                                                 SWS_BILINEAR, nullptr, nullptr, nullptr);
+                                AVPacket* pkt = av_packet_alloc();
+                                AVFrame* frame = av_frame_alloc();
+                                std::vector<std::future<void>> uploads;
+                                if(sws && pkt && frame && ctx->width > 0 && ctx->height > 0) {
+                                    while(av_read_frame(fmt, pkt) >= 0 && psp_video.size() < 90U) {
+                                        if(pkt->stream_index == vidx && avcodec_send_packet(ctx, pkt) >= 0) {
+                                            while(avcodec_receive_frame(ctx, frame) >= 0 && psp_video.size() < 90U) {
+                                                auto rgba = std::make_shared<std::vector<std::uint8_t>>(
+                                                    static_cast<std::size_t>(ctx->width) * static_cast<std::size_t>(ctx->height) * 4U);
+                                                uint8_t* dst_planes[4]{rgba->data(), nullptr, nullptr, nullptr};
+                                                int dst_stride[4]{ctx->width * 4, 0, 0, 0};
+                                                sws_scale(sws, frame->data, frame->linesize, 0, ctx->height, dst_planes, dst_stride);
+                                                auto tex = std::make_shared<texture>(loader->make_texture(ctx->width, ctx->height));
+                                                uploads.push_back(loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
+                                                    std::memcpy(dst, rgba->data(), std::min(cap, rgba->size()));
+                                                }));
+                                                psp_video.push_back(std::move(tex));
+                                            }
+                                        }
+                                        av_packet_unref(pkt);
+                                    }
+                                    for(auto& u : uploads) u.wait();
+                                    spdlog::info("PSP gameboot decoded {} frames ({}x{} @ {:.2f} fps) from {}",
+                                                 psp_video.size(), ctx->width, ctx->height, psp_fps, pmf_path);
+                                }
+                                if(frame) av_frame_free(&frame);
+                                if(pkt) av_packet_free(&pkt);
+                                if(sws) sws_freeContext(sws);
+                            }
+                            if(ctx) avcodec_free_context(&ctx);
+                        }
+                    }
+                    avformat_close_input(&fmt);
+                }
+            }
+#endif
         } else if(brand == openxmb::xmb::GamebootBrand::ps2_native && !content_path.empty() && loader) {
             // Decrypt the genuine PlayStation 2 disc logo directly from sector 0..13
             // of the user's PS2 ISO so the real PlayStation 2 logo plays cleanly on
@@ -2344,7 +2419,7 @@ namespace app
             }
         }
         emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(intro),
-                                               std::move(ps2_wordmark), std::move(ps2_intro_done));
+                                               std::move(ps2_wordmark), std::move(ps2_intro_done), std::move(psp_video), psp_fps);
     }
 
     std::vector<openxmb::desktop::InsertedDisc> shell::inserted_discs() const {
@@ -2403,14 +2478,63 @@ namespace app
     }
 
     void shell::show_game_information(const openxmb::desktop::Game& game) {
-        const auto history=games->sessions.history(openxmb::desktop::Library{}.active_directory(),game.id);
-        std::string text=game.description;
-        if(!game.platform.empty()) text+="\n"+game.platform;
-        if(!game.title_id.empty()) text+="\n"+game.title_id;
-        text+="\nPlay time: "+std::to_string(history.total_playtime_ms/60000)+" minutes";
-        if(history.provider_observed_playtime_ms)text+="\nObserved Steam time: "+std::to_string(history.provider_observed_playtime_ms/60000)+" minutes";
-        if(!history.error.empty()) text+="\n"+history.error;
-        emplace_overlay<app::message_overlay>(game.title,text,std::vector<std::string>{"OK"});
+        const auto history = games->sessions.history(openxmb::desktop::Library{}.active_directory(), game.id);
+        std::string format_label = game.platform.empty() ? "PC" : game.platform;
+        if(game.runner == "rpcs3") format_label = "PlayStation 3 (PS3)";
+        else if(game.runner == "pcsx2") format_label = "PlayStation 2 (PS2)";
+        else if(game.runner == "duckstation") format_label = "PlayStation (PS)";
+        else if(game.runner == "ppsspp") format_label = "PlayStation Portable (PSP)";
+        else if(game.runner == "steam") format_label = "Steam";
+
+        std::string size_str = "-";
+        {
+            std::error_code ec;
+            const auto target = !game.content.empty() ? game.content : game.game_directory;
+            if(!target.empty() && std::filesystem::is_regular_file(target, ec) && !ec) {
+                const auto bytes = std::filesystem::file_size(target, ec);
+                if(!ec) {
+                    if(bytes >= (1ull << 30)) size_str = std::to_string(bytes / (1ull << 30)) + "." + std::to_string(((bytes % (1ull << 30)) * 10) / (1ull << 30)) + " GB";
+                    else if(bytes >= (1ull << 20)) size_str = std::to_string(bytes / (1ull << 20)) + " MB";
+                    else size_str = std::to_string((bytes + 1023) / 1024) + " KB";
+                }
+            }
+        }
+
+        const std::string game_id = game.id;
+        std::vector<app::info_table_overlay::Row> rows{
+            {"Title", game.title},
+            {"Album", game.category.empty() ? "-" : game.category, true, "Album",
+             [this, game_id](std::string new_album) {
+                 try {
+                     openxmb::desktop::Library lib;
+                     auto all = lib.games();
+                     for(auto& g : all) {
+                         if(g.id == game_id) {
+                             g.category = std::move(new_album);
+                             lib.save_game(std::move(g));
+                             queue_menu_reload();
+                             break;
+                         }
+                     }
+                 } catch(...) {}
+             }},
+            {"Format", format_label},
+            {"Title ID", game.title_id.empty() ? "-" : game.title_id},
+            {"Runner", game.runner.empty() ? "Native" : game.runner},
+            {"Size", size_str},
+            {"Play Time", std::to_string(history.total_playtime_ms / 60000) + " min"},
+            {"Sessions", std::to_string(game.play_count)},
+        };
+        if(history.provider_observed_playtime_ms) {
+            rows.push_back({"Steam Time", std::to_string(history.provider_observed_playtime_ms / 60000) + " min"});
+        }
+        if(!game.content.empty()) {
+            const auto u8 = game.content.filename().u8string();
+            rows.push_back({"File", std::string(u8.begin(), u8.end())});
+        }
+        auto* info = emplace_overlay<app::info_table_overlay>("", std::move(rows));
+        if(!game.icon.empty()) info->set_preview_icon(game.icon);
+        info->set_marquee_note("Select Album and press Enter to organise this title in the Game column. Press Back to return to XMB.");
     }
     void shell::show_game_artwork(const openxmb::desktop::Game& game) {
         emplace_overlay<app::game_artwork>(*loader,game);

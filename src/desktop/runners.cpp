@@ -247,6 +247,10 @@ std::vector<RunnerDescriptor> discover_runners(const RunnerDiscoveryOptions& opt
           } else if(runner.id=="ppsspp") {
             roots.push_back(*home/"Emulation/PSP/ppsspp");
             roots.push_back(*home/"Emulation/PSP/PPSSPP");
+#ifdef _WIN32
+            roots.emplace_back("D:/Emulation/PSP/PPSSPP");
+            roots.emplace_back("C:/Emulation/PSP/PPSSPP");
+#endif
           }
         }
       }

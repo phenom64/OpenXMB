@@ -289,6 +289,12 @@ GamebootBrand resolve_gameboot_brand(std::string_view runner, std::string_view p
      iequals(platform, "playstation2")) {
     return GamebootBrand::ps2_native;
   }
+  if(iequals(runner, "ppsspp") ||
+     iequals(platform, "psp") ||
+     iequals(platform, "playstation portable") ||
+     iequals(platform, "playstation portable (ppsspp)")) {
+    return GamebootBrand::psp;
+  }
   if(iequals(runner, "duckstation") ||
      iequals(platform, "ps1") ||
      iequals(platform, "psx") ||
@@ -304,6 +310,8 @@ std::string_view gameboot_fallback_wordmark(GamebootBrand brand) noexcept {
   switch(brand) {
     case GamebootBrand::ps3:
       return "PLAYSTATION 3";
+    case GamebootBrand::psp:
+      return "PSP";
     case GamebootBrand::ps2_native:
     case GamebootBrand::ps1_native:
       return "";
@@ -360,6 +368,24 @@ std::optional<std::filesystem::path> find_ps3_gameboot_rco(
     if(std::filesystem::is_regular_file(direct, ec) && !ec) return direct;
     const auto parent = root.parent_path() / rel;
     if(std::filesystem::is_regular_file(parent, ec) && !ec) return parent;
+  }
+  return std::nullopt;
+}
+
+std::optional<std::filesystem::path> find_psp_gameboot_pmf(
+    const std::vector<std::filesystem::path>& candidate_roots) {
+  const std::filesystem::path rel1 = std::filesystem::path("PSP") / "NAND" / "flash0" / "vsh" / "resource" / "gameboot.pmf";
+  const std::filesystem::path rel2 = std::filesystem::path("memstick") / rel1;
+  const std::filesystem::path rel3 = std::filesystem::path("flash0") / "vsh" / "resource" / "gameboot.pmf";
+  for(const auto& root : candidate_roots) {
+    if(root.empty()) continue;
+    std::error_code ec;
+    if(std::filesystem::is_regular_file(root, ec) && !ec && root.filename() == "gameboot.pmf")
+      return root;
+    for(const auto& rel : {rel1, rel2, rel3}) {
+      const auto p = root / rel;
+      if(std::filesystem::is_regular_file(p, ec) && !ec) return p;
+    }
   }
   return std::nullopt;
 }

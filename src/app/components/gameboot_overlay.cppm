@@ -68,9 +68,12 @@ public:
       openxmb::xmb::BootPack pack = {},
       std::vector<std::shared_ptr<auroreengine::texture>> ps2_intro = {},
       std::shared_ptr<auroreengine::texture> ps2_wordmark = {},
-      std::shared_ptr<const std::atomic<bool>> ps2_intro_done = {})
+      std::shared_ptr<const std::atomic<bool>> ps2_intro_done = {},
+      std::vector<std::shared_ptr<auroreengine::texture>> psp_video = {},
+      double psp_fps = 29.97)
       : start_(start), brand_(brand), logo_texture_(std::move(logo_texture)), ps2_intro_(std::move(ps2_intro)),
-        ps2_wordmark_(std::move(ps2_wordmark)), ps2_intro_done_(std::move(ps2_intro_done)), pack_(std::move(pack)) {
+        ps2_wordmark_(std::move(ps2_wordmark)), ps2_intro_done_(std::move(ps2_intro_done)),
+        psp_video_(std::move(psp_video)), psp_fps_(psp_fps), pack_(std::move(pack)) {
     if(has_ps2_disc_logo()) {
       const std::string pcsx2_pref = config::CONFIG.preference("runner.pcsx2.path");
       std::filesystem::path pcsx2(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end()));
@@ -147,6 +150,28 @@ public:
     // PlayStation 2 disc logo renders cleanly on pure black (just like PS2/PS3).
     if(ps2_logo_on_black && s.black_alpha > 0.0)
       renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, static_cast<float>(s.black_alpha)});
+    if(brand_ == openxmb::xmb::GamebootBrand::psp && !psp_video_.empty()) {
+      const double t = elapsed();
+      const std::size_t idx = std::min(psp_video_.size() - 1,
+          static_cast<std::size_t>(std::max(0.0, t * psp_fps_)));
+      const auto& frame = psp_video_[idx];
+      if(frame && frame->loaded.load(std::memory_order_acquire) && frame->width > 0 && frame->height > 0) {
+        // Aspect-fit 480x272 PSP gameboot video cleanly across the viewport with smooth alpha fade.
+        const float fade_in = static_cast<float>(std::clamp(t / 0.18, 0.0, 1.0));
+        const float fade_out = static_cast<float>(1.0 - s.black_alpha);
+        const float alpha = std::clamp(fade_in * fade_out, 0.0F, 1.0F);
+        const float aspect = static_cast<float>(frame->width) / static_cast<float>(frame->height);
+        float dw = w, dh = w / aspect;
+        if(dh > h) { dh = h; dw = h * aspect; }
+        renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, fade_in});
+        renderer.draw_image(auroreengine::rhi::texture_ref(*frame),
+                            ((w - dw) * 0.5F) / w, ((h - dh) * 0.5F) / h,
+                            dw / h, dh / h, {1.0F, 1.0F, 1.0F, alpha});
+        if(s.black_alpha > 0.0)
+          renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, static_cast<float>(s.black_alpha)});
+        return;
+      }
+    }
     if(ps2_logo_on_black) {
       if(logo_texture_ && logo_texture_->loaded.load(std::memory_order_acquire) &&
          logo_texture_->width > 0 && logo_texture_->height > 0) {
@@ -394,6 +419,8 @@ private:
   std::vector<std::shared_ptr<auroreengine::texture>> ps2_intro_;
   std::shared_ptr<auroreengine::texture> ps2_wordmark_;
   std::shared_ptr<const std::atomic<bool>> ps2_intro_done_;
+  std::vector<std::shared_ptr<auroreengine::texture>> psp_video_;
+  double psp_fps_{29.97};
   mutable std::optional<bool> ps2_intro_shown_;
   mutable std::optional<double> ps2_logo_delay_;
   openxmb::xmb::BootPack pack_{};
