@@ -241,7 +241,7 @@ public:
                 for(std::size_t line=0;line<7&&line*27<page_.url.size();++line) c.text(page_.url.substr(line*27,27),44,370+line*30,19);
                 c.text(::openxmb::localization::shell_locale::translate(page_.loading?"Loading page…":"Page loaded"),44,650,22,{1,1,1,0.75F});
             }
-            if(!browser_.embedded_view) {
+            if(!browser_.embedded_view && !browser_options_open_) {
                 c.text(message_.empty()?::openxmb::localization::shell_locale::translate("Opening Internet Browser…"):message_,960,450,26,{1,1,1,1},0,true);
                 render_controller_buttons(shell,renderer,0.5F,0.9F,std::array{std::pair{action::ok,std::string_view{"Open / Resume"}},std::pair{action::options,std::string_view{"Address"}},std::pair{action::cancel,std::string_view{"Back"}}});
             }

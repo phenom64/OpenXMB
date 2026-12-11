@@ -116,6 +116,7 @@ module;
 #include <charconv>
 #include "openxmb/xmb/firmware_wave.hpp"
 #include "openxmb/xmb/status_bar.hpp"
+#include "openxmb/xmb/catalog.hpp"
 #include "openxmb/integrations/system_controls.hpp"
 #if OPENXMB_ENABLE_VIDEO_PLAYER
 extern "C" {
@@ -4198,8 +4199,8 @@ namespace app
         const auto local=shell_civil_time();
         if(!local)return false;
         openxmb::xmb::StatusBarCompanion companion{};
+        const auto now = std::chrono::steady_clock::now();
         if(!win->config.headless) {
-            const auto now = std::chrono::steady_clock::now();
             if(power_polled_at_.time_since_epoch().count() == 0 ||
                now - power_polled_at_ > std::chrono::seconds(5)) {
                 power_polled_at_ = now;
@@ -4208,19 +4209,19 @@ namespace app
                 cached_battery_percent_ = p.percent;
                 cached_battery_charging_ = p.charging;
             }
-            if(cached_has_battery_) {
-                companion.show_battery = true;
-                companion.battery_percent = cached_battery_percent_;
-                companion.battery_charging = cached_battery_charging_;
-            }
-            if(guide_pill_until_ > now) {
-                const float remaining = std::chrono::duration<float>(guide_pill_until_ - now).count();
-                companion.show_controller = true;
-                companion.controller_opacity = std::clamp(remaining / 0.4F, 0.0F, 1.0F);
-                companion.controller_port = guide_pill_port_;
-                companion.controller_bars = guide_pill_bars_;
-                companion.controller_charging = guide_pill_charging_;
-            }
+        }
+        if(cached_has_battery_) {
+            companion.show_battery = true;
+            companion.battery_percent = cached_battery_percent_;
+            companion.battery_charging = cached_battery_charging_;
+        }
+        if(guide_pill_until_ > now) {
+            const float remaining = std::chrono::duration<float>(guide_pill_until_ - now).count();
+            companion.show_controller = true;
+            companion.controller_opacity = std::clamp(remaining / 0.4F, 0.0F, 1.0F);
+            companion.controller_port = guide_pill_port_;
+            companion.controller_bars = guide_pill_bars_;
+            companion.controller_charging = guide_pill_charging_;
         }
         status_bar_render.render(renderer,{local->day,local->month,local->hour,local->minute,local->second},1.0F,{},ingame_mode,companion);
         return true;
@@ -4834,10 +4835,32 @@ namespace app
                     start_gameboot(openxmb::xmb::GamebootBrand::openxmb);
                 } else if(step=="gameboot=ps3") {
                     start_gameboot(openxmb::xmb::GamebootBrand::ps3);
+                } else if(step=="gameboot=psp") {
+                    start_gameboot(openxmb::xmb::GamebootBrand::psp);
                 } else if(step=="return") {
                     start_session_return();
                 } else if(step=="in-game") {
                     set_ingame_mode(true);
+                } else if(step=="power") {
+                    guide_pill_port_ = 1;
+                    guide_pill_bars_ = 3;
+                    open_power_overlay();
+                } else if(step=="guide-pill") {
+                    guide_pill_port_ = 1;
+                    guide_pill_bars_ = 2;
+                    guide_pill_charging_ = false;
+                    guide_pill_until_ = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+                } else if(step=="battery-pill") {
+                    cached_has_battery_ = true;
+                    cached_battery_percent_ = 84;
+                    cached_battery_charging_ = false;
+                } else if(step.starts_with("setting=")) {
+                    openxmb::xmb::CatalogNode node{};
+                    node.id = std::string(step.substr(8));
+                    node.action_id = "desktop." + node.id;
+                    node.persistence_key = node.id;
+                    node.label_key = node.id;
+                    app::desktop_settings::activate(this, node);
                 } else if(step=="reset") {
                     reset_settings();
                 } else if(step.starts_with("rs=")) {

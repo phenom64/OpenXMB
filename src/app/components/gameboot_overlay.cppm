@@ -156,17 +156,42 @@ public:
           static_cast<std::size_t>(std::max(0.0, t * psp_fps_)));
       const auto& frame = psp_video_[idx];
       if(frame && frame->loaded.load(std::memory_order_acquire) && frame->width > 0 && frame->height > 0) {
-        // Aspect-fit 480x272 PSP gameboot video cleanly across the viewport with smooth alpha fade.
+        // Aspect-cover 480x272 PSP gameboot video cleanly across 16:9/3:2 viewports (eliminates 4px pillarboxes on 1080p).
         const float fade_in = static_cast<float>(std::clamp(t / 0.18, 0.0, 1.0));
         const float fade_out = static_cast<float>(1.0 - s.black_alpha);
         const float alpha = std::clamp(fade_in * fade_out, 0.0F, 1.0F);
         const float aspect = static_cast<float>(frame->width) / static_cast<float>(frame->height);
         float dw = w, dh = w / aspect;
-        if(dh > h) { dh = h; dw = h * aspect; }
+        if(dh < h) { dh = h; dw = h * aspect; }
         renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, fade_in});
         renderer.draw_image(auroreengine::rhi::texture_ref(*frame),
                             ((w - dw) * 0.5F) / w, ((h - dh) * 0.5F) / h,
                             dw / h, dh / h, {1.0F, 1.0F, 1.0F, alpha});
+        // Real PSP firmware composites the dark "PSP / PlayStation Portable"
+        // wordmark over the bright white wash of gameboot.pmf (t ~ 0.85..2.35s).
+        if(t >= 0.78 && t <= 2.48) {
+          const float logo_in = static_cast<float>(std::clamp((t - 0.78) / 0.28, 0.0, 1.0));
+          const float logo_out = static_cast<float>(std::clamp((2.48 - t) / 0.25, 0.0, 1.0));
+          const float logo_a = std::clamp(logo_in * logo_out * fade_out, 0.0F, 1.0F);
+          if(logo_a > 0.001F) {
+            const float unit = h / 1080.0F;
+            auto* play = host != nullptr ? host->wordmark_font() : nullptr;
+            auroreengine::gui_renderer font_ctx(renderer.commands(), renderer.get_frame(),
+                renderer.frame_size, play != nullptr ? play : renderer.get_font_renderer(),
+                renderer.get_image_renderer(), renderer.get_simple_renderer());
+            const float main_px = 132.0F * unit;
+            const std::string_view psp_mark = "PSP";
+            const float mw = font_ctx.text_width_pixels(psp_mark, main_px);
+            const float mx = w * 0.5F - mw * 0.5F;
+            const float my = h * 0.495F + main_px * 0.22F;
+            font_ctx.draw_text_pixels(psp_mark, mx, my, main_px, {0.10F, 0.11F, 0.13F, logo_a}, 0.0F, 0.0F);
+            const float sub_px = 28.0F * unit;
+            const std::string_view psp_sub = "PlayStation\xC2\xAEPortable";
+            const float sw = renderer.text_width_pixels(psp_sub, sub_px);
+            renderer.draw_text_pixels(psp_sub, w * 0.5F - sw * 0.5F, my + 48.0F * unit, sub_px,
+                                      {0.18F, 0.19F, 0.22F, logo_a * 0.92F}, 0.0F, 0.0F);
+          }
+        }
         if(s.black_alpha > 0.0)
           renderer.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, static_cast<float>(s.black_alpha)});
         return;

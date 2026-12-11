@@ -665,7 +665,7 @@ ConnectionTestResult run_internet_connection_test(
   hints.ai_family = AF_UNSPEC;
   hints.ai_socktype = SOCK_STREAM;
   addrinfo* ai = nullptr;
-  const int dns_rc = getaddrinfo("www.msftconnecttest.com", "443", &hints, &ai);
+  const int dns_rc = getaddrinfo("connectivitycheck.gstatic.com", "443", &hints, &ai);
   if (ai) freeaddrinfo(ai);
   res.dns_resolved = (dns_rc == 0);
   res.rows[1] = {"DNS Resolution", res.dns_resolved ? "Succeeded" : "Failed", res.dns_resolved};
@@ -678,10 +678,13 @@ ConnectionTestResult run_internet_connection_test(
                                   WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
   if (session) {
     WinHttpSetTimeouts(session, 4000, 4000, 4000, 5000);
-    HINTERNET conn = WinHttpConnect(session, L"www.msftconnecttest.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-    if (conn) {
-      HINTERNET req = WinHttpOpenRequest(conn, L"GET", L"/connecttest.txt", nullptr,
-                                         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+    auto try_winhttp = [&](const wchar_t* host, INTERNET_PORT port, const wchar_t* path, bool tls) -> bool {
+      HINTERNET conn = WinHttpConnect(session, host, port, 0);
+      if (!conn) return false;
+      HINTERNET req = WinHttpOpenRequest(conn, L"GET", path, nullptr,
+                                         WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                         tls ? WINHTTP_FLAG_SECURE : 0);
+      bool ok = false;
       if (req) {
         if (WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
             WinHttpReceiveResponse(req, nullptr)) {
@@ -690,14 +693,20 @@ ConnectionTestResult run_internet_connection_test(
           WinHttpQueryHeaders(req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
                               WINHTTP_HEADER_NAME_BY_INDEX, &status_code, &sz, WINHTTP_NO_HEADER_INDEX);
           const auto t1 = std::chrono::steady_clock::now();
-          res.latency_ms = static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count());
-          res.internet_connected = (status_code >= 200 && status_code < 400);
+          res.latency_ms = std::max(1, static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count()));
+          ok = (status_code >= 200 && status_code < 400);
         } else {
-          res.error_detail = "HTTPS request failed (error " + std::to_string(GetLastError()) + ").";
+          res.error_detail = "HTTP request failed (error " + std::to_string(GetLastError()) + ").";
         }
         WinHttpCloseHandle(req);
       }
       WinHttpCloseHandle(conn);
+      return ok;
+    };
+    res.internet_connected = try_winhttp(L"connectivitycheck.gstatic.com", INTERNET_DEFAULT_HTTPS_PORT, L"/generate_204", true);
+    if (!res.internet_connected) {
+      res.error_detail.clear();
+      res.internet_connected = try_winhttp(L"www.msftconnecttest.com", INTERNET_DEFAULT_HTTP_PORT, L"/connecttest.txt", false);
     }
 
     res.rows[2] = {"Internet Connection", res.internet_connected ? "Succeeded" : "Failed", res.internet_connected};
@@ -706,10 +715,13 @@ ConnectionTestResult run_internet_connection_test(
 
     // Short ~512 KB download sample for bandwidth estimate (Cloudflare speed endpoint, 4s timeout)
     if (res.internet_connected) {
-      HINTERNET dl_conn = WinHttpConnect(session, L"speed.cloudflare.com", INTERNET_DEFAULT_HTTPS_PORT, 0);
-      if (dl_conn) {
-        HINTERNET dl_req = WinHttpOpenRequest(dl_conn, L"GET", L"/__down?bytes=524288", nullptr,
-                                              WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE);
+      auto sample_download = [&](const wchar_t* host, INTERNET_PORT port, const wchar_t* path, bool tls) -> bool {
+        HINTERNET dl_conn = WinHttpConnect(session, host, port, 0);
+        if (!dl_conn) return false;
+        HINTERNET dl_req = WinHttpOpenRequest(dl_conn, L"GET", path, nullptr,
+                                              WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                              tls ? WINHTTP_FLAG_SECURE : 0);
+        bool ok = false;
         if (dl_req) {
           const auto dl_start = std::chrono::steady_clock::now();
           if (WinHttpSendRequest(dl_req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
@@ -726,11 +738,16 @@ ConnectionTestResult run_internet_connection_test(
             const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - dl_start).count();
             if (total_bytes >= 8192 && sec > 0.001) {
               res.download_mbps = (static_cast<double>(total_bytes) * 8.0) / (sec * 1000000.0);
+              ok = true;
             }
           }
           WinHttpCloseHandle(dl_req);
         }
         WinHttpCloseHandle(dl_conn);
+        return ok;
+      };
+      if (!sample_download(L"speed.cloudflare.com", INTERNET_DEFAULT_HTTPS_PORT, L"/__down?bytes=524288", true)) {
+        static_cast<void>(sample_download(L"speed.cloudflare.com", INTERNET_DEFAULT_HTTP_PORT, L"/__down?bytes=524288", false));
       }
     }
     WinHttpCloseHandle(session);
@@ -741,7 +758,7 @@ ConnectionTestResult run_internet_connection_test(
   if (command_exists("curl")) {
     int rc = -1;
     const auto out = run_shell_capture(
-        "curl -sS -o /dev/null --max-time 5 -w '%{http_code} %{time_starttransfer}' https://www.msftconnecttest.com/connecttest.txt 2>/dev/null",
+        "curl -sS -o /dev/null --max-time 5 -w '%{http_code} %{time_starttransfer}' https://connectivitycheck.gstatic.com/generate_204 2>/dev/null",
         &rc);
     if (rc == 0) {
       int code = 0;

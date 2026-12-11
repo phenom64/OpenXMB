@@ -331,8 +331,20 @@ void choice_overlay::render(auroreengine::gui_renderer& renderer, class shell* x
                 canvas.shape(bx, y - 20.0F, bw, 23.0F, {1, 1, 1, 0.16F * open_alpha * dim}, 3.0F, 1.0F, 0.25F);
                 canvas.text(bit->second, bx + bw * 0.5F, y - 2.0F, 17.0F, {1, 1, 1, 0.88F * open_alpha * dim}, 0.0F, true);
             }
-            if(sub_menus_.contains(i)) {
-                canvas.text("▸", x + 312.0F, y, 22.0F, {1, 1, 1, (focused ? 0.96F : 0.70F) * open_alpha * dim});
+            if(sub_menus_.contains(i) && !sub_open_) {
+                const float ax = x + 314.0F;
+                const float ay = y - metrics.x * 0.42F;
+                const float fh = static_cast<float>(renderer.frame_size.height);
+                const auto pt = [&](float lx, float ly) -> glm::vec2 {
+                    return {(canvas.ox + lx * canvas.scale) / frame_width, (canvas.oy + ly * canvas.scale) / fh};
+                };
+                const glm::vec4 col{1.0F, 1.0F, 1.0F, (focused ? 0.96F : 0.72F) * open_alpha * dim};
+                const std::array<auroreengine::simple_renderer::vertex_data, 3> tri{{
+                    {pt(ax, ay - 7.0F), col, {}},
+                    {pt(ax + 10.0F, ay), col, {}},
+                    {pt(ax, ay + 7.0F), col, {}},
+                }};
+                renderer.draw_generic(tri);
             }
         }
         y+=row_heights[i];
@@ -349,8 +361,22 @@ void choice_overlay::render(auroreengine::gui_renderer& renderer, class shell* x
             const float sub_right = 1700.0F + (1.0F - sub_progress) * 48.0F;
             const float sub_alpha = open_alpha * sub_progress;
             app::dialog_chrome::frosted_side_panel(renderer, panel_canvas, sub_left, sub_right, sub_alpha, tint);
-            // Small white ◂ pointer on the seam aimed at the active parent row.
-            canvas.text("◂", sub_left - 22.0F, sub_anchor_y, 20.0F, {1, 1, 1, 0.92F * sub_alpha});
+            // Crisp white ◂ pointer on the seam aimed at the active parent row.
+            {
+                const float px = sub_left - 8.0F;
+                const float py = sub_anchor_y - metrics.x * 0.42F;
+                const float fh = static_cast<float>(renderer.frame_size.height);
+                const auto pt = [&](float lx, float ly) -> glm::vec2 {
+                    return {(canvas.ox + lx * canvas.scale) / frame_width, (canvas.oy + ly * canvas.scale) / fh};
+                };
+                const glm::vec4 col{1.0F, 1.0F, 1.0F, 0.94F * sub_alpha};
+                const std::array<auroreengine::simple_renderer::vertex_data, 3> tri{{
+                    {pt(px, py - 8.0F), col, {}},
+                    {pt(px - 11.0F, py), col, {}},
+                    {pt(px, py + 8.0F), col, {}},
+                }};
+                renderer.draw_generic(tri);
+            }
             const auto& sitems = sit->second.items;
             const float sub_x = sub_left + 20.0F;
             float sy = std::clamp(sub_anchor_y - static_cast<float>(sub_selection_) * pitch, 240.0F, 560.0F);
