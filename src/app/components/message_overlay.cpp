@@ -80,6 +80,16 @@ namespace app {
 
     void message_overlay::set_icon(std::filesystem::path icon_path) {
         icon_path_ = std::move(icon_path);
+        two_column_target_ = false;
+        wrapped_pixels = -1;
+    }
+
+    void message_overlay::set_two_column_target(std::filesystem::path icon_path, std::string target_label,
+                                                bool show_user_diamond) {
+        icon_path_ = std::move(icon_path);
+        target_label_ = std::move(target_label);
+        show_user_diamond_ = show_user_diamond;
+        two_column_target_ = true;
         wrapped_pixels = -1;
     }
 
@@ -111,11 +121,13 @@ namespace app {
         const float shade = in_game ? 0.22F : dialog_chrome::shade_alpha(has_field?0.06F:dialog_chrome::message_shade);
         c.rect(0,0,1920,1080,{0,0,0,shade*footer_alpha});
         dialog_chrome::divider_frame(c, divider_alpha);
+        if(!header_title_.empty()) dialog_chrome::header_bar(c, header_title_, content_alpha);
+        if(!bottom_hint_.empty()) dialog_chrome::bottom_hint(c, bottom_hint_, content_alpha);
         const float ui=config::CONFIG.textScale;
         const float pixels=24*c.scale*ui;
         const float title_pixels=dialog_chrome::prompt_size*c.scale*ui;
         const auto font=config::CONFIG.fontPath.string();
-        const bool has_icon = !has_field && !icon_path_.empty();
+        const bool has_icon = !has_field && (!icon_path_.empty() || two_column_target_);
         if(has_icon && !icon_requested_ && xmb != nullptr) {
             icon_requested_ = true;
             if(auto* loader = xmb->resource_loader_ptr()) {
@@ -148,6 +160,47 @@ namespace app {
                 field_value,{.focus=field_focused?1.0F:0.0F,.pressed=field_focused?press:0.0F,.alpha=content_alpha});
             dialog_chrome::push_button_row(c,renderer,960,dialog_chrome::field_y+dialog_chrome::field_height+dialog_chrome::field_to_button_gap,
                 choices,field_focused?choices.size():selected,field_focused?choices.size():selected,press,content_alpha);
+        } else if(two_column_target_) {
+            // Authentic PS3 two-column delete confirmation (Image 11 & 025622):
+            // left column = target icon (+ optional focus diamond) + target label;
+            // right column = warning message + Yes/No directly underneath.
+            const auto body_metrics = renderer.text_line_metrics_pixels(pixels) / c.scale;
+            const float body_pitch = body_metrics.x + body_metrics.y + 10.0F * ui;
+            const float left_cx = 640.0F;
+            const float icon_cy = 505.0F;
+            constexpr float icon_box = 128.0F;
+            if(icon_texture_ && icon_texture_->loaded.load(std::memory_order_acquire) &&
+               icon_texture_->width > 0 && icon_texture_->height > 0) {
+                const float iw = static_cast<float>(icon_texture_->width);
+                const float ih = static_cast<float>(icon_texture_->height);
+                const float fit = std::min(icon_box / iw, icon_box / ih);
+                const float dw = iw * fit * c.scale;
+                const float dh = ih * fit * c.scale;
+                const float fw = static_cast<float>(renderer.frame_size.width);
+                const float fh = static_cast<float>(renderer.frame_size.height);
+                const float dx = c.ox + left_cx * c.scale - dw * 0.5F;
+                const float dy = c.oy + icon_cy * c.scale - dh * 0.5F;
+                renderer.draw_image(auroreengine::rhi::texture_ref(*icon_texture_),
+                                    dx / fw, dy / fh, dw / fh, dh / fh,
+                                    {1.0F, 1.0F, 1.0F, content_alpha});
+            }
+            if(show_user_diamond_) {
+                c.shape(left_cx - 88.0F, icon_cy - 10.0F, 20.0F, 20.0F, {1, 1, 1, 0.85F * content_alpha}, 4.0F, 1.5F, 0.45F);
+            }
+            if(!target_label_.empty()) {
+                dialog_chrome::dialog_shadowed_text(c, target_label_, left_cx, 668.0F, 24.0F, content_alpha, 0.0F, true);
+            }
+            const float right_x = 1040.0F;
+            const float body_h = static_cast<float>(body_lines.size()) * body_pitch;
+            const float top_y = 510.0F - body_h * 0.5F;
+            line_count = body_lines.size();
+            visible_lines = line_count;
+            for(std::size_t i = 0; i < body_lines.size(); ++i) {
+                dialog_chrome::dialog_shadowed_text(c, body_lines[i], right_x, top_y + i * body_pitch, 24.0F, content_alpha, 0.0F, false);
+            }
+            if(!choices.empty()) {
+                dialog_chrome::text_choice_row(c, renderer, right_x + 210.0F, top_y + body_h + 64.0F, choices, selected, press, content_alpha);
+            }
         } else if(has_icon) {
             // Reusable PS3 app/package installer layout: icon on the left,
             // left-aligned shadowed description on the right, choices centred below.

@@ -61,6 +61,41 @@ choice_overlay::choice_overlay(std::vector<std::string> choices, unsigned int se
 }
 
 result choice_overlay::on_action(action action) {
+    if(sub_open_) {
+        auto it = sub_menus_.find(sub_parent_);
+        if(it == sub_menus_.end() || it->second.items.empty()) {
+            sub_open_ = false;
+        } else {
+            auto& sub = it->second;
+            switch(action) {
+                case action::left:
+                case action::cancel:
+                    sub_open_ = false;
+                    sub_toggled_time_ = std::chrono::steady_clock::now();
+                    return result::success | result::back_sound;
+                case action::options:
+                    if(close_on_options) {
+                        if(cancel_callback) cancel_callback();
+                        return result::close | result::back_sound;
+                    }
+                    return result::success | result::error_rumble;
+                case action::up:
+                    if(sub_selection_ == 0) return result::success | result::error_rumble;
+                    --sub_selection_;
+                    return result::success | result::ok_sound;
+                case action::down:
+                    if(sub_selection_ + 1 >= sub.items.size()) return result::success | result::error_rumble;
+                    ++sub_selection_;
+                    return result::success | result::ok_sound;
+                case action::ok:
+                    sub.selected = sub_selection_;
+                    if(sub.on_select) sub.on_select(sub_selection_);
+                    return result::close | result::confirm_sound;
+                default:
+                    return result::success;
+            }
+        }
+    }
     switch(action) {
         case action::options:
             if(!close_on_options) {
@@ -72,9 +107,26 @@ result choice_overlay::on_action(action action) {
                 cancel_callback();
             }
             return result::close | result::back_sound;
+        case action::right:
+            if(auto it = sub_menus_.find(selection_index); it != sub_menus_.end() && !it->second.items.empty() && !disabled_items_.contains(selection_index)) {
+                sub_open_ = true;
+                sub_parent_ = selection_index;
+                sub_selection_ = std::min<unsigned int>(it->second.selected, static_cast<unsigned int>(it->second.items.size() - 1));
+                sub_toggled_time_ = std::chrono::steady_clock::now();
+                return result::success | result::ok_sound;
+            }
+            if(selected_total_lines>selected_page_lines)text_scroll_line=std::min(text_scroll_line+selected_page_lines,selected_total_lines-selected_page_lines);
+            return result::success;
         case action::ok:
-            if(choices.empty()) {
+            if(choices.empty() || disabled_items_.contains(selection_index)) {
                 return result::success | result::error_rumble;
+            }
+            if(auto it = sub_menus_.find(selection_index); it != sub_menus_.end() && !it->second.items.empty()) {
+                sub_open_ = true;
+                sub_parent_ = selection_index;
+                sub_selection_ = std::min<unsigned int>(it->second.selected, static_cast<unsigned int>(it->second.items.size() - 1));
+                sub_toggled_time_ = std::chrono::steady_clock::now();
+                return result::success | result::ok_sound;
             }
             if(confirm_callback) {
                 confirm_callback(selection_index);
@@ -82,9 +134,6 @@ result choice_overlay::on_action(action action) {
             return result::close | result::confirm_sound;
         case action::left:
             text_scroll_line=text_scroll_line>selected_page_lines?text_scroll_line-selected_page_lines:0;
-            return result::success;
-        case action::right:
-            if(selected_total_lines>selected_page_lines)text_scroll_line=std::min(text_scroll_line+selected_page_lines,selected_total_lines-selected_page_lines);
             return result::success;
         case action::up:
             return select_relative(action::up) ? result::success | result::ok_sound : result::success | result::error_rumble;
@@ -151,7 +200,18 @@ void choice_overlay::render(auroreengine::gui_renderer& renderer, class shell* x
     const xmb_canvas panel_canvas(renderer);
     const float frame_width = static_cast<float>(renderer.frame_size.width);
     const auto canvas_x = [&](float logical) { return (panel_canvas.ox + logical * panel_canvas.scale) / frame_width; };
-    const float x_shift = (1.0F - open_alpha) * 12.0F * panel_canvas.scale / frame_width;
+    // Smooth cascade slide when a 2nd-tier sub-panel opens (Images 2-3, 6-9).
+    float sub_progress = 0.0F;
+    if(sub_toggled_time_.time_since_epoch().count() > 0) {
+        const double sub_elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - sub_toggled_time_).count();
+        const float p = static_cast<float>(std::clamp(sub_elapsed / 0.18, 0.0, 1.0));
+        const float eased = p * p * (3.0F - 2.0F * p);
+        sub_progress = sub_open_ ? eased : (1.0F - eased);
+    } else if(sub_open_) {
+        sub_progress = 1.0F;
+    }
+    const float cascade_shift_px = sub_progress * 320.0F;
+    const float x_shift = ((1.0F - open_alpha) * 12.0F - cascade_shift_px) * panel_canvas.scale / frame_width;
     constexpr float panel_native_alpha_scale = 0.92F;
     const float panel_left = canvas_x(1322.0F);
     const float panel_right = canvas_x(1700.0F);
@@ -225,8 +285,9 @@ void choice_overlay::render(auroreengine::gui_renderer& renderer, class shell* x
             wrapped_choices.push_back(std::move(lines));
         }
     }
-    const float x=1340+(1-open_alpha)*12;
-    float top=first_baseline-metrics.x;
+    const float x=1340+(1-open_alpha)*12 - cascade_shift_px;
+    const bool has_split = group_split_ > 0 && group_split_ < choices.size();
+    float top = has_split ? (330.0F - metrics.x) : (first_baseline - metrics.x);
     if(!top_action.empty()) {
         auto labels=dialog_text::wrap(top_action,available_width*canvas.scale,[&](auto v){return renderer.text_width_pixels(v,pixels);});
         if(labels.size()>2){labels.resize(2);labels.back()=dialog_text::ellipsize(labels.back()+"…",available_width*canvas.scale,[&](auto v){return renderer.text_width_pixels(v,pixels);});}
@@ -240,14 +301,21 @@ void choice_overlay::render(auroreengine::gui_renderer& renderer, class shell* x
     selected_page_lines=dialog_text::line_capacity(viewport,pitch,line_height);
     selected_total_lines=wrapped_choices.empty()?0:wrapped_choices[selection_index].size();
     text_scroll_line=std::min(text_scroll_line,selected_total_lines>selected_page_lines?selected_total_lines-selected_page_lines:0);
-    renderer.set_clip((canvas.ox+1334*canvas.scale)/renderer.frame_size.width,
+    renderer.set_clip((canvas.ox+(1334-cascade_shift_px)*canvas.scale)/renderer.frame_size.width,
         (canvas.oy+top*canvas.scale)/renderer.frame_size.height,
         363*canvas.scale/renderer.frame_size.width,viewport*canvas.scale/renderer.frame_size.height);
     float y=top+metrics.x;
+    float sub_anchor_y = first_baseline;
     for(std::size_t i=window.first;i<window.last;++i) {
+        if(has_split && i == group_split_) {
+            y = std::max(y + 120.0F * ui, 560.0F);
+        }
+        if(i == sub_parent_) sub_anchor_y = y;
         const double focus=1-std::clamp(std::abs(static_cast<double>(i)-selected),0.0,1.0);
         const float eased=static_cast<float>(focus*focus*(3-2*focus));
-        const bool focused=i==selection_index;
+        const bool focused=(i==selection_index) && !sub_open_;
+        const bool disabled = disabled_items_.contains(i);
+        const float dim = disabled ? 0.36F : (sub_open_ && i != sub_parent_ ? 0.55F : 1.0F);
         if(!swatches.empty()&&!focused&&i<swatches.size()) {
             canvas.rect(x,y-metrics.x,27,27,{swatches[i],open_alpha});
         } else {
@@ -255,7 +323,17 @@ void choice_overlay::render(auroreengine::gui_renderer& renderer, class shell* x
             const auto& lines=wrapped_choices[i];
             const auto count=std::min(lines.size()-start,selected_page_lines);
             for(std::size_t line=0;line<count;++line)
-                canvas.text(lines[start+line],x,y+line*pitch,24+4*eased,{1,1,1,(0.84F+0.16F*eased)*open_alpha},focused?xmb_canvas::pulse():0);
+                canvas.text(lines[start+line],x,y+line*pitch,24+4*eased,{1,1,1,(0.84F+0.16F*eased)*open_alpha*dim},focused&&!disabled?xmb_canvas::pulse():0);
+            if(auto bit = item_badges_.find(i); bit != item_badges_.end() && !bit->second.empty()) {
+                const float lw = renderer.text_width_pixels(lines[0], (24+4*eased)*canvas.scale*ui) / canvas.scale;
+                const float bx = x + lw + 12.0F;
+                const float bw = renderer.text_width_pixels(bit->second, 17.0F*canvas.scale*ui) / canvas.scale + 12.0F;
+                canvas.shape(bx, y - 20.0F, bw, 23.0F, {1, 1, 1, 0.16F * open_alpha * dim}, 3.0F, 1.0F, 0.25F);
+                canvas.text(bit->second, bx + bw * 0.5F, y - 2.0F, 17.0F, {1, 1, 1, 0.88F * open_alpha * dim}, 0.0F, true);
+            }
+            if(sub_menus_.contains(i)) {
+                canvas.text("▸", x + 312.0F, y, 22.0F, {1, 1, 1, (focused ? 0.96F : 0.70F) * open_alpha * dim});
+            }
         }
         y+=row_heights[i];
     }
@@ -263,6 +341,28 @@ void choice_overlay::render(auroreengine::gui_renderer& renderer, class shell* x
     if(window.first)canvas.text("▲",x,top-12*ui,20,{1,1,1,open_alpha});
     if(window.last<choices.size())canvas.text("▼",x,1034,20,{1,1,1,open_alpha});
     if(selected_total_lines>selected_page_lines)canvas.text("← More text →",x,1064,16,{1,1,1,open_alpha});
+
+    // Cascading 2nd-tier frosted glass sub-panel (Images 2-3, 6-9).
+    if(sub_progress > 0.001F) {
+        if(auto sit = sub_menus_.find(sub_parent_); sit != sub_menus_.end() && !sit->second.items.empty()) {
+            const float sub_left = 1322.0F + (1.0F - sub_progress) * 48.0F;
+            const float sub_right = 1700.0F + (1.0F - sub_progress) * 48.0F;
+            const float sub_alpha = open_alpha * sub_progress;
+            app::dialog_chrome::frosted_side_panel(renderer, panel_canvas, sub_left, sub_right, sub_alpha, tint);
+            // Small white ◂ pointer on the seam aimed at the active parent row.
+            canvas.text("◂", sub_left - 22.0F, sub_anchor_y, 20.0F, {1, 1, 1, 0.92F * sub_alpha});
+            const auto& sitems = sit->second.items;
+            const float sub_x = sub_left + 20.0F;
+            float sy = std::clamp(sub_anchor_y - static_cast<float>(sub_selection_) * pitch, 240.0F, 560.0F);
+            for(std::size_t j = 0; j < sitems.size(); ++j) {
+                const bool sfocus = (j == sub_selection_);
+                canvas.text(sitems[j], sub_x, sy + static_cast<float>(j) * pitch,
+                            sfocus ? 28.0F : 24.0F,
+                            {1, 1, 1, (sfocus ? 1.0F : 0.78F) * sub_alpha},
+                            sfocus ? xmb_canvas::pulse() : 0.0F);
+            }
+        }
+    }
 }
 
 }

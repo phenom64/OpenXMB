@@ -25,6 +25,7 @@ module;
 
 #include <chrono>
 #include <functional>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,8 +47,24 @@ export class choice_overlay : public component, public action_receiver {
             std::function<void()> cancel_callback = [](){},
             std::function<void(unsigned int)> preview_callback = [](unsigned int){}
         );
+        struct sub_menu {
+            std::vector<std::string> items;
+            unsigned int selected = 0;
+            std::function<void(unsigned int)> on_select;
+        };
         // Optional colour swatches to display next to each choice (same length as choices or empty)
         void set_colour_swatches(const std::vector<glm::vec3>& cols) { swatches = cols; }
+        // Splits choices into an upper view-control group [0..split_index) and
+        // lower item-action group [split_index..N), matching PS3 Game/MemCard Options.
+        void set_group_split(std::size_t split_index) { group_split_ = split_index; }
+        // Attaches a cascading 2nd-tier glass sub-panel to row `index`.
+        void set_sub_menu(std::size_t index, sub_menu sub) { sub_menus_[index] = std::move(sub); }
+        void set_item_disabled(std::size_t index, bool disabled) {
+            if(disabled) disabled_items_[index] = true; else disabled_items_.erase(index);
+        }
+        void set_item_badge(std::size_t index, std::string badge) {
+            if(badge.empty()) item_badges_.erase(index); else item_badges_[index] = std::move(badge);
+        }
         // Baseline of the first option row in 1080p design units: 518 matches
         // Settings > Colour; the Users options list sat lower, at 559.
         void set_first_baseline(float y) { first_baseline = y; }
@@ -95,6 +112,14 @@ export class choice_overlay : public component, public action_receiver {
         float top_action_y = 390.0F / 1080.0F;
         float first_baseline = 518.0F;
         bool close_on_options = false;
+        std::size_t group_split_ = 0;
+        std::map<std::size_t, sub_menu> sub_menus_;
+        std::map<std::size_t, bool> disabled_items_;
+        std::map<std::size_t, std::string> item_badges_;
+        bool sub_open_ = false;
+        std::size_t sub_parent_ = 0;
+        unsigned int sub_selection_ = 0;
+        steady_time_point sub_toggled_time_{};
 };
 
 }

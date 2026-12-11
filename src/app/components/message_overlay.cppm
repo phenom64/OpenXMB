@@ -58,6 +58,13 @@ export class message_overlay : public component, public action_receiver {
         // Turns the message into the reusable PS3 app/component installer prompt:
         // icon displayed on the left, wrapped description on the right, choices below.
         void set_icon(std::filesystem::path icon_path);
+        // Turns the message into the PS3 two-column delete/action confirmation
+        // (Earlier Image 11 & 025622): icon + target label anchored in left column,
+        // warning + Yes/No directly beneath warning in right column.
+        void set_two_column_target(std::filesystem::path icon_path, std::string target_label,
+                                   bool show_user_diamond = false);
+        void set_header_title(std::string header) { header_title_ = std::move(header); }
+        void set_bottom_hint(std::string hint) { bottom_hint_ = std::move(hint); }
         void set_selected(unsigned int index);
         // Make message overlays opaque so underlying UI is hidden while active
         [[nodiscard]] bool is_opaque() const override { return true; }
@@ -87,6 +94,11 @@ export class message_overlay : public component, public action_receiver {
         std::unique_ptr<auroreengine::texture> icon_texture_;
         std::future<void> icon_ready_;
         bool icon_requested_ = false;
+        bool two_column_target_ = false;
+        std::string target_label_;
+        bool show_user_diamond_ = false;
+        std::string header_title_;
+        std::string bottom_hint_;
 
         // Focused button index; field_focused takes precedence when a field exists.
         unsigned int selected = 0;
