@@ -28,8 +28,12 @@ module;
 #include <vector>
 
 export module openxmb.app:integration_center;
+import :choice_overlay;
 import :component;
+import :dialog_chrome;
+import :info_table_overlay;
 import :main;
+import :message_overlay;
 import :text_entry;
 import :xmb_presentation;
 import auroreengine;
@@ -122,6 +126,7 @@ public:
                 browser_.native_process.reset();
             }
         }
+        if (browser_close_requested_) return result::close | result::back_sound;
         return result::success;
     }
     result on_event(const app::event& event) override {
@@ -130,7 +135,6 @@ public:
         // A remapped Options action owns the event before any raw key/button
         // handling. Tab must open the shell menu rather than advance page focus.
         if(section_=="browser"&&event.action==action::options&&!browser_editing_) return on_action(action::options);
-        if(browser_options_open_) return browser_options_action(event.action);
         if (browser_controlling_) {
             if (const auto* axis = event.get<app::events::joystick_axis>()) {
                 if (axis->index == app::events::logical_joystick_index::left) { pointer_axis_x_ = axis->x; pointer_axis_y_ = axis->y; }
@@ -140,8 +144,18 @@ public:
             if (const auto* button = event.get<app::events::controller_button_down>()) {
                 using Button = app::events::logical_controller_button;
                 using Control = openxmb::integrations::BrowserControl;
-                if (button->button == Button::leftshoulder) return send_control(Control::reverse_tab);
-                if (button->button == Button::rightshoulder) return send_control(Control::confirm);
+                if (button->button == Button::leftshoulder) {
+                    if (browser_.embedded_view) { static_cast<void>(openxmb::integrations::browser_view_command(browser_, "back")); return result::success | result::ok_sound; }
+                    return send_control(Control::back);
+                }
+                if (button->button == Button::rightshoulder) {
+                    if (browser_.embedded_view) { static_cast<void>(openxmb::integrations::browser_view_command(browser_, "forward")); return result::success | result::ok_sound; }
+                    return send_control(Control::forward);
+                }
+                if (button->button == Button::rightstick) {
+                    cycle_browser_zoom();
+                    return result::success | result::ok_sound;
+                }
                 if (button->button == Button::start) { browser_text(true); return result::success; }
                 if (button->button == Button::back) return send_control(Control::context_click);
                 if (button->button == Button::a) { if (primary_down_) return result::success; primary_down_ = true; }
@@ -154,7 +168,6 @@ public:
     }
     result on_action(action selected_action) override {
         if(section_=="browser"&&selected_action==action::options&&!browser_editing_) {toggle_browser_options();return result::success;}
-        if(browser_options_open_) return browser_options_action(selected_action);
         if(section_=="browser"&&!browser_controlling_&&(selected_action==action::options||selected_action==action::ok)) {
             if(selected_action==action::options) {
                 if(browser_.process_id>0) browser_text(true);
@@ -179,7 +192,10 @@ public:
             using Control = openxmb::integrations::BrowserControl;
             switch (selected_action) {
             case action::cancel: {
-                if(browser_.embedded_view) {static_cast<void>(openxmb::integrations::close_browser(browser_));return result::close|result::back_sound;}
+                if(browser_.embedded_view) {
+                    confirm_close_browser();
+                    return result::success;
+                }
                 const auto returned = openxmb::integrations::browser_input(browser_, {Control::return_to_shell});
                 message_ = returned.message; browser_controlling_ = false; pointer_axis_x_ = pointer_axis_y_ = scroll_axis_ = 0;
                 return result::success;
@@ -194,6 +210,7 @@ public:
             }
         }
         if (selected_action == action::cancel) return result::close | result::back_sound;
+        if (browser_close_requested_) return result::close | result::back_sound;
         return result::success;
     }
     void render(auroreengine::gui_renderer& renderer, app::shell* shell) override {
@@ -204,18 +221,17 @@ public:
             // still image of the page where it was so the page stays visible.
             if(snapshot_ready_&&snapshot_texture_&&snapshot_texture_->loaded.load(std::memory_order_acquire)&&browser_freeze_.showing(std::chrono::steady_clock::now()))
                 c.image(*snapshot_texture_,40,76,1840,928);
-            c.rect(0,0,1920,74,{0,0,0,0.22F});c.rect(0,74,1920,2,{1,1,1,0.42F});
-            c.rect(0,1004,1920,76,{1,1,1,0.12F});c.rect(0,1004,1920,2,{1,1,1,0.5F});
-            browser_icons_.draw(c,"theme/icon_browser",53,38,42,0.85F);
-            const auto title=page_.title.empty()?std::string("Internet Browser"):page_.title.substr(0,55);
-            c.text(title,92,33,22,{1,1,1,0.92F});
-            c.text(page_.url.empty()?preferences_.browser_url:page_.url.substr(0,125),92,63,20,{1,1,1,0.72F});
-            if(page_.loading) c.text("◌",1815,48,32,{1,1,1,0.85F},app::xmb_canvas::pulse());
+            c.rect(0,0,1920,74,{0,0,0,0.52F});c.rect(0,74,1920,1,{1,1,1,0.55F});
+            c.rect(0,1004,1920,76,{0.06F,0.06F,0.08F,0.62F});c.rect(0,1004,1920,1,{1,1,1,0.55F});
+            browser_icons_.draw(c,"theme/icon_browser",53,38,42,0.90F);
+            const auto title=page_.title.empty()?std::string("Internet Browser"):page_.title.substr(0,64);
+            app::dialog_chrome::dialog_shadowed_text(c,title,92,33,22,0.95F,0.0F,false);
+            app::dialog_chrome::dialog_shadowed_text(c,page_.url.empty()?preferences_.browser_url:page_.url.substr(0,132),92,63,19,0.74F,0.0F,false);
+            if(page_.loading) app::dialog_chrome::radar_spinner(c,1846.0F,37.0F,16.0F,app::xmb_canvas::animation_seconds(),0.92F);
             const auto footer=!page_.error.empty()?page_.error:!page_.status.empty()?page_.status:page_.hover;
-            c.text(footer.substr(0,140),70,1030,22,{1,1,1,0.8F});
-            render_controller_buttons(shell,renderer,0.72F,0.965F,std::array{
-                std::pair{action::options,std::string_view{"Options"}},std::pair{action::cancel,std::string_view{browser_options_open_?"Close menu":"Return"}}});
-            if(browser_options_open_) render_browser_options(c);
+            app::dialog_chrome::dialog_shadowed_text(c,footer.substr(0,140),70,1048,21,0.85F,0.0F,false);
+            render_controller_buttons(shell,renderer,0.74F,0.965F,std::array{
+                std::pair{action::options,std::string_view{"Options"}},std::pair{action::cancel,std::string_view{"Exit"}}});
             if(browser_info_) {
                 c.gradient(24,76,386,928,{0.06F,0.06F,0.06F,0.88F},{0.02F,0.02F,0.02F,0.94F});
                 c.rect(410,76,1,928,{1,1,1,0.3F});
@@ -233,20 +249,174 @@ public:
     }
     bool is_opaque() const override { return true; }
 private:
+    void cycle_browser_zoom() {
+        const double cur = std::strtod(browser_preference("browser.zoom", "1.0").c_str(), nullptr);
+        const char* next = cur < 1.15 ? "1.25" : cur < 1.4 ? "1.5" : "1.0";
+        config::CONFIG.preferences["browser.zoom"] = next;
+        config::CONFIG.save_config();
+        browser_settings_signature_.clear();
+        sync_browser_settings();
+        message_ = std::string("Zoom: ") + std::to_string(static_cast<int>(std::strtod(next, nullptr) * 100.0)) + "%";
+    }
+    void confirm_close_browser() {
+        if (!shell_ || browser_editing_) return;
+        browser_editing_ = true;
+        browser_controlling_ = false;
+        pointer_axis_x_ = pointer_axis_y_ = scroll_axis_ = 0;
+        with_frozen_page([this] {
+            shell_->emplace_overlay<app::message_overlay>(
+                "",
+                "Do you want to close the browser?",
+                std::vector<std::string>{"Yes", "No"},
+                [this](unsigned idx) {
+                    browser_editing_ = false;
+                    if (idx == 0) {
+                        static_cast<void>(openxmb::integrations::close_browser(browser_));
+                        browser_close_requested_ = true;
+                    } else {
+                        browser_controlling_ = browser_.process_id > 0;
+                        if (browser_.embedded_view) static_cast<void>(openxmb::integrations::browser_view_command(browser_, "show"));
+                    }
+                },
+                true,
+                [this] {
+                    browser_editing_ = false;
+                    browser_controlling_ = browser_.process_id > 0;
+                    if (browser_.embedded_view) static_cast<void>(openxmb::integrations::browser_view_command(browser_, "show"));
+                });
+        });
+    }
     void toggle_browser_options() {
-        if(browser_options_open_) {close_browser_options();return;}
-        browser_options_open_=true;browser_option_=0;browser_controlling_=false;
-        pointer_axis_x_=pointer_axis_y_=scroll_axis_=0;
-        if(browser_.embedded_view) {
+        if (!shell_) return;
+        if (browser_options_open_) { close_browser_options(); return; }
+        browser_options_open_ = true;
+        browser_controlling_ = false;
+        pointer_axis_x_ = pointer_axis_y_ = scroll_axis_ = 0;
+        if (browser_.embedded_view) {
 #ifdef OPENXMB_RICH_BROWSER
             dismiss_browser_edit_request();
-            static_cast<void>(openxmb::integrations::browser_view_command(browser_,"menu"));
+            static_cast<void>(openxmb::integrations::browser_view_command(browser_, "menu"));
 #endif
-            // The wide 1840x928 native WebView paints above the Vulkan swapchain,
-            // so freeze the page into a Vulkan snapshot and hide the native surface
-            // while the XMB Options drawer is open on all platforms.
-            with_frozen_page({});
         }
+        with_frozen_page([this] {
+            using namespace openxmb::integrations;
+            std::vector<std::string> labels{
+                "Back", "Forward", "Refresh", "Home", "View", "Tools", "File", "Address Entry", "Exit"
+            };
+            auto resume_surface = [this] {
+                browser_options_open_ = false;
+                if (!browser_editing_ && !browser_info_ && !browser_close_requested_) {
+                    browser_controlling_ = browser_.process_id > 0;
+                    if (browser_.embedded_view) static_cast<void>(browser_view_command(browser_, "show"));
+                }
+            };
+            auto* menu = shell_->emplace_overlay<app::choice_overlay>(
+                std::move(labels), 0u,
+                [this, resume_surface](unsigned idx) {
+                    browser_options_open_ = false;
+                    if (idx == 0) { message_ = browser_view_command(browser_, "back").message; resume_surface(); }
+                    else if (idx == 1) { message_ = browser_view_command(browser_, "forward").message; resume_surface(); }
+                    else if (idx == 2) { message_ = browser_view_command(browser_, "reload").message; resume_surface(); }
+                    else if (idx == 3) { message_ = browser_view_command(browser_, "navigate", browser_preference("browser.homepage", "https://duckduckgo.com")).message; resume_surface(); }
+                    else if (idx == 7) { browser_text(true); }
+                    else if (idx == 8) { confirm_close_browser(); }
+                    else { resume_surface(); }
+                },
+                resume_surface);
+            menu->set_close_on_options(true);
+            menu->set_first_baseline(276.0F);
+#ifdef OPENXMB_RICH_BROWSER
+            if (!page_.back) menu->set_item_disabled(0, true);
+            if (!page_.forward) menu->set_item_disabled(1, true);
+#endif
+            menu->set_item_badge(0, "L1");
+            menu->set_item_badge(1, "R1");
+            menu->set_item_badge(7, "START");
+            menu->set_item_badge(8, "○");
+
+            // Cascading View sub-panel (Image 6)
+            menu->set_sub_menu(4, app::choice_overlay::sub_menu{
+                .items = {"Zoom In (+25%)", "Zoom Out (-25%)", "Reset Zoom (100%)", "Toggle On-Screen Keyboard"},
+                .selected = 0,
+                .on_select = [this, resume_surface](unsigned sidx) {
+                    browser_options_open_ = false;
+                    const double cur = std::strtod(browser_preference("browser.zoom", "1.0").c_str(), nullptr);
+                    if (sidx == 0 || sidx == 1 || sidx == 2) {
+                        const double next = sidx == 2 ? 1.0 : std::clamp(cur + (sidx == 0 ? 0.25 : -0.25), 0.5, 2.5);
+                        config::CONFIG.preferences["browser.zoom"] = std::to_string(next);
+                        config::CONFIG.save_config();
+                        browser_settings_signature_.clear();
+                        sync_browser_settings();
+                    } else if (sidx == 3) {
+                        const bool osk = browser_preference("input.osk", "On") == "On";
+                        config::CONFIG.preferences["input.osk"] = osk ? "Off" : "On";
+                        config::CONFIG.save_config();
+                        browser_settings_signature_.clear();
+                        sync_browser_settings();
+                    }
+                    resume_surface();
+                }
+            });
+
+            // Cascading Tools sub-panel (Image 7)
+            menu->set_sub_menu(5, app::choice_overlay::sub_menu{
+                .items = {"Internet Search", "Set Current Page as Homepage", "Delete Cookies & Cache", "Enter Text"},
+                .selected = 0,
+                .on_select = [this, resume_surface](unsigned sidx) {
+                    browser_options_open_ = false;
+                    if (sidx == 0) {
+                        browser_editing_ = true; browser_controlling_ = false;
+                        shell_->emplace_overlay<app::text_entry_overlay>("Internet Search", std::string{},
+                            [this](std::string query) {
+                                const auto url = browser_address_url(query, browser_preference("browser.search", "DuckDuckGo"));
+                                const auto sent = browser_view_command(browser_, "navigate", url); message_ = sent.message;
+                                if (!sent) static_cast<void>(browser_view_command(browser_, "show"));
+                                browser_editing_ = false; browser_controlling_ = true;
+                            },
+                            [this] { static_cast<void>(browser_view_command(browser_, "show")); browser_editing_ = false; browser_controlling_ = true; });
+                    } else if (sidx == 1) {
+                        if (!page_.url.empty() && validate_browser_url(page_.url)) {
+                            config::CONFIG.preferences["browser.homepage"] = page_.url;
+                            config::CONFIG.save_config();
+                            message_ = "Homepage updated.";
+                        }
+                        resume_surface();
+                    } else if (sidx == 2) {
+                        const auto token = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+                        config::CONFIG.preferences["browser.clear_site_data"] = token;
+                        config::CONFIG.save_config();
+                        sync_browser_settings();
+                        resume_surface();
+                    } else if (sidx == 3) {
+                        browser_text(false);
+                    }
+                }
+            });
+
+            // Cascading File sub-panel (Images 8-9)
+            menu->set_sub_menu(6, app::choice_overlay::sub_menu{
+                .items = {"Address Entry", "Page Information", "Refresh Page"},
+                .selected = 0,
+                .on_select = [this, resume_surface](unsigned sidx) {
+                    browser_options_open_ = false;
+                    if (sidx == 0) {
+                        browser_text(true);
+                    } else if (sidx == 1) {
+                        std::vector<app::info_table_overlay::Row> rows{
+                            {"Title", page_.title.empty() ? "Internet Browser" : page_.title},
+                            {"Address", page_.url.empty() ? preferences_.browser_url : page_.url},
+                            {"Zoom", browser_preference("browser.zoom", "1.0") + "x"},
+                            {"Status", page_.loading ? "Loading page..." : "Loaded"},
+                        };
+                        shell_->emplace_overlay<app::info_table_overlay>("Page Information", std::move(rows));
+                        resume_surface();
+                    } else {
+                        message_ = browser_view_command(browser_, "reload").message;
+                        resume_surface();
+                    }
+                }
+            });
+        });
     }
     void close_browser_options(bool resume=true) {
         browser_options_open_=false;
@@ -286,6 +456,7 @@ private:
                 },[this] {static_cast<void>(browser_view_command(browser_,"show"));browser_editing_=false;browser_controlling_=true;});
             });
         } else if(option==8) {static_cast<void>(close_browser(browser_));return result::close;}
+        if (browser_close_requested_) return result::close | result::back_sound;
         return result::success;
     }
     void render_browser_options(const app::xmb_canvas& c) {
@@ -333,6 +504,7 @@ private:
     result send_control(openxmb::integrations::BrowserControl control, double scroll = 0) {
         const auto sent = openxmb::integrations::browser_input(browser_, {control, pointer_x_, scroll, {}});
         if (!sent) message_ = sent.message;
+        if (browser_close_requested_) return result::close | result::back_sound;
         return result::success;
     }
     void browser_editable() {
@@ -487,7 +659,7 @@ private:
     openxmb::integrations::Preferences preferences_;
     openxmb::integrations::BrowserSession browser_;
     app::shell* shell_{};
-    bool browser_controlling_{},background_input_{},primary_down_{},browser_started_{},browser_editing_{},previous_blur_{},browser_blur_saved_{},browser_options_open_{},browser_info_{};
+    bool browser_controlling_{},background_input_{},primary_down_{},browser_started_{},browser_editing_{},previous_blur_{},browser_blur_saved_{},browser_options_open_{},browser_info_{},browser_close_requested_{};
     std::size_t browser_option_{};
     std::uint64_t browser_edit_token_{};
     app::media_icons browser_icons_;
