@@ -842,25 +842,16 @@ std::vector<fs::path> ppsspp_game_roots(const fs::path& selected_executable) {
   const auto add_root = [&](const fs::path& p) {
     std::error_code ec;
     if (!fs::is_directory(p, ec) || ec) return;
+    // Never recursively crawl an entire emulator installation or OS Documents folder.
+    if (fs::is_regular_file(p / "PPSSPPWindows64.exe", ec) || fs::is_regular_file(p / "PPSSPPSDL", ec)) return;
     if (seen.insert(path_identity(p)).second) roots.push_back(p);
   };
   for (const auto& dir : ppsspp_data_directories(selected_executable)) {
     add_root(dir / "PSP/GAME");
     add_root(dir / "ISO");
-    const auto ini = dir / "PSP/SYSTEM/ppsspp.ini";
-    std::ifstream in(ini);
-    std::string line;
-    while (std::getline(in, line)) {
-      if (line.starts_with("CurrentDirectory = ")) {
-        auto val = line.substr(19);
-        while (!val.empty() && (val.back() == '\r' || val.back() == '\n' || val.back() == ' ')) val.pop_back();
-        if (!val.empty()) add_root(fs::u8path(val));
-      }
-    }
   }
 #ifdef _WIN32
   if (const auto value = environment_path("USERPROFILE")) add_root(*value / "Emulation/PSP");
-  add_root("D:/Emulation/PSP");
 #else
   if (const auto value = environment_path("HOME")) add_root(*value / "Emulation/PSP");
 #endif
