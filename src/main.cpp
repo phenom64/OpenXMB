@@ -87,6 +87,49 @@ void startup_trace(const char* phase)
     }
 }
 
+bool should_show_error_dialog()
+{
+    auto env_set = [](const char* name) {
+        const char* value = std::getenv(name);
+        return value && *value && std::string_view(value) != "0";
+    };
+    if(env_set("OPENXMB_NO_ERROR_DIALOG") || env_set("CI")) {
+        return false;
+    }
+    if(const char* driver = std::getenv("SDL_VIDEODRIVER")) {
+        std::string_view sv(driver);
+        if(sv == "dummy" || sv == "offscreen") {
+            return false;
+        }
+    }
+    return true;
+}
+
+void report_fatal_error(std::string_view detail)
+{
+    std::fprintf(stderr, "OpenXMB startup or rendering failed: %.*s\n",
+                 static_cast<int>(detail.size()), detail.data());
+    std::fflush(stderr);
+    try {
+        spdlog::critical("OpenXMB startup or rendering failed: {}", detail);
+        if(auto logger = spdlog::default_logger()) {
+            logger->flush();
+        }
+    } catch(...) {
+    }
+    if(should_show_error_dialog()) {
+        std::string message = "OpenXMB failed to start or encountered a fatal rendering error.\n\n";
+        message.append(detail);
+#ifdef _WIN32
+        try {
+            message += "\n\nLog file:\n" + (openxmb::desktop::log_directory() / "openxmb.log").string();
+        } catch(...) {
+        }
+#endif
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenXMB Error", message.c_str(), nullptr);
+    }
+}
+
 void set_environment(const char* name, const std::string& value)
 {
 #ifdef _WIN32
@@ -647,9 +690,9 @@ int main(int argc, char *argv[]) try {
 
     return 0;
 } catch(const std::exception& error) {
-    std::fprintf(stderr, "OpenXMB startup or rendering failed: %s\n", error.what());
+    report_fatal_error(error.what());
     return 1;
 } catch(...) {
-    std::fputs("OpenXMB startup or rendering failed with an unknown exception\n", stderr);
+    report_fatal_error("Unknown fatal exception");
     return 1;
 }

@@ -1,6 +1,6 @@
 {
   "name": "openxmb",
-  "version-string": "0.4.1-beta.4.1",
+  "version-string": "0.4.2-beta.4.2",
   "dependencies": [
     {
       "name": "sdl2",
