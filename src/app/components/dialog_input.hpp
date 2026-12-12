@@ -193,6 +193,10 @@ struct TextEntry {
         if(code==229){right_shift=true;feedback(code,4,3);return Outcome::handled;}
         if(code==57){if(first)caps=!caps;feedback(code,4,3);return Outcome::handled;}
         if(code==43) {if(first&&!candidates().empty()){prediction_focused=!prediction_focused;prediction_index=0;}return Outcome::handled;}
+        if(primary_shortcut_modifier()&&!alt_modifier()) {
+            if(code==6) {if(first){feedback(code,5,10);return Outcome::copy;}return Outcome::handled;}
+            if(code==25) {if(first){feedback(code,5,11);return Outcome::paste;}return Outcome::handled;}
+        }
         if(shortcut_modifier())return Outcome::handled;
         const auto ch=physical_character(code);
         if(ch) {
@@ -275,9 +279,16 @@ private:
             delete_forward_=forward;delete_from_confirm_=false;
         }
     }
-    bool shortcut_modifier() const {
-        for(const auto code:{224u,226u,227u,228u,230u,231u})if(feedback_[code].held)return true;
+    bool primary_shortcut_modifier() const {
+        for(const auto code:{224u,227u,228u,231u})if(feedback_[code].held)return true;
         return false;
+    }
+    bool alt_modifier() const {
+        for(const auto code:{226u,230u})if(feedback_[code].held)return true;
+        return false;
+    }
+    bool shortcut_modifier() const {
+        return primary_shortcut_modifier()||alt_modifier();
     }
     char physical_character(unsigned code) const {
         if(code>=4&&code<=29)return static_cast<char>((upper()?'A':'a')+code-4);

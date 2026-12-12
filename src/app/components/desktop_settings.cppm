@@ -337,6 +337,10 @@ export std::string value(const std::string& key,shell* host=nullptr) {
 }
 export std::string display_value(const std::string& key,shell* host=nullptr) {
     const auto raw=value(key,host);
+    if(key=="artwork.steamgriddb.key_env"||key=="social.steam.key_env") {
+        const char* env_val=!raw.empty()?std::getenv(raw.c_str()):nullptr;
+        return raw + (env_val&&*env_val ? " (Set)" : " (Not Set)");
+    }
     return key=="language" ? openxmb::localization::shell_locale::language_label(raw) :
         openxmb::localization::shell_locale::translate(raw);
 }
