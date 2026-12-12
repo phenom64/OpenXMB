@@ -110,9 +110,9 @@ gboolean update(gpointer data) {
         b.width=a.width;b.height=a.height;
         const double scale=std::min(a.width/1920.0,a.height/1080.0);
         const int ox=(a.width-1920*scale)/2,oy=(a.height-1080*scale)/2;
-        const int width=std::max(1,static_cast<int>(1840*scale)),height=std::max(1,static_cast<int>(928*scale));
+        const int width=std::max(1,static_cast<int>(1840*scale)),height=std::max(1,static_cast<int>(968*scale));
         gtk_window_resize(GTK_WINDOW(b.window),width,height);
-        XMoveResizeWindow(b.display,b.child,ox+static_cast<int>(40*scale),oy+static_cast<int>(76*scale),width,height);
+        XMoveResizeWindow(b.display,b.child,ox+static_cast<int>(40*scale),oy+static_cast<int>(66*scale),width,height);
         XFlush(b.display);
     }
     try {

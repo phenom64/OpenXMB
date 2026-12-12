@@ -1725,7 +1725,6 @@ void main_menu::render(auroreengine::gui_renderer& renderer) {
         for(const auto& [id,node]:settings_catalog->nodes)if(node.action_id.starts_with("desktop."))settings_value_labels[id]=desktop_settings::display_value(node.action_id.substr(8),xmb);
     }
     render_crossbar(renderer, now);
-    if(!in_submenu_now)render_options_hint(renderer, now);
     if(settings_category_active()) {
         render_settings_scene(renderer, now);
     }
@@ -1735,7 +1734,12 @@ void main_menu::render(auroreengine::gui_renderer& renderer) {
     menus[selected]->get_button_actions(buttons);
     if((in_submenu_now&&current_submenu)||outgoing_media)render_submenu(renderer,now);
     if(in_submenu_now&&current_submenu)current_submenu->get_button_actions(buttons);
-    if(in_submenu_now) {
+    const bool has_submenu_options = in_submenu_now && std::ranges::any_of(buttons, [](const auto& b) { return b.first == action::options; });
+    if(has_submenu_options) {
+        std::erase_if(buttons, [](const auto& b) { return b.first == action::options; });
+    }
+    render_options_hint(renderer, now);
+    if(in_submenu_now && !buttons.empty()) {
         xmb->render_controller_buttons(renderer, 0.5f, 0.962f, buttons);
     }
 }
@@ -1804,8 +1808,24 @@ void main_menu::render_settings_scene(auroreengine::gui_renderer& renderer, time
 // right edge x~1814, y 954..995, a lighter top line and a soft shadow under
 // it; the glyph sits ~22 px in and the label ends ~19 px from the edge.
 void main_menu::render_options_hint(auroreengine::gui_renderer& renderer, time_point now) {
-    const auto* users = dynamic_cast<const menu::users_menu*>(menus[selected].get());
-    if(users == nullptr || !users->is_signed_in_user(users->get_selected_submenu()) || xmb->has_choice_overlay())
+    if(xmb->has_choice_overlay())
+        return;
+    bool show = false;
+    if(in_submenu && current_submenu) {
+        std::vector<std::pair<action, std::string>> sub_buttons{};
+        current_submenu->get_button_actions(sub_buttons);
+        show = std::ranges::any_of(sub_buttons, [](const auto& b) { return b.first == action::options; });
+    } else if(!in_submenu) {
+        const auto* users = dynamic_cast<const menu::users_menu*>(menus[selected].get());
+        if(users != nullptr && users->is_signed_in_user(users->get_selected_submenu())) {
+            show = true;
+        } else if(!settings_category_active()) {
+            std::vector<std::pair<action, std::string>> top_buttons{};
+            menus[selected]->get_button_actions(top_buttons);
+            show = std::ranges::any_of(top_buttons, [](const auto& b) { return b.first == action::options; });
+        }
+    }
+    if(!show)
         return;
     const float alpha = 1.0F - static_cast<float>(options_panel_amount(now));
     if(alpha <= 0.0F)
@@ -2043,7 +2063,7 @@ std::unique_ptr<main_menu::media_scene_state> main_menu::capture_media_scene(men
         node.kind=dynamic_cast<const menu::menu*>(&entry)?openxmb::xmb::NodeKind::menu:openxmb::xmb::NodeKind::media;
         presentation.strings[node.label_key]=entry.get_name();presentation.strings[node.description_key]=entry.get_description();
         root.children.push_back(node.id);const auto id=node.id;presentation.nodes.emplace(id,std::move(node));
-        const auto& stored=presentation.nodes.at(id);state->icons.push_back({stored.icon_ref,&entry.get_icon(),entry.get_glass_icon()});
+        const auto& stored=presentation.nodes.at(id);state->icons.push_back({stored.icon_ref,&entry.get_icon(),entry.get_glass_icon(),entry.preserve_icon_colour(),entry.get_badge_icon()});
     }
     presentation.nodes.emplace("category.settings.media",std::move(root));
     const openxmb::xmb::NavigationRoute route{openxmb::xmb::NavigationLayer::nested_menu,"category.settings.media",selected_item-first};

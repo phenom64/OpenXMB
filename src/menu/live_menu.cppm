@@ -86,13 +86,15 @@ struct live_row {
     std::string title;
     std::string detail;
     std::filesystem::path icon{"theme/icon_setting_item.png"};
-    // Cross, Triangle and the other actions on a plain row.
+    std::filesystem::path badge{};
+    // Cross, Triangle and the other actions on a plain row (and Triangle on a folder row).
     std::function<result(action)> act;
     // A non-empty builder makes the row a nested list that opens with Cross.
     std::function<std::vector<live_row>()> children;
     // Any other nested menu (e.g. a folder) opened with Cross.
     std::function<std::unique_ptr<menu>()> nested;
     bool keep_colour = false;
+    bool has_options = false;
 
     static live_row action(std::string title, std::string detail, std::filesystem::path icon,
                            std::function<void()> on_ok) {
@@ -115,20 +117,25 @@ struct live_row {
 class live_entry final : public menu_entry {
 public:
     live_entry(std::string name, std::string description, icon_cache::icons icons,
-               std::function<result(action)> act, bool keep_colour)
+               std::function<result(action)> act, bool keep_colour,
+               std::shared_ptr<auroreengine::texture> badge = nullptr, bool has_options = false)
         : name_(std::move(name)), description_(std::move(description)), icons_(std::move(icons)),
-          act_(std::move(act)), keep_colour_(keep_colour) {}
+          act_(std::move(act)), keep_colour_(keep_colour), badge_(std::move(badge)), has_options_(has_options) {}
     std::string_view get_name() const override { return name_; }
     std::string_view get_description() const override { return description_; }
     const auroreengine::texture& get_icon() const override { return *icons_.colour; }
     const auroreengine::texture* get_glass_icon() const override { return icons_.glass.get(); }
+    const auroreengine::texture* get_badge_icon() const override { return badge_.get(); }
     bool preserve_icon_colour() const override { return keep_colour_; }
+    [[nodiscard]] bool has_options() const { return has_options_; }
     result activate(action input) override { return act_ ? act_(input) : result::unsupported; }
 private:
     std::string name_, description_;
     icon_cache::icons icons_;
     std::function<result(action)> act_;
     bool keep_colour_;
+    std::shared_ptr<auroreengine::texture> badge_;
+    bool has_options_;
 };
 
 // Forwards to another nested menu (a folder, for instance) and records whether
@@ -161,9 +168,12 @@ public:
     using builder = std::function<std::vector<live_row>()>;
     live_menu(std::string name, std::string description, icon_cache::icons icons,
               std::shared_ptr<live_tree> tree, builder build, bool keep_colour = false,
-              std::function<void()> closed = {})
+              std::function<void()> closed = {}, std::function<result(action)> unopened_act = {},
+              std::shared_ptr<auroreengine::texture> badge = nullptr, bool has_options = false)
         : name_(std::move(name)), description_(std::move(description)), icons_(std::move(icons)),
-          tree_(std::move(tree)), build_(std::move(build)), keep_colour_(keep_colour), closed_(std::move(closed)) {}
+          tree_(std::move(tree)), build_(std::move(build)), keep_colour_(keep_colour),
+          closed_(std::move(closed)), unopened_act_(std::move(unopened_act)),
+          badge_(std::move(badge)), has_options_(has_options) {}
     // A tool's top-level row, created while the XMB columns are built.
     static std::unique_ptr<live_menu> root(std::string name, std::filesystem::path icon,
                                            std::shared_ptr<live_tree> tree, builder build,
@@ -177,6 +187,7 @@ public:
     std::string_view get_description() const override { return description_; }
     const auroreengine::texture& get_icon() const override { return *icons_.colour; }
     const auroreengine::texture* get_glass_icon() const override { return icons_.glass.get(); }
+    const auroreengine::texture* get_badge_icon() const override { return badge_.get(); }
     bool preserve_icon_colour() const override { return keep_colour_; }
 
     unsigned int get_submenus_count() const override { sync(); return static_cast<unsigned int>(entries_.size()); }
@@ -192,8 +203,26 @@ public:
         open_ = false;
         if(closed_) closed_();
     }
+    void get_button_actions(std::vector<std::pair<action, std::string>>& actions) override {
+        if(!open_) {
+            if(has_options_ || unopened_act_) actions.emplace_back(action::options, "Options");
+            return;
+        }
+        sync();
+        if(selected_ >= entries_.size()) return;
+        auto* entry = entries_[selected_].get();
+        if(auto* child_menu = dynamic_cast<menu*>(entry)) {
+            child_menu->get_button_actions(actions);
+        } else if(auto* plain = dynamic_cast<live_entry*>(entry); plain && plain->has_options()) {
+            actions.emplace_back(action::options, "Options");
+        }
+    }
     result activate(action input) override {
-        if(!open_) return result::submenu;
+        if(!open_) {
+            if(input == action::ok) return result::submenu;
+            if(unopened_act_) return unopened_act_(input);
+            return result::unsupported;
+        }
         sync();
         if(selected_ >= entries_.size()) return result::unsupported;
         auto* entry = entries_[selected_].get();
@@ -226,9 +255,13 @@ private:
         nested_.clear();
         for(auto& row : build_()) {
             auto icons = tree_->icons.get(row.icon);
+            std::shared_ptr<auroreengine::texture> badge;
+            if(!row.badge.empty()) badge = tree_->icons.get(row.badge).colour;
             if(row.children) {
+                const bool opts = row.has_options || static_cast<bool>(row.act);
                 auto child = std::make_unique<live_menu>(row.title, row.detail, std::move(icons), tree_,
-                                                         std::move(row.children), row.keep_colour);
+                                                         std::move(row.children), row.keep_colour, std::function<void()>{},
+                                                         std::move(row.act), std::move(badge), opts);
                 children_.push_back(child.get());
                 entries_.push_back(std::move(child));
             } else if(row.nested) {
@@ -239,7 +272,8 @@ private:
                 }
             } else {
                 entries_.push_back(std::make_unique<live_entry>(row.title, row.detail, std::move(icons),
-                                                                std::move(row.act), row.keep_colour));
+                                                                std::move(row.act), row.keep_colour,
+                                                                std::move(badge), row.has_options));
             }
         }
         const auto same = std::ranges::find_if(entries_, [&](const auto& entry) { return entry->get_name() == focused; });
@@ -253,6 +287,9 @@ private:
     builder build_;
     bool keep_colour_;
     std::function<void()> closed_;
+    std::function<result(action)> unopened_act_;
+    std::shared_ptr<auroreengine::texture> badge_;
+    bool has_options_ = false;
     bool open_ = false;
     mutable std::uint64_t built_ = 0;
     mutable unsigned int selected_ = 0;

@@ -1248,7 +1248,7 @@ GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, Game
               found.title = clean_emulator_display_title(found.title);
             }
             refresh_meta = true;
-          } else if (found.runner == "duckstation" || found.runner == "ppsspp") {
+          } else if (found.runner == "duckstation" || found.runner == "ppsspp" || found.runner == "rpcs3") {
             if (found.runner == "duckstation") found.title = clean_emulator_display_title(found.title);
             refresh_meta = true;
           }
@@ -1307,7 +1307,7 @@ std::size_t Library::import_games(const GameDiscovery& discovered) {
           if (std::ranges::none_of(filenames, [&](const auto *name) { return chosen == path_identity(saved.game_directory / name); })) found.*member = selected;
         };
         preserve(&Game::icon, "icon", {"ICON0.PNG"}); preserve(&Game::background, "background", {"PIC1.PNG", "PIC0.PNG"});
-        preserve(&Game::preview, "preview", {"ICON1.PAM"}); preserve(&Game::music, "music", {"SND0.AT3"});
+        preserve(&Game::preview, "preview", {"ICON1.PAM", "ICON1.PMF"}); preserve(&Game::music, "music", {"SND0.AT3"});
       } else for(const auto& [role,member]:roles) {
         const auto& selected=saved.*member;
         const auto automatic=saved.automatic_artwork.find(role);

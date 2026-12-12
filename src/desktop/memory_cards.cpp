@@ -425,7 +425,7 @@ fs::path render_ps2_3d_save_icon(const fs::path& card_path, const std::string& s
                                  const std::vector<std::uint8_t>& icon_sys,
                                  const std::vector<std::uint8_t>& ico) {
   if (ico.size() < 20 || rd_u32(ico.data()) != 0x00010000u) return {};
-  const fs::path out_path = icon_cache_file(card_path, save_id);
+  const fs::path out_path = icon_cache_file(card_path, save_id + "_nobg");
   if (icon_cache_fresh(card_path, out_path)) return out_path;
 
   const std::uint32_t anim_shapes = rd_u32(ico.data() + 4);
@@ -598,32 +598,10 @@ fs::path render_ps2_3d_save_icon(const fs::path& card_path, const std::string& s
   std::vector<std::uint8_t> rgba(kSize * kSize * 4, 0);
   std::vector<float> zbuf(kSize * kSize, -1e9f);
 
-  // Fill rounded icon.sys 4-corner gradient backdrop when bg_alpha > 0
-  if (bg_alpha > 0.02f) {
-    constexpr float kRad = 36.0f;
-    for (int y = 0; y < kSize; ++y) {
-      const float fy = static_cast<float>(y) / static_cast<float>(kSize - 1);
-      for (int x = 0; x < kSize; ++x) {
-        const float fx = static_cast<float>(x) / static_cast<float>(kSize - 1);
-        const float dx = std::max(0.0f, std::max(kRad - static_cast<float>(x), static_cast<float>(x) - (kSize - 1 - kRad)));
-        const float dy = std::max(0.0f, std::max(kRad - static_cast<float>(y), static_cast<float>(y) - (kSize - 1 - kRad)));
-        const float dist = std::sqrt(dx * dx + dy * dy);
-        if (dist > kRad + 1.0f) continue;
-        const float aa = std::clamp(kRad + 1.0f - dist, 0.0f, 1.0f);
-        auto bilerp = [&](int ch) {
-          const float top = bg_col[0][ch] * (1.0f - fx) + bg_col[1][ch] * fx;
-          const float bot = bg_col[2][ch] * (1.0f - fx) + bg_col[3][ch] * fx;
-          return top * (1.0f - fy) + bot * fy;
-        };
-        const float a = std::clamp(bg_alpha * 0.78f * aa, 0.0f, 0.90f);
-        std::uint8_t* dst = &rgba[(y * kSize + x) * 4];
-        dst[0] = static_cast<std::uint8_t>(std::clamp(bilerp(0), 0.0f, 1.0f) * 255.0f);
-        dst[1] = static_cast<std::uint8_t>(std::clamp(bilerp(1), 0.0f, 1.0f) * 255.0f);
-        dst[2] = static_cast<std::uint8_t>(std::clamp(bilerp(2), 0.0f, 1.0f) * 255.0f);
-        dst[3] = static_cast<std::uint8_t>(a * 255.0f);
-      }
-    }
-  }
+  // Keep background transparent so the 3D PS2 save model floats cleanly over
+  // the XMB wave without a flat colored rectangle backdrop.
+  (void)bg_col;
+  (void)bg_alpha;
 
   // Fit mesh bounding sphere into camera with iconic gentle 3D presentation angle
   const Vec3 center{(vmin.x + vmax.x) * 0.5f, (vmin.y + vmax.y) * 0.5f, (vmin.z + vmax.z) * 0.5f};

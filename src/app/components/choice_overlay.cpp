@@ -325,12 +325,11 @@ void choice_overlay::render(auroreengine::gui_renderer& renderer, class shell* x
             const auto& lines=wrapped_choices[i];
             const auto count=std::min(lines.size()-start,selected_page_lines);
             const float row_size = 24.0F + 4.0F * eased;
-            if(focused && disabled) {
-                const float lw = renderer.text_width_pixels(lines[start], row_size * canvas.scale * ui) / canvas.scale;
-                setup_controls::focus_glow(canvas, x, y, lw, row_size, open_alpha, true);
+            if(focused) {
+                setup_controls::focus_glow_text(canvas, lines[start], x, y, row_size, open_alpha * (disabled ? 1.0F : 0.72F), false, disabled);
             }
             for(std::size_t line=0;line<count;++line) {
-                const float glow = focused ? (disabled ? 0.34F * xmb_canvas::pulse() : xmb_canvas::pulse()) : 0.0F;
+                const float glow = focused ? (disabled ? 0.42F * xmb_canvas::pulse() : 1.05F * xmb_canvas::pulse()) : 0.0F;
                 const glm::vec4 col = disabled
                     ? glm::vec4{0.78F, 0.80F, 0.84F, (focused ? 0.56F : 0.36F) * open_alpha * (sub_open_ && i != sub_parent_ ? 0.6F : 1.0F)}
                     : glm::vec4{1.0F, 1.0F, 1.0F, (0.84F + 0.16F * eased) * open_alpha * dim};
@@ -401,10 +400,15 @@ void choice_overlay::render(auroreengine::gui_renderer& renderer, class shell* x
                 const float sfocus_amt = 1.0F - std::clamp(std::abs(static_cast<float>(j) - sub_visual_selection_), 0.0F, 1.0F);
                 const float seased = sfocus_amt * sfocus_amt * (3.0F - 2.0F * sfocus_amt);
                 const bool sfocus = (j == sub_selection_);
+                const float srow_size = 24.0F + 4.0F * seased;
+                if(sfocus) {
+                    setup_controls::focus_glow_text(canvas, sitems[j], sub_x, sy + static_cast<float>(j) * pitch,
+                                                    srow_size, sub_alpha * 0.72F, false, false);
+                }
                 canvas.text(sitems[j], sub_x, sy + static_cast<float>(j) * pitch,
-                            24.0F + 4.0F * seased,
+                            srow_size,
                             {1, 1, 1, (0.78F + 0.22F * seased) * sub_alpha},
-                            sfocus ? xmb_canvas::pulse() : 0.0F);
+                            sfocus ? 1.05F * xmb_canvas::pulse() : 0.0F);
             }
         }
     }

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -11,9 +12,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <mutex>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 #ifdef _WIN32
@@ -713,41 +716,133 @@ ConnectionTestResult run_internet_connection_test(
     res.rows[3] = {"Response Latency", res.latency_ms >= 0 ? (std::to_string(res.latency_ms) + " ms") : "-", res.latency_ms >= 0};
     push_progress();
 
-    // Short ~512 KB download sample for bandwidth estimate (Cloudflare speed endpoint, 4s timeout)
+    // Multi-stream sustained download throughput measurement:
+    // excludes DNS/TCP/TLS/TTFB by starting the clock on the first received body
+    // chunk, warms up for 350 ms so TCP slow-start exits, then samples 2.5 s of
+    // sustained throughput across 4 parallel keep-alive streams (accurate past 1 Gbps).
     if (res.internet_connected) {
       auto sample_download = [&](const wchar_t* host, INTERNET_PORT port, const wchar_t* path, bool tls) -> bool {
-        HINTERNET dl_conn = WinHttpConnect(session, host, port, 0);
-        if (!dl_conn) return false;
-        HINTERNET dl_req = WinHttpOpenRequest(dl_conn, L"GET", path, nullptr,
-                                              WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
-                                              tls ? WINHTTP_FLAG_SECURE : 0);
-        bool ok = false;
-        if (dl_req) {
-          const auto dl_start = std::chrono::steady_clock::now();
-          if (WinHttpSendRequest(dl_req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-              WinHttpReceiveResponse(dl_req, nullptr)) {
-            std::uint64_t total_bytes = 0;
-            std::array<char, 16384> chunk{};
-            DWORD avail = 0;
-            while (WinHttpQueryDataAvailable(dl_req, &avail) && avail > 0) {
-              DWORD to_read = std::min<DWORD>(avail, static_cast<DWORD>(chunk.size()));
-              DWORD read_now = 0;
-              if (!WinHttpReadData(dl_req, chunk.data(), to_read, &read_now) || read_now == 0) break;
-              total_bytes += read_now;
+        constexpr int kStreams = 4;
+        constexpr double kWarmupSec = 0.35;
+        constexpr double kMeasureSec = 2.50;
+        constexpr double kTotalTransferSec = kWarmupSec + kMeasureSec;
+        constexpr auto kHardTimeout = std::chrono::milliseconds(6000);
+
+        std::atomic<bool> stop{false};
+        std::atomic<bool> started{false};
+        std::atomic<std::uint64_t> warmup_bytes{0};
+        std::atomic<std::uint64_t> steady_bytes{0};
+        std::atomic<std::int64_t> last_byte_us{0};
+        std::mutex clock_mu;
+        auto t_launch = std::chrono::steady_clock::now();
+        std::chrono::steady_clock::time_point t_first{};
+
+        auto worker = [&]() {
+          HINTERNET dl_conn = WinHttpConnect(session, host, port, 0);
+          if (!dl_conn) return;
+          std::vector<char> chunk(131072);
+          while (!stop.load(std::memory_order_acquire)) {
+            HINTERNET dl_req = WinHttpOpenRequest(dl_conn, L"GET", path, nullptr,
+                                                  WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+                                                  tls ? WINHTTP_FLAG_SECURE : 0);
+            if (!dl_req) break;
+            if (WinHttpSendRequest(dl_req, WINHTTP_NO_ADDITIONAL_HEADERS, 0,
+                                   WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+                WinHttpReceiveResponse(dl_req, nullptr)) {
+              DWORD status_code = 0;
+              DWORD sz = sizeof(status_code);
+              WinHttpQueryHeaders(dl_req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                                  WINHTTP_HEADER_NAME_BY_INDEX, &status_code, &sz, WINHTTP_NO_HEADER_INDEX);
+              if (status_code < 200 || status_code >= 300) {
+                WinHttpCloseHandle(dl_req);
+                break;
+              }
+              while (!stop.load(std::memory_order_acquire)) {
+                DWORD read_now = 0;
+                if (!WinHttpReadData(dl_req, chunk.data(), static_cast<DWORD>(chunk.size()), &read_now) || read_now == 0) {
+                  break;
+                }
+                const auto now = std::chrono::steady_clock::now();
+                std::chrono::steady_clock::time_point first_copy;
+                if (!started.load(std::memory_order_acquire)) {
+                  std::lock_guard<std::mutex> lk(clock_mu);
+                  if (!started.load(std::memory_order_relaxed)) {
+                    t_first = now;
+                    started.store(true, std::memory_order_release);
+                  }
+                  first_copy = t_first;
+                } else {
+                  first_copy = t_first;
+                }
+                const double elapsed = std::chrono::duration<double>(now - first_copy).count();
+                const auto elapsed_us = std::chrono::duration_cast<std::chrono::microseconds>(now - first_copy).count();
+                auto prev_us = last_byte_us.load(std::memory_order_relaxed);
+                while (elapsed_us > prev_us && !last_byte_us.compare_exchange_weak(prev_us, elapsed_us, std::memory_order_relaxed)) {}
+
+                if (elapsed < kWarmupSec) {
+                  warmup_bytes.fetch_add(read_now, std::memory_order_relaxed);
+                } else if (elapsed <= kTotalTransferSec) {
+                  steady_bytes.fetch_add(read_now, std::memory_order_relaxed);
+                } else {
+                  stop.store(true, std::memory_order_release);
+                  break;
+                }
+              }
+            } else {
+              WinHttpCloseHandle(dl_req);
+              break;
             }
-            const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - dl_start).count();
-            if (total_bytes >= 8192 && sec > 0.001) {
-              res.download_mbps = (static_cast<double>(total_bytes) * 8.0) / (sec * 1000000.0);
-              ok = true;
+            WinHttpCloseHandle(dl_req);
+          }
+          WinHttpCloseHandle(dl_conn);
+        };
+
+        std::vector<std::thread> threads;
+        threads.reserve(kStreams);
+        for (int i = 0; i < kStreams; ++i) threads.emplace_back(worker);
+
+        while (!stop.load(std::memory_order_acquire)) {
+          std::this_thread::sleep_for(std::chrono::milliseconds(120));
+          const auto now = std::chrono::steady_clock::now();
+          if (now - t_launch >= kHardTimeout) {
+            stop.store(true, std::memory_order_release);
+            break;
+          }
+          if (started.load(std::memory_order_acquire)) {
+            const double elapsed = std::chrono::duration<double>(now - t_first).count();
+            const std::uint64_t sb = steady_bytes.load(std::memory_order_relaxed);
+            if (elapsed > kWarmupSec + 0.15 && sb > 0) {
+              const double live_mbps = (static_cast<double>(sb) * 8.0) / ((elapsed - kWarmupSec) * 1000000.0);
+              res.rows[4] = {"Connection Speed (Download)", format_bandwidth_mbps(live_mbps), true};
+              push_progress();
+            }
+            if (elapsed >= kTotalTransferSec) {
+              stop.store(true, std::memory_order_release);
+              break;
             }
           }
-          WinHttpCloseHandle(dl_req);
         }
-        WinHttpCloseHandle(dl_conn);
-        return ok;
+        for (auto& th : threads) {
+          if (th.joinable()) th.join();
+        }
+
+        if (!started.load(std::memory_order_acquire)) return false;
+        const double total_sec = static_cast<double>(last_byte_us.load(std::memory_order_relaxed)) / 1000000.0;
+        const std::uint64_t sb = steady_bytes.load(std::memory_order_relaxed);
+        const std::uint64_t wb = warmup_bytes.load(std::memory_order_relaxed);
+        const double steady_sec = std::min(kMeasureSec, std::max(0.0, total_sec - kWarmupSec));
+        if (sb >= 32768 && steady_sec >= 0.25) {
+          res.download_mbps = (static_cast<double>(sb) * 8.0) / (steady_sec * 1000000.0);
+          return true;
+        }
+        if (wb + sb >= 8192 && total_sec > 0.01) {
+          res.download_mbps = (static_cast<double>(wb + sb) * 8.0) / (total_sec * 1000000.0);
+          return true;
+        }
+        return false;
       };
-      if (!sample_download(L"speed.cloudflare.com", INTERNET_DEFAULT_HTTPS_PORT, L"/__down?bytes=524288", true)) {
-        static_cast<void>(sample_download(L"speed.cloudflare.com", INTERNET_DEFAULT_HTTP_PORT, L"/__down?bytes=524288", false));
+      if (!sample_download(L"speed.cloudflare.com", INTERNET_DEFAULT_HTTPS_PORT, L"/__down?bytes=25000000", true)) {
+        static_cast<void>(sample_download(L"speed.cloudflare.com", INTERNET_DEFAULT_HTTP_PORT, L"/__down?bytes=25000000", false));
       }
     }
     WinHttpCloseHandle(session);
@@ -773,15 +868,34 @@ ConnectionTestResult run_internet_connection_test(
     push_progress();
 
     if (res.internet_connected) {
-      int drc = -1;
-      const auto dl_out = run_shell_capture(
-          "curl -sS -o /dev/null --max-time 5 -w '%{speed_download}' 'https://speed.cloudflare.com/__down?bytes=524288' 2>/dev/null",
-          &drc);
-      if (drc == 0) {
-        const double bps = std::strtod(dl_out.c_str(), nullptr);
-        if (std::isfinite(bps) && bps > 1000.0) {
-          res.download_mbps = (bps * 8.0) / 1000000.0;
-        }
+      // 4 parallel curl streams capped at 3.2s each; exclude DNS/TCP/TLS/TTFB via
+      // (time_total - time_starttransfer) so gigabit links measure accurately.
+      constexpr int kStreams = 4;
+      std::array<double, kStreams> stream_bps{};
+      std::vector<std::thread> threads;
+      threads.reserve(kStreams);
+      for (int i = 0; i < kStreams; ++i) {
+        threads.emplace_back([&, i]() {
+          int drc = -1;
+          const auto dl_out = run_shell_capture(
+              "curl -sS -o /dev/null --connect-timeout 3 --max-time 3.2 "
+              "-w '%{size_download} %{time_starttransfer} %{time_total}' "
+              "'https://speed.cloudflare.com/__down?bytes=25000000' 2>/dev/null",
+              &drc);
+          double sz = 0.0, ttfb = 0.0, total = 0.0;
+          if (std::sscanf(dl_out.c_str(), "%lf %lf %lf", &sz, &ttfb, &total) == 3 && sz >= 8192.0) {
+            const double xfer = std::max(0.05, total - ttfb);
+            if (std::isfinite(sz / xfer)) stream_bps[static_cast<std::size_t>(i)] = sz / xfer;
+          }
+        });
+      }
+      for (auto& th : threads) {
+        if (th.joinable()) th.join();
+      }
+      double total_bps = 0.0;
+      for (double b : stream_bps) total_bps += b;
+      if (std::isfinite(total_bps) && total_bps > 1000.0) {
+        res.download_mbps = (total_bps * 8.0) / 1000000.0;
       }
     }
   } else if (res.dns_resolved) {

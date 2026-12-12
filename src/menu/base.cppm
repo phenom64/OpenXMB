@@ -51,6 +51,9 @@ class menu_entry {
         virtual const auroreengine::texture* get_glass_icon() const {
             return nullptr;
         }
+        virtual const auroreengine::texture* get_badge_icon() const {
+            return nullptr;
+        }
         virtual bool preserve_icon_colour() const { return false; }
         virtual result activate(action action) {
             return result::unsupported;

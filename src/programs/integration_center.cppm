@@ -220,21 +220,44 @@ public:
             // The native surface is hidden while an overlay is open; draw the
             // still image of the page where it was so the page stays visible.
             if(snapshot_ready_&&snapshot_texture_&&snapshot_texture_->loaded.load(std::memory_order_acquire)&&browser_freeze_.showing(std::chrono::steady_clock::now()))
-                c.image(*snapshot_texture_,40,76,1840,928);
-            c.rect(0,0,1920,74,{0,0,0,0.52F});c.rect(0,74,1920,1,{1,1,1,0.55F});
-            c.rect(0,1004,1920,76,{0.06F,0.06F,0.08F,0.62F});c.rect(0,1004,1920,1,{1,1,1,0.55F});
-            browser_icons_.draw(c,"theme/icon_browser",53,38,42,0.90F);
-            const auto title=page_.title.empty()?std::string("Internet Browser"):page_.title.substr(0,64);
-            app::dialog_chrome::dialog_shadowed_text(c,title,92,33,22,0.95F,0.0F,false);
-            app::dialog_chrome::dialog_shadowed_text(c,page_.url.empty()?preferences_.browser_url:page_.url.substr(0,132),92,63,19,0.74F,0.0F,false);
-            if(page_.loading) app::dialog_chrome::radar_spinner(c,1846.0F,37.0F,16.0F,app::xmb_canvas::animation_seconds(),0.92F);
+                c.image(*snapshot_texture_,40,66,1840,968);
+            // Slim PS3 Internet Browser top bar (64 px) and bottom status bar (44 px)
+            // matching real PS3 1080p captures (single-line icon + title + URL top bar,
+            // compact 44 px bottom strip with slim hover text & inline button hints).
+            c.gradient(0,0,1920,64,{0.02F,0.02F,0.025F,0.62F},{0.05F,0.05F,0.06F,0.44F});
+            c.rect(0,64,1920,1,{1,1,1,0.52F});
+            c.gradient(0,1036,1920,44,{0.06F,0.06F,0.075F,0.58F},{0.03F,0.03F,0.04F,0.68F});
+            c.rect(0,1036,1920,1,{1,1,1,0.50F});
+            browser_icons_.draw(c,"theme/icon_browser",46,32,30,0.90F);
+            const auto title=page_.title.empty()?std::string("Internet Browser"):page_.title.substr(0,52);
+            app::dialog_chrome::dialog_shadowed_text(c,title,76,40,20,0.96F,0.0F,false);
+            const float title_w=renderer.text_width_pixels(title,20.0F*c.scale*static_cast<float>(config::CONFIG.textScale))/c.scale;
+            const auto shown_url=page_.url.empty()?preferences_.browser_url:page_.url;
+            app::dialog_chrome::dialog_shadowed_text(c,shown_url.substr(0,118),76+title_w+26.0F,40,19,0.72F,0.0F,false);
+            if(page_.loading) app::dialog_chrome::radar_spinner(c,1858.0F,32.0F,13.0F,app::xmb_canvas::animation_seconds(),0.92F);
             const auto footer=!page_.error.empty()?page_.error:!page_.status.empty()?page_.status:page_.hover;
-            app::dialog_chrome::dialog_shadowed_text(c,footer.substr(0,140),70,1048,21,0.85F,0.0F,false);
-            render_controller_buttons(shell,renderer,0.74F,0.965F,std::array{
-                std::pair{action::options,std::string_view{"Options"}},std::pair{action::cancel,std::string_view{"Exit"}}});
+            if(!footer.empty()) {
+                app::dialog_chrome::dialog_shadowed_text(c,footer.substr(0,130),52,1064,18,0.84F,0.0F,false);
+            }
+            if(shell) {
+                const float hint_size=18.0F;
+                const float hint_y=1064.0F;
+                const bool kbd = shell->get_controller_type() == "keyboard";
+                const float bw = kbd ? 34.0F : 22.0F;
+                const auto opt_lbl=::openxmb::localization::shell_locale::translate("Options");
+                const auto exit_lbl=::openxmb::localization::shell_locale::translate("Exit");
+                const float opt_w=renderer.text_width_pixels(opt_lbl,hint_size*c.scale*static_cast<float>(config::CONFIG.textScale))/c.scale;
+                const float exit_w=renderer.text_width_pixels(exit_lbl,hint_size*c.scale*static_cast<float>(config::CONFIG.textScale))/c.scale;
+                float hx=1872.0F-(bw+8.0F+exit_w+28.0F+bw+8.0F+opt_w);
+                shell->render_inline_button(renderer,app::prompt_button::options,hx,hint_y,19.0F,0.92F);
+                app::dialog_chrome::dialog_shadowed_text(c,opt_lbl,hx+bw+8.0F,hint_y,hint_size,0.90F,0.0F,false);
+                hx+=bw+8.0F+opt_w+28.0F;
+                shell->render_inline_button(renderer,app::prompt_button::cancel,hx,hint_y,19.0F,0.92F);
+                app::dialog_chrome::dialog_shadowed_text(c,exit_lbl,hx+bw+8.0F,hint_y,hint_size,0.90F,0.0F,false);
+            }
             if(browser_info_) {
-                c.gradient(24,76,386,928,{0.06F,0.06F,0.06F,0.88F},{0.02F,0.02F,0.02F,0.94F});
-                c.rect(410,76,1,928,{1,1,1,0.3F});
+                c.gradient(24,66,386,968,{0.06F,0.06F,0.06F,0.88F},{0.02F,0.02F,0.02F,0.94F});
+                c.rect(410,66,1,968,{1,1,1,0.3F});
                 c.text("Page Information",44,180,26,{1,1,1,0.9F});c.rect(44,200,320,1,{1,1,1,0.4F});
                 c.text("Title",44,245,20,{1,1,1,0.55F});c.text(page_.title.substr(0,26),44,280,22);
                 c.text("Address",44,335,20,{1,1,1,0.55F});
@@ -460,10 +483,10 @@ private:
         return result::success;
     }
     void render_browser_options(const app::xmb_canvas& c) {
-        // Rendered over the frozen 1840x928 page snapshot so the XMB Options drawer
+        // Rendered over the frozen 1840x968 page snapshot so the XMB Options drawer
         // always sits above the web viewport on Windows, macOS, and Linux.
-        c.gradient(1514,76,406,928,{0.08F,0.08F,0.08F,0.88F},{0.02F,0.02F,0.02F,0.95F});
-        c.rect(1514,76,1,928,{1,1,1,0.3F});
+        c.gradient(1514,66,406,968,{0.08F,0.08F,0.08F,0.88F},{0.02F,0.02F,0.02F,0.95F});
+        c.rect(1514,66,1,968,{1,1,1,0.3F});
         c.text("Internet Browser",1550,151,25,{1,1,1,0.72F});c.rect(1544,178,330,1,{1,1,1,0.3F});
         constexpr std::array<std::string_view,9> labels{"Back","Forward","Refresh","Home","Enter Address","Internet Search","Enter Text","Page Information","Exit"};
         for(std::size_t i=0;i<labels.size();++i) {

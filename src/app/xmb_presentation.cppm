@@ -29,7 +29,7 @@ struct xmb_canvas {
         ox=(r.frame_size.width-1920.0f*scale)*0.5f;oy=(r.frame_size.height-1080.0f*scale)*0.5f;
     }
     void text(std::string_view text,float x,float baseline,float size=28,glm::vec4 color=glm::vec4(1),float glow=0,bool centered=false) const {
-        renderer.draw_text_pixels(text,ox+x*scale,oy+baseline*scale,size*scale*config::CONFIG.textScale,color,0.7f,glow,centered);
+        renderer.draw_text_pixels(text,ox+x*scale,oy+baseline*scale,size*scale*config::CONFIG.textScale,color,0.98f,glow,centered);
     }
     template<class Character, std::size_t N>
         requires std::is_same_v<Character, const char>
@@ -141,7 +141,7 @@ struct xmb_canvas {
             w*scale/renderer.frame_size.height,h*scale/renderer.frame_size.height,color);
     }
     static float pulse() {
-        return 0.7f+0.55f*(0.5f+0.5f*std::sin(static_cast<float>(openxmb::xmb::animation_clock_seconds())*1.848f));
+        return 0.62f+0.94f*(0.5f+0.5f*std::sin(static_cast<float>(openxmb::xmb::animation_clock_seconds())*3.65f));
     }
     static double animation_seconds() {return openxmb::xmb::animation_clock_seconds();}
 };

@@ -191,10 +191,29 @@ public:
     if (!background_ready_for_draw() || background->width<=0 || background->height<=0) return;
     const float screen=static_cast<float>(r.aspect_ratio);
     if (screen<=0) return;
+    const float alpha = background_opacity * std::clamp(max_opacity, 0.0f, 1.0f);
+    // PS3 PIC0.PNG foreground overlays (1000x560 transparent art like Gran Turismo 5)
+    // composite cleanly in the bottom-right directly over the live XMB wave without
+    // hiding the wave behind a full-screen dark scrim.
+    const bool is_pic0 = (background_path.filename() == "PIC0.PNG" || background_path.filename() == "pic0.png") ||
+                         (background->width == 1000 && background->height == 560);
+    if (is_pic0) {
+      const float scale = std::min(static_cast<float>(r.frame_size.width) / 1920.0f,
+                                   static_cast<float>(r.frame_size.height) / 1080.0f);
+      const float ox = (static_cast<float>(r.frame_size.width) - 1920.0f * scale) * 0.5f;
+      const float oy = (static_cast<float>(r.frame_size.height) - 1080.0f * scale) * 0.5f;
+      const float fh = static_cast<float>(r.frame_size.height);
+      const float fw = static_cast<float>(r.frame_size.width);
+      const float x = (ox + 740.0f * scale) / fw;
+      const float y = (oy + 410.0f * scale) / fh;
+      const float w = 1000.0f * scale / fh;
+      const float h = 560.0f * scale / fh;
+      r.draw_image(auroreengine::rhi::texture_ref(*background), x, y, w, h, {1, 1, 1, alpha});
+      return;
+    }
     const float image=static_cast<float>(background->width)/static_cast<float>(background->height);
     const float height=std::max(1.0f,screen/image),width=height*image;
     const float x=(1.0f-width/screen)*0.5f,y=(1.0f-height)*0.5f;
-    const float alpha = background_opacity * std::clamp(max_opacity, 0.0f, 1.0f);
     r.draw_image(auroreengine::rhi::texture_ref(*background),x,y,width,height,{1,1,1,alpha});
     // Smooth horizontal PS3 readability vignette (darker behind left XMB text column,
     // fading seamlessly into crisp full-brightness hero art on the right)
