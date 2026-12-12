@@ -329,10 +329,10 @@ private:
             if (!page_.back) menu->set_item_disabled(0, true);
             if (!page_.forward) menu->set_item_disabled(1, true);
 #endif
-            menu->set_item_badge(0, "L1");
-            menu->set_item_badge(1, "R1");
-            menu->set_item_badge(7, "START");
-            menu->set_item_badge(8, "○");
+            menu->set_item_button(0, app::prompt_button::l1);
+            menu->set_item_button(1, app::prompt_button::r1);
+            menu->set_item_button(7, app::prompt_button::start);
+            menu->set_item_button(8, app::prompt_button::cancel);
 
             // Cascading View sub-panel (Image 6)
             menu->set_sub_menu(4, app::choice_overlay::sub_menu{

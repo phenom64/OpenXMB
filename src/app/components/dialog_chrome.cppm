@@ -430,20 +430,17 @@ inline void push_button_row(const xmb_canvas& c, auroreengine::gui_renderer& r, 
 // Audio Device/Output, Memory Card Utility, and Game Information)
 // ---------------------------------------------------------------------------
 
-// Small icon + screen title sitting directly above divider_top_y (y = 199).
+// Small extracted PS3 setup bar icon (assets/shell/setup/bar_*.png) + title
+// sitting directly above divider_top_y (y = 199), matching initial_setup.cppm:261-262.
 inline void header_bar(const xmb_canvas& c, std::string_view title, float alpha,
                        const auroreengine::texture* icon = nullptr) {
     if(alpha <= 0.001F || title.empty()) return;
-    float tx = 136.0F;
+    float tx = 110.0F;
     if(icon && icon->loaded) {
-        c.image(*icon, 100.0F, 154.0F, 34.0F, 34.0F, {1, 1, 1, 0.92F * alpha});
-        tx = 148.0F;
-    } else {
-        // Subtle monochrome circular badge matching PS3 settings header glyph.
-        c.shape(106.0F, 160.0F, 22.0F, 22.0F, {1, 1, 1, 0.78F * alpha}, 11.0F, 1.5F, 0.15F);
-        tx = 142.0F;
+        c.image(*icon, 110.0F, 150.0F, 46.0F, 46.0F, {1, 1, 1, alpha});
+        tx = 168.0F;
     }
-    dialog_shadowed_text(c, title, tx, 180.0F, 24.0F, alpha * 0.94F, 0.0F, false);
+    dialog_shadowed_text(c, title, tx, 188.0F, 26.0F, alpha * 0.96F, 0.0F, false);
 }
 
 // PS3 radar / clock busy spinner (matched to 024727, 024733 & 025131):
@@ -486,7 +483,7 @@ inline void radar_spinner(const xmb_canvas& c, float cx, float cy, float radius,
     draw_ring(radius, std::max(2.2F, radius * 0.17F), {1, 1, 1, 0.94F * alpha});
     draw_ring(radius * 0.54F, std::max(1.2F, radius * 0.08F), {1, 1, 1, 0.30F * alpha});
 
-    // Rotating radar sweep wedge (3 fading slices trailing the leading hand)
+    // Rotating radar sweep wedge (5 fading slices trailing the leading hand)
     const float angle = static_cast<float>(std::fmod(seconds * 4.4, 6.28318530718)) - 1.5707963F;
     using V = auroreengine::simple_renderer::vertex_data;
     const float hand_len = radius * 0.86F;
@@ -506,89 +503,10 @@ inline void radar_spinner(const xmb_canvas& c, float cx, float cy, float radius,
     c.shape(cx - 2.6F, cy - 2.6F, 5.2F, 5.2F, {1, 1, 1, 0.96F * alpha}, 2.6F, 0.0F, 1.0F);
 }
 
-// Mid-screen translucent wizard directional chevrons (< / >) matching 024633..024914.
-inline void wizard_arrows(const xmb_canvas& c, bool has_left, bool has_right, float alpha) {
-    if(alpha <= 0.001F) return;
-    auto& r = c.renderer;
-    const float fw = static_cast<float>(r.frame_size.width);
-    const float fh = static_cast<float>(r.frame_size.height);
-    const auto pt = [&](float lx, float ly) -> glm::vec2 {
-        return {(c.ox + lx * c.scale) / fw, (c.oy + ly * c.scale) / fh};
-    };
-    using V = auroreengine::simple_renderer::vertex_data;
-    const float pulse = 0.70F + 0.30F * focus_breath();
-    const glm::vec4 tip{1, 1, 1, 0.78F * pulse * alpha};
-    const glm::vec4 tail{1, 1, 1, 0.08F * alpha};
-    constexpr float cy = 540.0F;
-    if(has_left) {
-        const std::array<V, 3> tri{{
-            {pt(184.0F, cy), tip, {}},
-            {pt(214.0F, cy - 13.0F), tail, {}},
-            {pt(214.0F, cy + 13.0F), tail, {}},
-        }};
-        r.draw_generic(std::span{tri});
-    }
-    if(has_right) {
-        const std::array<V, 3> tri{{
-            {pt(1736.0F, cy), tip, {}},
-            {pt(1706.0F, cy - 13.0F), tail, {}},
-            {pt(1706.0F, cy + 13.0F), tail, {}},
-        }};
-        r.draw_generic(std::span{tri});
-    }
-}
-
 // Single-line contextual help caption right above divider_bottom_y (y = 879).
 inline void bottom_hint(const xmb_canvas& c, std::string_view hint, float alpha) {
     if(alpha <= 0.001F || hint.empty()) return;
     dialog_shadowed_text(c, hint, 960.0F, divider_bottom_y - 16.0F, 21.0F, alpha * 0.90F, 0.0F, true);
-}
-
-// Left-side PS3 glass vertical scrollbar with overflow triangles (025235, 025711).
-inline void vertical_scrollbar(const xmb_canvas& c, float x, float top, float height,
-                               float offset_frac, float thumb_frac,
-                               bool has_up, bool has_down, float alpha) {
-    if(alpha <= 0.001F || height <= 20.0F) return;
-    constexpr float track_w = 8.0F;
-    c.shape(x, top, track_w, height, {1, 1, 1, 0.16F * alpha}, 3.0F, 0.0F, 1.0F);
-    const float tf = std::clamp(thumb_frac, 0.08F, 1.0F);
-    const float of = std::clamp(offset_frac, 0.0F, 1.0F);
-    const float thumb_h = std::max(24.0F, height * tf);
-    const float thumb_y = top + (height - thumb_h) * of;
-    c.shape(x, thumb_y, track_w, thumb_h, {1, 1, 1, 0.86F * alpha}, 3.0F, 0.0F, 1.0F);
-    if(has_up) c.text("▲", x + track_w * 0.5F, top - 10.0F, 14.0F, {1, 1, 1, 0.82F * alpha}, 0.0F, true);
-    if(has_down) c.text("▼", x + track_w * 0.5F, top + height + 20.0F, 14.0F, {1, 1, 1, 0.82F * alpha}, 0.0F, true);
-}
-
-// PS3 blue-checked square checkbox (025235..025258).
-inline void checkbox(const xmb_canvas& c, float x, float y, float size,
-                     bool checked, bool enabled, float alpha) {
-    const float a = alpha * (enabled ? 0.95F : 0.42F);
-    c.shape(x, y, size, size, {0.88F, 0.90F, 0.94F, a}, 2.5F, 0.0F, 1.0F);
-    c.shape(x + 2.0F, y + 2.0F, size - 4.0F, size - 4.0F, {0.72F, 0.76F, 0.82F, a * 0.65F}, 1.5F, 0.0F, 1.0F);
-    if(checked) {
-        auto& r = c.renderer;
-        const float fw = static_cast<float>(r.frame_size.width);
-        const float fh = static_cast<float>(r.frame_size.height);
-        const auto pt = [&](float lx, float ly) -> glm::vec2 {
-            return {(c.ox + lx * c.scale) / fw, (c.oy + ly * c.scale) / fh};
-        };
-        const glm::vec4 blue{0.10F, 0.44F, 0.92F, a};
-        auto stroke = [&](float x0, float y0, float x1, float y1, float w) {
-            const float dx = x1 - x0, dy = y1 - y0;
-            const float len = std::max(0.001F, std::hypot(dx, dy));
-            const float px = -dy / len * (w * 0.5F);
-            const float py = dx / len * (w * 0.5F);
-            using V = auroreengine::simple_renderer::vertex_data;
-            const std::array<V, 6> q{{
-                {pt(x0 + px, y0 + py), blue, {}}, {pt(x0 - px, y0 - py), blue, {}}, {pt(x1 + px, y1 + py), blue, {}},
-                {pt(x0 - px, y0 - py), blue, {}}, {pt(x1 - px, y1 - py), blue, {}}, {pt(x1 + px, y1 + py), blue, {}},
-            }};
-            r.draw_generic(std::span{q});
-        };
-        stroke(x + size * 0.18F, y + size * 0.52F, x + size * 0.42F, y + size * 0.78F, 3.2F);
-        stroke(x + size * 0.40F, y + size * 0.78F, x + size * 0.92F, y + size * 0.12F, 3.2F);
-    }
 }
 
 // 31-segment vertical-pill live audio level meter (025143 Audio Device Settings).

@@ -207,6 +207,7 @@ namespace app
             }
             std::string get_button_label(action value) const { return button_labels[std::to_underlying(value)]; }
             void render_keycap_fallback(gui_renderer& renderer,float left,float centre,float width,float height,std::string_view label,float font,float alpha);
+            void render_inline_button(gui_renderer& renderer, prompt_button btn, float left_logical, float baseline_logical, float size_logical, float alpha);
             void render_input_instruction(gui_renderer& renderer,std::string_view pattern,float x,float baseline,float size,float alpha);
             void render_controller_buttons(gui_renderer& renderer, float x, float y, std::ranges::range auto buttons) {
                 const float fw=static_cast<float>(renderer.frame_size.width),fh=static_cast<float>(renderer.frame_size.height);
@@ -468,6 +469,8 @@ namespace app
             news_display news{this};
             std::array<std::unique_ptr<texture>, std::to_underlying(action::_length)> buttonTextures;
             std::array<std::string,std::to_underlying(action::_length)> button_labels;
+            std::array<std::unique_ptr<texture>, 4> extraButtonTextures; // l1, r1, start, select
+            std::array<std::string, 4> extra_button_labels;
             std::unique_ptr<texture> cursorTexture;
             std::unique_ptr<texture> iconGlassAmbientTexture;
             std::unique_ptr<texture> iconGlassEnvironmentTexture;

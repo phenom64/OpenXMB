@@ -45,6 +45,7 @@ import :dialog_chrome;
 import :info_table_overlay;
 import :main;
 import :message_overlay;
+import :setup_controls;
 import :text_entry;
 import :wizard_overlay;
 import :xmb_presentation;
@@ -87,6 +88,10 @@ public:
 
   result tick(shell* host) override {
     host_ = host;
+    if (!icons_loaded_ && host != nullptr) {
+      icons_loaded_ = true;
+      if (auto* loader = host->resource_loader_ptr()) icons_.load(*loader, "../setup/bar_device");
+    }
     const auto now = std::chrono::steady_clock::now();
     if (peak_job_.valid() && peak_job_.wait_for(std::chrono::seconds{0}) == std::future_status::ready) {
       try { target_peak_ = peak_job_.get(); } catch (...) { target_peak_ = 0.0F; }
@@ -202,14 +207,15 @@ public:
     xmb_canvas c(renderer);
     c.rect(0, 0, 1920, 1080, {0, 0, 0, dialog_chrome::shade_alpha(dialog_chrome::message_shade) * footer_alpha});
     dialog_chrome::divider_frame(c, divider_alpha);
-    dialog_chrome::header_bar(c, ::openxmb::localization::shell_locale::translate("Audio Device Settings"), content_alpha);
+    icons_.box(c, "../setup/bar_device", 110.0F, 150.0F, 46.0F, 46.0F, content_alpha);
+    dialog_chrome::dialog_shadowed_text(c, ::openxmb::localization::shell_locale::translate("Audio Device Settings"),
+                                        168.0F, 188.0F, 26.0F, content_alpha * 0.96F, 0.0F, false);
 
     // 31-segment vertical-pill live input level meter (025143)
     dialog_chrome::level_meter(c, 960.0F, 344.0F, 31, smoothed_peak_, content_alpha);
 
     const float ui = config::CONFIG.textScale;
     const float pixels = 24.0F * c.scale * ui;
-    const float cap = 24.0F * dialog_chrome::choice_cap_height * ui;
     const std::string in_label = input_idx_ == 0 ? "Do Not Use" : state_.inputs[input_idx_ - 1].name;
     const std::string out_label = output_idx_ == 0 ? "System Default Device"
         : (state_.outputs[output_idx_ - 1].is_bluetooth
@@ -232,17 +238,11 @@ public:
     for (std::size_t i = 0; i < rows.size(); ++i) {
       const float y = row_top + static_cast<float>(i) * pitch;
       const float kw = renderer.text_width_pixels(rows[i].first, pixels) / c.scale;
-      dialog_chrome::dialog_shadowed_text(c, rows[i].first, key_right - kw, y, 24.0F, content_alpha * 0.92F, 0.0F, false);
-
-      const bool focused = (focus_ == i);
-      if (focused) {
-        const float vw = renderer.text_width_pixels(rows[i].second, pixels) / c.scale;
-        const float focus = 0.65F + 0.35F * dialog_chrome::focus_breath();
-        dialog_chrome::choice_focus_halo(c, val_left, y - cap, std::max(vw, 24.0F), cap, focus, content_alpha);
-        dialog_chrome::dialog_shadowed_text(c, rows[i].second, val_left, y, 24.0F, content_alpha, focus, false);
-      } else {
-        dialog_chrome::dialog_shadowed_text(c, rows[i].second, val_left, y, 24.0F, content_alpha * 0.90F, 0.0F, false);
-      }
+      const bool row_disabled = (i == 0 && input_idx_ == 0);
+      dialog_chrome::dialog_shadowed_text(c, rows[i].first, key_right - kw, y, 24.0F,
+                                          content_alpha * (row_disabled ? 0.56F : 0.92F), 0.0F, false);
+      setup_controls::selectable_text(c, rows[i].second, val_left, y, 24.0F,
+                                      focus_ == i, content_alpha, false, false, row_disabled);
     }
 
     // Beveled silver OK push button below the form (025143)
@@ -278,6 +278,8 @@ private:
   std::chrono::steady_clock::time_point last_peak_poll_{};
   std::future<float> peak_job_;
   shell* host_{nullptr};
+  media_icons icons_;
+  bool icons_loaded_{false};
   std::chrono::steady_clock::time_point opened_{std::chrono::steady_clock::now()};
 };
 
@@ -307,6 +309,10 @@ public:
 
   result tick(shell* host) override {
     host_ = host;
+    if (!icons_loaded_ && host != nullptr) {
+      icons_loaded_ = true;
+      if (auto* loader = host->resource_loader_ptr()) icons_.load(*loader, "../setup/bar_device");
+    }
     if (worker_.valid() && worker_.wait_for(std::chrono::seconds{0}) == std::future_status::ready) {
       try {
         auto result_pack = worker_.get();
@@ -412,6 +418,12 @@ public:
   }
 
   void render(auroreengine::gui_renderer& renderer, shell* host) override {
+    const auto now = std::chrono::steady_clock::now();
+    const float dt = last_render_.time_since_epoch().count() > 0
+        ? std::clamp(std::chrono::duration<float>(now - last_render_).count(), 0.0F, 0.05F)
+        : 0.016F;
+    last_render_ = now;
+
     const float age = dialog_chrome::seconds_since(opened_);
     const float footer_alpha = dialog_chrome::smooth01(age / 0.12F);
     const float content_alpha = dialog_chrome::smooth01((age - 0.03F) / 0.15F);
@@ -420,14 +432,12 @@ public:
     xmb_canvas c(renderer);
     c.rect(0, 0, 1920, 1080, {0, 0, 0, dialog_chrome::shade_alpha(dialog_chrome::message_shade) * footer_alpha});
     dialog_chrome::divider_frame(c, divider_alpha);
-    dialog_chrome::header_bar(c, "Manage Bluetooth® Devices", content_alpha);
+    icons_.box(c, "../setup/bar_device", 110.0F, 150.0F, 46.0F, 46.0F, content_alpha);
+    dialog_chrome::dialog_shadowed_text(c, "Manage Bluetooth® Devices", 168.0F, 188.0F, 26.0F, content_alpha * 0.96F, 0.0F, false);
 
     const float ui = config::CONFIG.textScale;
-    const float pixels = 24.0F * c.scale * ui;
-    const float cap = 24.0F * dialog_chrome::choice_cap_height * ui;
 
     if (stage_ == Stage::loading_paired || stage_ == Stage::scanning) {
-      // Exact PS3 scanning screen (025131): top-right standalone radar spinner + centered message
       dialog_chrome::radar_spinner(c, 1796.0F, 118.0F, 18.0F, xmb_canvas::animation_seconds(), content_alpha);
       dialog_chrome::dialog_shadowed_text(c, stage_ == Stage::scanning ? "Scanning..." : "Checking Bluetooth® devices...",
                                           960.0F, 524.0F, 26.0F, content_alpha, 0.0F, true);
@@ -438,21 +448,15 @@ public:
           960.0F, 520.0F, 25.0F, content_alpha, 0.0F, true);
       dialog_chrome::text_choice_row(c, renderer, 960.0F, 600.0F, std::array<std::string_view, 1>{"OK"}, 0, 0.0F, content_alpha);
     } else if (stage_ == Stage::empty_prompt) {
-      // Exact 025117 layout
       dialog_chrome::dialog_shadowed_text(c, "There are no Bluetooth® devices registered.", 960.0F, 480.0F, 25.0F, content_alpha, 0.0F, true);
       dialog_chrome::dialog_shadowed_text(c, "Do you want to register a device?", 960.0F, 518.0F, 25.0F, content_alpha, 0.0F, true);
       dialog_chrome::text_choice_row(c, renderer, 960.0F, 602.0F, std::array<std::string_view, 2>{"Yes", "No"}, empty_choice_, 0.0F, content_alpha);
     } else if (stage_ == Stage::scan_prep) {
-      // Exact 025124 layout
       dialog_chrome::dialog_shadowed_text(c, "To register (pair), you will need to prepare the Bluetooth® device.",
                                           364.0F, 332.0F, 25.0F, content_alpha, 0.0F, false);
       dialog_chrome::dialog_shadowed_text(c, "For information on preparing the device, refer to the instructions supplied with the Bluetooth® device.",
                                           364.0F, 372.0F, 25.0F, content_alpha, 0.0F, false);
-      const std::string_view label = "Start Scanning";
-      const float w = renderer.text_width_pixels(label, pixels) / c.scale;
-      const float focus = 0.65F + 0.35F * dialog_chrome::focus_breath();
-      dialog_chrome::choice_focus_halo(c, 960.0F - w * 0.5F, 540.0F - cap, w, cap, focus, content_alpha);
-      dialog_chrome::dialog_shadowed_text(c, label, 960.0F, 540.0F, 25.0F, content_alpha, focus, true);
+      setup_controls::selectable_text(c, "Start Scanning", 960.0F, 540.0F, 25.0F, true, content_alpha, true, true, false);
     } else {
       const std::size_t total = devices_.size() + (stage_ == Stage::paired_list ? 1U : 0U);
       if (total == 0) {
@@ -461,17 +465,28 @@ public:
         const float start_y = 330.0F;
         const float pitch = 48.0F * ui;
         const std::size_t cap_rows = 10;
-        const std::size_t scroll = selected_ >= cap_rows ? (selected_ - cap_rows + 1) : 0;
+        const std::size_t target_scroll = selected_ >= cap_rows ? (selected_ - cap_rows + 1) : 0;
+        const float blend = 1.0F - std::exp(-16.0F * dt);
+        visual_scroll_ += (static_cast<float>(target_scroll) - visual_scroll_) * blend;
+        if (std::abs(static_cast<float>(target_scroll) - visual_scroll_) < 0.002F) visual_scroll_ = static_cast<float>(target_scroll);
+
         if (total > cap_rows) {
-          dialog_chrome::vertical_scrollbar(
+          setup_controls::scrollbar_smooth(
               c, 340.0F, start_y - 22.0F, static_cast<float>(cap_rows) * pitch - 10.0F,
-              static_cast<float>(scroll) / static_cast<float>(total - cap_rows),
-              static_cast<float>(cap_rows) / static_cast<float>(total),
-              scroll > 0, scroll + cap_rows < total, content_alpha);
+              total, cap_rows, visual_scroll_, content_alpha);
         }
-        for (std::size_t i = 0; i < cap_rows && scroll + i < total; ++i) {
-          const std::size_t idx = scroll + i;
-          const float y = start_y + static_cast<float>(i) * pitch;
+        renderer.set_clip(
+            (c.ox + 360.0F * c.scale) / static_cast<float>(renderer.frame_size.width),
+            (c.oy + (start_y - 32.0F * ui) * c.scale) / static_cast<float>(renderer.frame_size.height),
+            (1220.0F * c.scale) / static_cast<float>(renderer.frame_size.width),
+            ((static_cast<float>(cap_rows) * pitch + 16.0F * ui) * c.scale) / static_cast<float>(renderer.frame_size.height));
+        for (std::size_t idx = 0; idx < total; ++idx) {
+          const float rel = static_cast<float>(idx) - visual_scroll_;
+          if (rel < -1.1F || rel > static_cast<float>(cap_rows) + 0.3F) continue;
+          float edge_fade = 1.0F;
+          if (rel < 0.0F) edge_fade = std::clamp(1.0F + rel, 0.0F, 1.0F);
+          else if (rel > static_cast<float>(cap_rows) - 1.0F) edge_fade = std::clamp(static_cast<float>(cap_rows) - rel, 0.0F, 1.0F);
+          const float y = start_y + rel * pitch;
           const bool focused = (idx == selected_);
           std::string left, right;
           if (idx < devices_.size()) {
@@ -484,17 +499,11 @@ public:
             left = "Register New Device";
             right = "Scan";
           }
-          if (focused) {
-            const float w = renderer.text_width_pixels(left, pixels) / c.scale;
-            const float focus = 0.65F + 0.35F * dialog_chrome::focus_breath();
-            dialog_chrome::choice_focus_halo(c, 420.0F, y - cap, w, cap, focus, content_alpha);
-            dialog_chrome::dialog_shadowed_text(c, left, 420.0F, y, 24.0F, content_alpha, focus, false);
-          } else {
-            dialog_chrome::dialog_shadowed_text(c, left, 420.0F, y, 24.0F, content_alpha * 0.88F, 0.0F, false);
-          }
+          setup_controls::selectable_text(c, left, 420.0F, y, 24.0F, focused, content_alpha * edge_fade, false, false, false);
           const float rw = renderer.text_width_pixels(right, 20.0F * c.scale * ui) / c.scale;
-          dialog_chrome::dialog_shadowed_text(c, right, 1520.0F - rw, y, 20.0F, content_alpha * (focused ? 0.94F : 0.68F), 0.0F, false);
+          dialog_chrome::dialog_shadowed_text(c, right, 1520.0F - rw, y, 20.0F, content_alpha * edge_fade * (focused ? 0.94F : 0.68F), 0.0F, false);
         }
+        renderer.reset_clip();
       }
       if (!bt_state_.adapter_name.empty()) {
         dialog_chrome::bottom_hint(c, "Adapter: " + bt_state_.adapter_name, content_alpha);
@@ -543,10 +552,14 @@ private:
   std::vector<openxmb::integrations::BluetoothDevice> devices_;
   std::string error_msg_;
   std::size_t selected_{0};
+  float visual_scroll_{0.0F};
   std::size_t empty_choice_{0};
   std::future<WorkerResult> worker_;
   shell* host_{nullptr};
+  media_icons icons_;
+  bool icons_loaded_{false};
   std::chrono::steady_clock::time_point opened_{std::chrono::steady_clock::now()};
+  std::chrono::steady_clock::time_point last_render_{};
 };
 
 // ---------------------------------------------------------------------------
@@ -574,6 +587,13 @@ public:
 
   result tick(shell* host) override {
     host_ = host;
+    if (!icons_loaded_ && host != nullptr) {
+      icons_loaded_ = true;
+      if (auto* loader = host->resource_loader_ptr()) {
+        icons_.load(*loader, "../setup/bar_network");
+        icons_.load(*loader, "../setup/lan_cable");
+      }
+    }
     if (stage_ == Stage::scanning && scan_job_.valid() &&
         scan_job_.wait_for(std::chrono::seconds{0}) == std::future_status::ready) {
       try {
@@ -628,6 +648,12 @@ public:
   }
 
   void render(auroreengine::gui_renderer& renderer, shell* host) override {
+    const auto now = std::chrono::steady_clock::now();
+    const float dt = last_render_.time_since_epoch().count() > 0
+        ? std::clamp(std::chrono::duration<float>(now - last_render_).count(), 0.0F, 0.05F)
+        : 0.016F;
+    last_render_ = now;
+
     const float age = dialog_chrome::seconds_since(opened_);
     const float footer_alpha = dialog_chrome::smooth01(age / 0.12F);
     const float content_alpha = dialog_chrome::smooth01((age - 0.03F) / 0.15F);
@@ -636,14 +662,12 @@ public:
     xmb_canvas c(renderer);
     c.rect(0, 0, 1920, 1080, {0, 0, 0, dialog_chrome::shade_alpha(dialog_chrome::message_shade) * footer_alpha});
     dialog_chrome::divider_frame(c, divider_alpha);
-    dialog_chrome::header_bar(c, "Internet Connection Settings", content_alpha);
+    icons_.box(c, "../setup/bar_network", 110.0F, 150.0F, 46.0F, 46.0F, content_alpha);
+    dialog_chrome::dialog_shadowed_text(c, "Internet Connection Settings", 168.0F, 188.0F, 26.0F, content_alpha * 0.96F, 0.0F, false);
 
     const float ui = config::CONFIG.textScale;
-    const float pixels = 24.0F * c.scale * ui;
-    const float cap = 24.0F * dialog_chrome::choice_cap_height * ui;
 
     if (stage_ == Stage::intro) {
-      // Exact 024618 intro prompt
       dialog_chrome::dialog_shadowed_text(c, "Adjust settings for connection to the Internet.", 526.0F, 488.0F, 25.0F, content_alpha, 0.0F, false);
       dialog_chrome::dialog_shadowed_text(c, "If making a wired connection, you must have an Ethernet cable connected.", 526.0F, 526.0F, 25.0F, content_alpha, 0.0F, false);
       dialog_chrome::text_choice_row(c, renderer, 960.0F, 610.0F, std::array<std::string_view, 1>{"OK"}, 0, 0.0F, content_alpha);
@@ -653,7 +677,8 @@ public:
                                           960.0F, 524.0F, 26.0F, content_alpha, 0.0F, true);
       dialog_chrome::dialog_shadowed_text(c, "Please wait.", 960.0F, 566.0F, 26.0F, content_alpha, 0.0F, true);
     } else if (stage_ == Stage::ssid_list) {
-      dialog_chrome::wizard_arrows(c, true, !networks_.empty(), content_alpha);
+      setup_controls::page_arrow(c, true, content_alpha);
+      if (!networks_.empty()) setup_controls::page_arrow(c, false, content_alpha);
       dialog_chrome::dialog_shadowed_text(c, "Select an access point.", 960.0F, 304.0F, 25.0F, content_alpha, 0.0F, true);
       if (networks_.empty()) {
         dialog_chrome::dialog_shadowed_text(c, scan_error_.empty() ? "No wireless access points were found." : scan_error_,
@@ -662,52 +687,52 @@ public:
         const float start_y = 374.0F;
         const float pitch = 44.0F * ui;
         const std::size_t cap_rows = 10;
-        const std::size_t scroll = selected_ >= cap_rows ? (selected_ - cap_rows + 1) : 0;
+        const std::size_t target_scroll = selected_ >= cap_rows ? (selected_ - cap_rows + 1) : 0;
+        const float blend = 1.0F - std::exp(-16.0F * dt);
+        visual_scroll_ += (static_cast<float>(target_scroll) - visual_scroll_) * blend;
+        if (std::abs(static_cast<float>(target_scroll) - visual_scroll_) < 0.002F) visual_scroll_ = static_cast<float>(target_scroll);
+
         if (networks_.size() > cap_rows) {
-          dialog_chrome::vertical_scrollbar(
+          setup_controls::scrollbar_smooth(
               c, 340.0F, start_y - 20.0F, static_cast<float>(cap_rows) * pitch - 8.0F,
-              static_cast<float>(scroll) / static_cast<float>(networks_.size() - cap_rows),
-              static_cast<float>(cap_rows) / static_cast<float>(networks_.size()),
-              scroll > 0, scroll + cap_rows < networks_.size(), content_alpha);
+              networks_.size(), cap_rows, visual_scroll_, content_alpha);
         }
-        for (std::size_t i = 0; i < cap_rows && scroll + i < networks_.size(); ++i) {
-          const std::size_t idx = scroll + i;
+        renderer.set_clip(
+            (c.ox + 360.0F * c.scale) / static_cast<float>(renderer.frame_size.width),
+            (c.oy + (start_y - 30.0F * ui) * c.scale) / static_cast<float>(renderer.frame_size.height),
+            (1220.0F * c.scale) / static_cast<float>(renderer.frame_size.width),
+            ((static_cast<float>(cap_rows) * pitch + 16.0F * ui) * c.scale) / static_cast<float>(renderer.frame_size.height));
+        for (std::size_t idx = 0; idx < networks_.size(); ++idx) {
+          const float rel = static_cast<float>(idx) - visual_scroll_;
+          if (rel < -1.1F || rel > static_cast<float>(cap_rows) + 0.3F) continue;
+          float edge_fade = 1.0F;
+          if (rel < 0.0F) edge_fade = std::clamp(1.0F + rel, 0.0F, 1.0F);
+          else if (rel > static_cast<float>(cap_rows) - 1.0F) edge_fade = std::clamp(static_cast<float>(cap_rows) - rel, 0.0F, 1.0F);
           const auto& n = networks_[idx];
-          const float y = start_y + static_cast<float>(i) * pitch;
+          const float y = start_y + rel * pitch;
           const bool focused = (idx == selected_);
           const std::string title = n.connected ? (n.ssid + "  [Connected]") : n.ssid;
           const std::string meta = n.security + "   " + std::to_string(n.signal_percent) + "%";
-          if (focused) {
-            const float w = renderer.text_width_pixels(title, pixels) / c.scale;
-            const float focus = 0.65F + 0.35F * dialog_chrome::focus_breath();
-            dialog_chrome::choice_focus_halo(c, 420.0F, y - cap, w, cap, focus, content_alpha);
-            dialog_chrome::dialog_shadowed_text(c, title, 420.0F, y, 24.0F, content_alpha, focus, false);
-          } else {
-            dialog_chrome::dialog_shadowed_text(c, title, 420.0F, y, 24.0F, content_alpha * 0.88F, 0.0F, false);
-          }
+          setup_controls::selectable_text(c, title, 420.0F, y, 24.0F, focused, content_alpha * edge_fade, false, false, false);
           const float rw = renderer.text_width_pixels(meta, 20.0F * c.scale * ui) / c.scale;
-          dialog_chrome::dialog_shadowed_text(c, meta, 1520.0F - rw, y, 20.0F, content_alpha * (focused ? 0.94F : 0.70F), 0.0F, false);
+          dialog_chrome::dialog_shadowed_text(c, meta, 1520.0F - rw, y, 20.0F, content_alpha * edge_fade * (focused ? 0.94F : 0.70F), 0.0F, false);
         }
+        renderer.reset_clip();
       }
       dialog_chrome::bottom_hint(c, "Press Enter to connect or forget a saved network. Press Left to go back.", content_alpha);
     } else {
-      const bool has_left = (stage_ != Stage::method);
-      dialog_chrome::wizard_arrows(c, has_left, true, content_alpha);
+      if (stage_ != Stage::method) setup_controls::page_arrow(c, true, content_alpha);
+      setup_controls::page_arrow(c, false, content_alpha);
       const auto prompt = current_prompt();
       const auto opts = current_options();
       dialog_chrome::dialog_shadowed_text(c, prompt, 960.0F, 336.0F, 26.0F, content_alpha, 0.0F, true);
       const float pitch = 44.0F * ui;
       for (std::size_t i = 0; i < opts.size(); ++i) {
         const float y = 516.0F + static_cast<float>(i) * pitch;
-        const bool focused = (i == selected_);
-        if (focused) {
-          const float w = renderer.text_width_pixels(opts[i], pixels) / c.scale;
-          const float focus = 0.65F + 0.35F * dialog_chrome::focus_breath();
-          dialog_chrome::choice_focus_halo(c, 856.0F, y - cap, w, cap, focus, content_alpha);
-          dialog_chrome::dialog_shadowed_text(c, opts[i], 856.0F, y, 25.0F, content_alpha, focus, false);
-        } else {
-          dialog_chrome::dialog_shadowed_text(c, opts[i], 856.0F, y, 25.0F, content_alpha * 0.86F, 0.0F, false);
-        }
+        setup_controls::selectable_text(c, opts[i], 856.0F, y, 25.0F, i == selected_, content_alpha, false, true, false);
+      }
+      if (stage_ == Stage::connection_type && selected_ == 0) {
+        icons_.box(c, "../setup/lan_cable", 960.0F - 151.0F, 680.0F, 302.0F, 34.0F, content_alpha);
       }
       const auto hint = current_hint();
       if (!hint.empty()) dialog_chrome::bottom_hint(c, hint, content_alpha);
@@ -852,13 +877,17 @@ private:
 
   Stage stage_{Stage::intro};
   std::size_t selected_{0};
+  float visual_scroll_{0.0F};
   std::string chosen_ssid_;
   std::vector<openxmb::integrations::WifiNetwork> networks_;
   std::string scan_error_;
   std::future<std::pair<std::vector<openxmb::integrations::WifiNetwork>, std::string>> scan_job_;
   std::future<openxmb::integrations::SystemControlResult> connect_job_;
   shell* host_{nullptr};
+  media_icons icons_;
+  bool icons_loaded_{false};
   std::chrono::steady_clock::time_point opened_{std::chrono::steady_clock::now()};
+  std::chrono::steady_clock::time_point last_render_{};
 };
 
 } // namespace app

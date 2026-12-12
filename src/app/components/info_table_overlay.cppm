@@ -23,6 +23,7 @@ module;
 #include <array>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <functional>
 #include <future>
@@ -41,6 +42,7 @@ import openxmb.config;
 import :component;
 import :dialog_chrome;
 import :main;
+import :setup_controls;
 import :text_entry;
 import :xmb_presentation;
 
@@ -59,8 +61,11 @@ public:
     std::function<void(std::string)> on_edit;
   };
 
-  explicit info_table_overlay(std::string header_title, std::vector<Row> rows = {})
-      : header_title_(std::move(header_title)), rows_(std::move(rows)) {}
+  explicit info_table_overlay(std::string header_title, std::vector<Row> rows = {},
+                              std::string header_icon = {})
+      : header_title_(std::move(header_title)),
+        header_icon_(std::move(header_icon)),
+        rows_(std::move(rows)) {}
 
   ~info_table_overlay() override {
     if (icon_ready_.valid()) {
@@ -71,6 +76,7 @@ public:
     }
   }
 
+  void set_header_icon(std::string bar_name) { header_icon_ = std::move(bar_name); }
   void set_preview_icon(std::filesystem::path path, int slot_badge = 0) {
     icon_path_ = std::move(path);
     slot_badge_ = slot_badge;
@@ -78,8 +84,6 @@ public:
   void set_marquee_note(std::string note) { marquee_note_ = std::move(note); }
   void set_subtitle(std::string subtitle) { subtitle_ = std::move(subtitle); }
 
-  // Runs a background task while displaying the PS3 "Please wait..." + radar
-  // spinner screen; worker calls `publish(rows, done)` to update rows live.
   void start_async(std::string waiting_text,
                    std::function<void(std::function<void(std::vector<Row>, bool)>)> task) {
     waiting_text_ = std::move(waiting_text);
@@ -105,6 +109,12 @@ public:
 
   result tick(shell* host) override {
     host_ = host;
+    if (!header_icon_.empty() && !header_icon_loaded_ && host != nullptr) {
+      header_icon_loaded_ = true;
+      if (auto* loader = host->resource_loader_ptr()) {
+        setup_icons_.load(*loader, std::string("../setup/") + header_icon_);
+      }
+    }
     if (!icon_path_.empty() && !icon_requested_ && host != nullptr) {
       icon_requested_ = true;
       if (auto* loader = host->resource_loader_ptr()) {
@@ -181,6 +191,12 @@ public:
   }
 
   void render(auroreengine::gui_renderer& renderer, shell* host) override {
+    const auto now = std::chrono::steady_clock::now();
+    const float dt = last_render_.time_since_epoch().count() > 0
+        ? std::clamp(std::chrono::duration<float>(now - last_render_).count(), 0.0F, 0.05F)
+        : 0.016F;
+    last_render_ = now;
+
     const float age = dialog_chrome::seconds_since(opened_);
     const float footer_alpha = dialog_chrome::smooth01(age / 0.12F);
     const float content_alpha = dialog_chrome::smooth01((age - 0.03F) / 0.15F);
@@ -191,7 +207,11 @@ public:
     c.rect(0, 0, 1920, 1080, {0, 0, 0, shade * footer_alpha});
     dialog_chrome::divider_frame(c, divider_alpha);
     if (!header_title_.empty()) {
-      dialog_chrome::header_bar(c, header_title_, content_alpha);
+      const float tx = !header_icon_.empty() ? 168.0F : 110.0F;
+      if (!header_icon_.empty()) {
+        setup_icons_.box(c, std::string("../setup/") + header_icon_, 110.0F, 150.0F, 46.0F, 46.0F, content_alpha);
+      }
+      dialog_chrome::dialog_shadowed_text(c, header_title_, tx, 188.0F, 26.0F, content_alpha * 0.96F, 0.0F, false);
     }
 
     const bool is_loading = loading_.load(std::memory_order_acquire);
@@ -219,7 +239,6 @@ public:
           const float dh = ih * fit;
           c.image(*icon_texture_, box_cx - dw * 0.5F, box_cy - dh * 0.5F, dw, dh, {1, 1, 1, content_alpha});
         } else {
-          // Framed card icon fallback (025614)
           dialog_chrome::edge_glow(c, box_cx - 86.0F, box_cy - 86.0F, 172.0F, 172.0F,
                                    0.40F, 0.08F, 2.0F, 1.0F, content_alpha);
         }
@@ -241,39 +260,59 @@ public:
       const std::size_t max_off = rows_.size() > cap ? (rows_.size() - cap) : 0;
       scroll_offset_ = std::min(scroll_offset_, max_off);
 
+      // Smooth exponential gliding scroll (matches PS3 XMB smooth glide)
+      const float target_scroll = static_cast<float>(scroll_offset_);
+      const float blend = 1.0F - std::exp(-16.0F * dt);
+      visual_scroll_ += (target_scroll - visual_scroll_) * blend;
+      if (std::abs(target_scroll - visual_scroll_) < 0.002F) visual_scroll_ = target_scroll;
+
       const float list_top = has_preview ? 496.0F : (!subtitle_.empty() ? 320.0F : 300.0F);
+      const float list_height = static_cast<float>(cap) * row_pitch;
       const float key_right_x = has_preview ? 802.0F : 934.0F;
       const float val_left_x = key_right_x + 36.0F;
       const float pixels = row_size * c.scale * ui;
 
-      // Left-side PS3 vertical scrollbar when rows overflow (025711-025717)
+      // Shared PS3 glass-tube scrollbar ONLY when rows actually overflow (024606 vs 025711)
       if (rows_.size() > cap) {
-        const float sb_h = static_cast<float>(cap) * row_pitch - 12.0F;
-        const float off_frac = max_off > 0 ? static_cast<float>(scroll_offset_) / static_cast<float>(max_off) : 0.0F;
-        const float thumb_frac = static_cast<float>(cap) / static_cast<float>(rows_.size());
-        dialog_chrome::vertical_scrollbar(
-            c, 206.0F, list_top - 22.0F, sb_h, off_frac, thumb_frac,
-            scroll_offset_ > 0, scroll_offset_ + cap < rows_.size(), content_alpha);
+        setup_controls::scrollbar_smooth(
+            c, 210.0F, list_top - 22.0F, list_height - 12.0F,
+            rows_.size(), cap, visual_scroll_, content_alpha);
       }
 
-      for (std::size_t i = 0; i < cap && scroll_offset_ + i < rows_.size(); ++i) {
-        const std::size_t idx = scroll_offset_ + i;
+      // Clip list viewport cleanly during smooth glide
+      const float clip_top = list_top - 30.0F * ui;
+      const float clip_h = list_height + 16.0F * ui;
+      renderer.set_clip(
+          (c.ox + 225.0F * c.scale) / static_cast<float>(renderer.frame_size.width),
+          (c.oy + clip_top * c.scale) / static_cast<float>(renderer.frame_size.height),
+          (1560.0F * c.scale) / static_cast<float>(renderer.frame_size.width),
+          (clip_h * c.scale) / static_cast<float>(renderer.frame_size.height));
+
+      for (std::size_t idx = 0; idx < rows_.size(); ++idx) {
+        const float rel = static_cast<float>(idx) - visual_scroll_;
+        if (rel < -1.1F || rel > static_cast<float>(cap) + 0.3F) continue;
+        float edge_fade = 1.0F;
+        if (rel < 0.0F) edge_fade = std::clamp(1.0F + rel, 0.0F, 1.0F);
+        else if (rel > static_cast<float>(cap) - 1.0F) {
+          edge_fade = std::clamp(static_cast<float>(cap) - rel, 0.0F, 1.0F);
+        }
+        const float row_a = content_alpha * edge_fade;
         const auto& row = rows_[idx];
-        const float y = list_top + static_cast<float>(i) * row_pitch;
+        const float y = list_top + rel * row_pitch;
         const float kw = renderer.text_width_pixels(row.key, pixels) / c.scale;
-        dialog_chrome::dialog_shadowed_text(c, row.key, key_right_x - kw, y, row_size, content_alpha * 0.92F, 0.0F, false);
+        dialog_chrome::dialog_shadowed_text(c, row.key, key_right_x - kw, y, row_size, row_a * 0.92F, 0.0F, false);
 
         const bool is_edit_focused = row.editable && idx == focus_index_;
         if (row.editable) {
           const float vw = std::max(26.0F, renderer.text_width_pixels(row.value.empty() ? "-" : row.value, pixels) / c.scale + 16.0F);
           dialog_chrome::text_box(c, val_left_x - 8.0F, y - 24.0F * ui, vw, 32.0F * ui,
-                                  {.focus = is_edit_focused ? 1.0F : 0.15F, .pressed = 0.0F, .alpha = content_alpha});
+                                  {.focus = is_edit_focused ? 1.0F : 0.15F, .pressed = 0.0F, .alpha = row_a});
         }
-        dialog_chrome::dialog_shadowed_text(
+        setup_controls::selectable_text(
             c, row.value.empty() ? "-" : row.value, val_left_x, y, row_size,
-            content_alpha * (is_edit_focused ? 1.0F : 0.94F),
-            is_edit_focused ? (0.4F + 0.4F * dialog_chrome::focus_breath()) : 0.0F, false);
+            is_edit_focused, row_a, false, false, false);
       }
+      renderer.reset_clip();
 
       if (!marquee_note_.empty()) {
         dialog_chrome::marquee_line(c, renderer, marquee_note_, dialog_chrome::divider_bottom_y - 16.0F,
@@ -304,7 +343,7 @@ private:
   }
 
   [[nodiscard]] std::size_t visible_capacity() const {
-    return !icon_path_.empty() ? 8U : 13U;
+    return !icon_path_.empty() ? 8U : 14U;
   }
 
   void ensure_visible(std::size_t idx) {
@@ -314,6 +353,9 @@ private:
   }
 
   std::string header_title_;
+  std::string header_icon_;
+  bool header_icon_loaded_{false};
+  media_icons setup_icons_;
   std::string subtitle_;
   std::string marquee_note_;
   std::string waiting_text_;
@@ -329,9 +371,11 @@ private:
   std::future<void> async_job_;
 
   std::size_t scroll_offset_{0};
+  float visual_scroll_{0.0F};
   std::size_t focus_index_{0};
   shell* host_{nullptr};
   std::chrono::steady_clock::time_point opened_{std::chrono::steady_clock::now()};
+  std::chrono::steady_clock::time_point last_render_{};
 };
 
 } // namespace app

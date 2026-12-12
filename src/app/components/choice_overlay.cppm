@@ -62,8 +62,10 @@ export class choice_overlay : public component, public action_receiver {
         void set_item_disabled(std::size_t index, bool disabled) {
             if(disabled) disabled_items_[index] = true; else disabled_items_.erase(index);
         }
-        void set_item_badge(std::size_t index, std::string badge) {
-            if(badge.empty()) item_badges_.erase(index); else item_badges_[index] = std::move(badge);
+        // Attaches an input-device-aware shell button prompt next to row `index`
+        // (automatically adapts between PlayStation, Xbox, and Keyboard icons).
+        void set_item_button(std::size_t index, prompt_button btn) {
+            item_buttons_[index] = btn;
         }
         // Baseline of the first option row in 1080p design units: 518 matches
         // Settings > Colour; the Users options list sat lower, at 559.
@@ -115,11 +117,13 @@ export class choice_overlay : public component, public action_receiver {
         std::size_t group_split_ = 0;
         std::map<std::size_t, sub_menu> sub_menus_;
         std::map<std::size_t, bool> disabled_items_;
-        std::map<std::size_t, std::string> item_badges_;
+        std::map<std::size_t, prompt_button> item_buttons_;
         bool sub_open_ = false;
         std::size_t sub_parent_ = 0;
         unsigned int sub_selection_ = 0;
+        float sub_visual_selection_ = 0.0F;
         steady_time_point sub_toggled_time_{};
+        steady_time_point last_render_time_{};
 };
 
 }

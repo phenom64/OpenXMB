@@ -71,6 +71,18 @@ struct DecodedGamebootLogo {
 [[nodiscard]] std::optional<std::filesystem::path> find_psp_gameboot_pmf(
     const std::vector<std::filesystem::path>& candidate_roots);
 
+// Searches candidate PPSSPP memstick/NAND roots for PSP/NAND/flash0/vsh/resource/opening_plugin.rco.
+[[nodiscard]] std::optional<std::filesystem::path> find_psp_opening_rco(
+    const std::vector<std::filesystem::path>& candidate_roots);
+
+// Decodes the genuine Sony tex_psp_logo GIM embedded in a user's local PSP
+// firmware opening_plugin.rco (\0PRF + LZRC + little-endian MIG.00.1PSP GIM).
+[[nodiscard]] std::optional<DecodedGamebootLogo> decode_psp_gameboot_logo_rco(
+    std::span<const std::uint8_t> rco_bytes);
+
+[[nodiscard]] std::optional<DecodedGamebootLogo> load_psp_gameboot_logo_from_rco_file(
+    const std::filesystem::path& rco_path);
+
 // Decrypts and decodes the genuine Sony PlayStation 2 disc logo embedded in
 // sector 0..13 of a PS2 ISO image (auto-detecting NTSC 384x64 vs PAL 344x71)
 // and upscales 4x to soft-edged RGBA white-on-transparent.

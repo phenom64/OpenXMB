@@ -539,4 +539,330 @@ std::optional<DecodedGamebootLogo> load_ps2_gameboot_logo_from_iso(
   return decode_ps2_gameboot_logo_sectors(buf);
 }
 
+namespace {
+
+// Sony PSP LZRC range-coder decompressor (for \0PRF firmware RCO tables & GIMs).
+[[nodiscard]] std::optional<std::vector<std::uint8_t>> decompress_psp_lzrc(
+    std::span<const std::uint8_t> src, std::size_t expected_out) {
+  if(src.size() < 5u || expected_out == 0u || expected_out > kMaxGimBytes) return std::nullopt;
+  std::size_t in_ptr = 0;
+  auto get_byte = [&]() -> std::uint8_t {
+    if(in_ptr >= src.size()) return 0u;
+    return src[in_ptr++];
+  };
+  const std::uint8_t lc = get_byte();
+  std::uint32_t code = (static_cast<std::uint32_t>(get_byte()) << 24) |
+                       (static_cast<std::uint32_t>(get_byte()) << 16) |
+                       (static_cast<std::uint32_t>(get_byte()) << 8) |
+                       static_cast<std::uint32_t>(get_byte());
+  if(lc & 0x80u) {
+    const std::size_t copy_sz = std::min<std::size_t>({code, expected_out, src.size() - 5u});
+    return std::vector<std::uint8_t>(src.begin() + 5, src.begin() + static_cast<std::ptrdiff_t>(5u + copy_sz));
+  }
+  if(lc > 7u) return std::nullopt;
+
+  std::vector<std::uint8_t> out(expected_out);
+  std::size_t out_ptr = 0;
+  std::uint32_t range = 0xFFFFFFFFu;
+  std::array<std::array<std::uint8_t, 256>, 8> bm_literal{};
+  std::array<std::array<std::uint8_t, 51>, 8> bm_dist_bits{};
+  std::array<std::array<std::uint8_t, 8>, 44> bm_dist{};
+  std::array<std::array<std::uint8_t, 8>, 8> bm_match{};
+  std::array<std::array<std::uint8_t, 31>, 8> bm_len{};
+  for(auto& row : bm_literal) row.fill(0x80u);
+  for(auto& row : bm_dist_bits) row.fill(0x80u);
+  for(auto& row : bm_dist) row.fill(0x80u);
+  for(auto& row : bm_match) row.fill(0x80u);
+  for(auto& row : bm_len) row.fill(0x80u);
+
+  auto normalize = [&]() {
+    if(range < 0x01000000u) {
+      range <<= 8;
+      code = (code << 8) + get_byte();
+    }
+  };
+  auto rc_bit = [&](std::uint8_t* prob) -> int {
+    normalize();
+    const std::uint32_t bound = (range >> 8) * (*prob);
+    *prob = static_cast<std::uint8_t>(*prob - (*prob >> 3));
+    if(code < bound) {
+      range = bound;
+      *prob = static_cast<std::uint8_t>(*prob + 31u);
+      return 1;
+    }
+    code -= bound;
+    range -= bound;
+    return 0;
+  };
+  auto rc_bittree = [&](std::uint8_t* probs, int limit) -> int {
+    int number = 1;
+    do {
+      number = (number << 1) + rc_bit(probs + number);
+    } while(number < limit);
+    return number;
+  };
+  auto rc_number = [&](std::uint8_t* prob, int n) -> int {
+    std::uint32_t number = 1;
+    if(n > 3) {
+      number = (number << 1) + static_cast<std::uint32_t>(rc_bit(prob + 3));
+      if(n > 4) {
+        number = (number << 1) + static_cast<std::uint32_t>(rc_bit(prob + 3));
+        if(n > 5) {
+          normalize();
+          for(int i = 0; i < n - 5; ++i) {
+            range >>= 1;
+            number <<= 1;
+            if(code < range) number += 1u;
+            else code -= range;
+          }
+        }
+      }
+    }
+    if(n > 0) {
+      number = (number << 1) + static_cast<std::uint32_t>(rc_bit(prob));
+      if(n > 1) {
+        number = (number << 1) + static_cast<std::uint32_t>(rc_bit(prob + 1));
+        if(n > 2) number = (number << 1) + static_cast<std::uint32_t>(rc_bit(prob + 2));
+      }
+    }
+    return static_cast<int>(number);
+  };
+
+  int rc_state = 0;
+  std::uint8_t last_byte = 0;
+  while(true) {
+    int match_step = 0;
+    if(rc_bit(&bm_match[static_cast<std::size_t>(rc_state)][0]) == 0) {
+      if(rc_state > 0) --rc_state;
+      const int byte = rc_bittree(bm_literal[(last_byte >> lc) & 7u].data(), 0x100) - 0x100;
+      if(out_ptr >= expected_out) return std::nullopt;
+      out[out_ptr++] = static_cast<std::uint8_t>(byte);
+    } else {
+      int len_bits = 0;
+      for(int i = 0; i < 7; ++i) {
+        ++match_step;
+        if(rc_bit(&bm_match[static_cast<std::size_t>(rc_state)][static_cast<std::size_t>(match_step)]) == 0) break;
+        ++len_bits;
+      }
+      int match_len = 1;
+      if(len_bits > 0) {
+        const int len_state = ((len_bits - 1) << 2) + static_cast<int>((out_ptr << (len_bits - 1)) & 3u);
+        match_len = rc_number(&bm_len[static_cast<std::size_t>(rc_state)][static_cast<std::size_t>(len_state)], len_bits);
+        if(match_len == 0xFF) {
+          out.resize(out_ptr);
+          return out;
+        }
+      }
+      const int dist_state = match_len > 2 ? 7 : 0;
+      const int limit = match_len > 2 ? 44 : 8;
+      const int dist_bits = rc_bittree(&bm_dist_bits[static_cast<std::size_t>(len_bits)][static_cast<std::size_t>(dist_state)], limit) - limit;
+      if(dist_bits < 0 || dist_bits >= 44) return std::nullopt;
+      const int match_dist = dist_bits > 0 ? rc_number(bm_dist[static_cast<std::size_t>(dist_bits)].data(), dist_bits) : 1;
+      if(match_dist <= 0 || static_cast<std::size_t>(match_dist) > out_ptr) return std::nullopt;
+      for(int i = 0; i < match_len + 1; ++i) {
+        if(out_ptr >= expected_out) return std::nullopt;
+        out[out_ptr] = out[out_ptr - static_cast<std::size_t>(match_dist)];
+        ++out_ptr;
+      }
+      rc_state = 6 + static_cast<int>((out_ptr + 1u) & 1u);
+    }
+    last_byte = out[out_ptr - 1u];
+  }
+}
+
+[[nodiscard]] std::optional<DecodedGamebootLogo> decode_psp_le_gim(std::span<const std::uint8_t> g) {
+  if(g.size() < 0x60u || std::memcmp(g.data(), "MIG.00.1PSP", 11) != 0) return std::nullopt;
+  std::vector<std::uint8_t> palette;
+  std::uint16_t img_fmt = 0, img_order = 0, img_w = 0, img_h = 0, img_bpp = 0;
+  std::span<const std::uint8_t> img_pixels;
+
+  std::size_t pos = 0x10u;
+  while(pos + 16u <= g.size()) {
+    const std::uint16_t cid = read_le16(g, pos);
+    const std::uint32_t next_off = read_le32(g, pos + 8u);
+    const std::uint32_t data_off = read_le32(g, pos + 12u);
+    if(cid == 0x0002u || cid == 0x0003u) {
+      if(data_off < 16u) break;
+      pos += data_off;
+      continue;
+    }
+    if((cid == 0x0004u || cid == 0x0005u) && pos + data_off + 0x40u <= g.size()) {
+      const std::size_t hdr = pos + data_off;
+      const std::uint16_t fmt = read_le16(g, hdr + 4u);
+      const std::uint16_t order = read_le16(g, hdr + 6u);
+      const std::uint16_t w = read_le16(g, hdr + 8u);
+      const std::uint16_t h = read_le16(g, hdr + 10u);
+      const std::uint16_t bpp = read_le16(g, hdr + 12u);
+      const std::uint32_t frm_off = read_le32(g, hdr + 28u);
+      const std::size_t pix_start = hdr + frm_off;
+      const std::size_t chunk_end = std::min(g.size(), pos + next_off);
+      if(pix_start < chunk_end) {
+        if(cid == 0x0005u && fmt == 3u) {
+          palette.assign(g.begin() + static_cast<std::ptrdiff_t>(pix_start),
+                         g.begin() + static_cast<std::ptrdiff_t>(chunk_end));
+        } else if(cid == 0x0004u && w > 0u && h > 0u && w <= kMaxLogoDim && h <= kMaxLogoDim) {
+          img_fmt = fmt; img_order = order; img_w = w; img_h = h; img_bpp = bpp;
+          img_pixels = g.subspan(pix_start, chunk_end - pix_start);
+        }
+      }
+    }
+    if(next_off == 0u) break;
+    pos += next_off;
+  }
+
+  if(img_w == 0u || img_h == 0u || img_pixels.empty()) return std::nullopt;
+  const std::size_t row_bytes = (static_cast<std::size_t>(img_w) * img_bpp + 7u) / 8u;
+  const std::size_t stride = ((row_bytes + 15u) / 16u) * 16u;
+  const std::size_t aligned_h = img_order == 1u ? (((static_cast<std::size_t>(img_h) + 7u) / 8u) * 8u) : static_cast<std::size_t>(img_h);
+  if(img_pixels.size() < stride * aligned_h) return std::nullopt;
+
+  std::vector<std::uint8_t> linear(stride * aligned_h);
+  if(img_order == 1u) {
+    // PSP GE 16-byte x 8-row tile unswizzle
+    const std::size_t bx_count = stride / 16u;
+    const std::size_t by_count = aligned_h / 8u;
+    std::size_t src_i = 0;
+    for(std::size_t by = 0; by < by_count; ++by) {
+      for(std::size_t bx = 0; bx < bx_count; ++bx) {
+        for(std::size_t r = 0; r < 8u; ++r) {
+          std::memcpy(linear.data() + (by * 8u + r) * stride + bx * 16u, img_pixels.data() + src_i, 16u);
+          src_i += 16u;
+        }
+      }
+    }
+  } else {
+    std::memcpy(linear.data(), img_pixels.data(), linear.size());
+  }
+
+  DecodedGamebootLogo out;
+  out.width = img_w;
+  out.height = img_h;
+  out.rgba.resize(static_cast<std::size_t>(img_w) * img_h * 4u);
+  if(img_fmt == 5u && palette.size() >= 1024u) {
+    for(std::uint32_t y = 0; y < img_h; ++y) {
+      for(std::uint32_t x = 0; x < img_w; ++x) {
+        const std::size_t idx = linear[static_cast<std::size_t>(y) * stride + x];
+        const std::size_t dst = (static_cast<std::size_t>(y) * img_w + x) * 4u;
+        out.rgba[dst + 0] = palette[idx * 4u + 0];
+        out.rgba[dst + 1] = palette[idx * 4u + 1];
+        out.rgba[dst + 2] = palette[idx * 4u + 2];
+        out.rgba[dst + 3] = palette[idx * 4u + 3];
+      }
+    }
+    return out;
+  }
+  if(img_fmt == 3u && img_bpp == 32u) {
+    for(std::uint32_t y = 0; y < img_h; ++y) {
+      std::memcpy(out.rgba.data() + static_cast<std::size_t>(y) * img_w * 4u,
+                  linear.data() + static_cast<std::size_t>(y) * stride,
+                  static_cast<std::size_t>(img_w) * 4u);
+    }
+    return out;
+  }
+  return std::nullopt;
+}
+
+} // namespace
+
+std::optional<std::filesystem::path> find_psp_opening_rco(
+    const std::vector<std::filesystem::path>& candidate_roots) {
+  std::error_code ec;
+  for(const auto& root : candidate_roots) {
+    if(root.empty()) continue;
+    if(std::filesystem::is_regular_file(root, ec) && !ec) {
+      if(iequals(root.filename().string(), "opening_plugin.rco")) return root;
+      const auto beside = root.parent_path() / "opening_plugin.rco";
+      if(std::filesystem::is_regular_file(beside, ec) && !ec) return beside;
+      continue;
+    }
+    for(const auto& rel : {
+            std::filesystem::path("PSP/NAND/flash0/vsh/resource/opening_plugin.rco"),
+            std::filesystem::path("memstick/PSP/NAND/flash0/vsh/resource/opening_plugin.rco"),
+            std::filesystem::path("flash0/vsh/resource/opening_plugin.rco"),
+            std::filesystem::path("vsh/resource/opening_plugin.rco"),
+            std::filesystem::path("opening_plugin.rco")}) {
+      const auto candidate = root / rel;
+      if(std::filesystem::is_regular_file(candidate, ec) && !ec) return candidate;
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<DecodedGamebootLogo> decode_psp_gameboot_logo_rco(
+    std::span<const std::uint8_t> rco) {
+  if(rco.size() < 0xB4u || rco.size() > kMaxRcoBytes) return std::nullopt;
+  if(rco[0] != 0x00u || rco[1] != 'P' || rco[2] != 'R' || rco[3] != 'F') return std::nullopt;
+  const std::uint32_t hdr_comp = read_le32(rco, 0x0Cu);
+  const std::uint32_t img_table_off = read_le32(rco, 0x24u);
+  const std::uint32_t label_off = read_le32(rco, 0x40u);
+  const std::uint32_t img_data_off = read_le32(rco, 0x80u);
+  if(img_table_off == 0xFFFFFFFFu || label_off == 0xFFFFFFFFu || img_data_off >= rco.size()) return std::nullopt;
+
+  std::vector<std::uint8_t> full_hdr;
+  if((hdr_comp & 0x20u) != 0u) {
+    const std::uint32_t packed = read_le32(rco, 0xA4u);
+    const std::uint32_t unpacked = read_le32(rco, 0xA8u);
+    if(0xB0u + packed > rco.size() || unpacked == 0u || unpacked > kMaxGimBytes) return std::nullopt;
+    auto dec = decompress_psp_lzrc(rco.subspan(0xB0u, packed), unpacked);
+    if(!dec) return std::nullopt;
+    full_hdr.reserve(0xA4u + dec->size());
+    full_hdr.insert(full_hdr.end(), rco.begin(), rco.begin() + 0xA4);
+    full_hdr.insert(full_hdr.end(), dec->begin(), dec->end());
+  } else {
+    full_hdr.assign(rco.begin(), rco.end());
+  }
+
+  if(img_table_off + 0x28u > full_hdr.size()) return std::nullopt;
+  const std::uint32_t num_entries = read_le32(full_hdr, img_table_off + 0x10u);
+  auto label_at = [&](std::uint32_t rel) -> std::string_view {
+    if(rel == 0xFFFFFFFFu || static_cast<std::size_t>(label_off) + rel >= full_hdr.size()) return {};
+    const char* start = reinterpret_cast<const char*>(full_hdr.data() + label_off + rel);
+    const std::size_t max_len = full_hdr.size() - (static_cast<std::size_t>(label_off) + rel);
+    std::size_t len = 0;
+    while(len < max_len && start[len] != '\0') ++len;
+    return std::string_view(start, len);
+  };
+
+  std::size_t pos = img_table_off + 0x28u;
+  for(std::uint32_t i = 0; i < num_entries && pos + 0x38u <= full_hdr.size(); ++i, pos += 0x38u) {
+    const std::uint32_t name_off = read_le32(full_hdr, pos + 0x04u);
+    const std::string_view name = label_at(name_off);
+    if(!iequals(name, "tex_psp_logo")) continue;
+    const std::uint32_t fmt_comp = read_le32(full_hdr, pos + 0x28u);
+    const std::uint16_t comp = static_cast<std::uint16_t>((fmt_comp >> 16) & 0xFFFFu);
+    const std::uint32_t size_c = read_le32(full_hdr, pos + 0x2Cu);
+    const std::uint32_t off_d = read_le32(full_hdr, pos + 0x30u);
+    const std::uint32_t size_u = read_le32(full_hdr, pos + 0x34u);
+    if(static_cast<std::size_t>(img_data_off) + off_d + size_c > rco.size()) return std::nullopt;
+    const auto raw = rco.subspan(static_cast<std::size_t>(img_data_off) + off_d, size_c);
+    std::vector<std::uint8_t> gim;
+    if(comp == 0u) gim.assign(raw.begin(), raw.end());
+    else if(comp == 1u) {
+      auto inf = inflate_zlib_at(raw, 0u);
+      if(!inf) return std::nullopt;
+      gim = std::move(*inf);
+    } else if(comp == 2u) {
+      auto dec = decompress_psp_lzrc(raw, size_u);
+      if(!dec) return std::nullopt;
+      gim = std::move(*dec);
+    } else return std::nullopt;
+    return decode_psp_le_gim(gim);
+  }
+  return std::nullopt;
+}
+
+std::optional<DecodedGamebootLogo> load_psp_gameboot_logo_from_rco_file(
+    const std::filesystem::path& rco_path) {
+  std::error_code ec;
+  if(rco_path.empty() || !std::filesystem::is_regular_file(rco_path, ec) || ec) return std::nullopt;
+  const auto fsize = std::filesystem::file_size(rco_path, ec);
+  if(ec || fsize < 0xB4u || fsize > kMaxRcoBytes) return std::nullopt;
+  std::ifstream in(rco_path, std::ios::binary);
+  if(!in) return std::nullopt;
+  std::vector<std::uint8_t> buf(static_cast<std::size_t>(fsize));
+  in.read(reinterpret_cast<char*>(buf.data()), static_cast<std::streamsize>(buf.size()));
+  if(in.gcount() != static_cast<std::streamsize>(buf.size())) return std::nullopt;
+  return decode_psp_gameboot_logo_rco(buf);
+}
+
 } // namespace openxmb::xmb

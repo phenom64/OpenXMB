@@ -2298,7 +2298,6 @@ namespace app
         if(brand == openxmb::xmb::GamebootBrand::ps3) {
             logo = ensure_ps3_gameboot_logo(rpcs3_hint);
         } else if(brand == openxmb::xmb::GamebootBrand::psp && loader) {
-#if OPENXMB_ENABLE_VIDEO_PLAYER
             std::vector<std::filesystem::path> psp_roots;
             if(const char* env_pmf = std::getenv("OPENXMB_PSP_GAMEBOOT_PMF"); env_pmf && *env_pmf)
                 psp_roots.emplace_back(std::filesystem::u8path(env_pmf));
@@ -2306,6 +2305,22 @@ namespace app
             for(const auto& d : openxmb::desktop::ppsspp_data_directories(
                     std::filesystem::path(std::u8string(ppsspp_pref.begin(), ppsspp_pref.end()))))
                 psp_roots.push_back(d);
+            // Decode genuine Sony tex_psp_logo from opening_plugin.rco beside gameboot.pmf
+            if(const auto opening_rco = openxmb::xmb::find_psp_opening_rco(psp_roots)) {
+                if(auto decoded = openxmb::xmb::load_psp_gameboot_logo_from_rco_file(*opening_rco)) {
+                    auto pixels = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
+                    auto tex = std::make_shared<texture>(loader->make_texture(
+                        static_cast<int>(decoded->width), static_cast<int>(decoded->height)));
+                    auto upload = loader->loadTexture(tex.get(), [pixels](std::uint8_t* dst, std::size_t cap) {
+                        std::memcpy(dst, pixels->data(), std::min(cap, pixels->size()));
+                    });
+                    upload.wait();
+                    logo = std::move(tex);
+                    spdlog::info("PSP gameboot decoded tex_psp_logo ({}x{}) from {}",
+                                 decoded->width, decoded->height, opening_rco->string());
+                }
+            }
+#if OPENXMB_ENABLE_VIDEO_PLAYER
             if(const auto pmf = openxmb::xmb::find_psp_gameboot_pmf(psp_roots)) {
                 AVFormatContext* fmt = nullptr;
                 const auto pmf_utf8 = pmf->u8string();
@@ -4562,6 +4577,60 @@ namespace app
         renderer.draw_text_pixels(label,left+width*0.5F,centre+(metrics.x-metrics.y)*0.5F,font,{1,1,1,alpha},0.7F,0,true);
     }
 
+    void shell::render_inline_button(gui_renderer& renderer, prompt_button btn,
+                                     float left_logical, float baseline_logical,
+                                     float size_logical, float alpha) {
+        if(get_controller_type() == "none" || alpha <= 0.001F) return;
+        const float fw = static_cast<float>(renderer.frame_size.width);
+        const float fh = static_cast<float>(renderer.frame_size.height);
+        const float scale = std::min(fw / 1920.0F, fh / 1080.0F);
+        const float ox = (fw - 1920.0F * scale) * 0.5F;
+        const float oy = (fh - 1080.0F * scale) * 0.5F;
+        const float font = size_logical * scale * static_cast<float>(config::CONFIG.textScale);
+        const float glyph = font * 0.96F;
+        const float key_font = font * 0.66F;
+        const auto metrics = renderer.text_line_metrics_pixels(font);
+        const float left = ox + left_logical * scale;
+        const float centre = oy + baseline_logical * scale - (metrics.x - metrics.y) * 0.5F;
+
+        const texture* tex = nullptr;
+        std::string_view label{};
+        switch(btn) {
+            case prompt_button::ok:
+                tex = buttonTextures[std::to_underlying(action::ok)].get();
+                label = button_labels[std::to_underlying(action::ok)];
+                break;
+            case prompt_button::cancel:
+                tex = buttonTextures[std::to_underlying(action::cancel)].get();
+                label = button_labels[std::to_underlying(action::cancel)];
+                break;
+            case prompt_button::extra:
+                tex = buttonTextures[std::to_underlying(action::extra)].get();
+                label = button_labels[std::to_underlying(action::extra)];
+                break;
+            case prompt_button::options:
+                tex = buttonTextures[std::to_underlying(action::options)].get();
+                label = button_labels[std::to_underlying(action::options)];
+                break;
+            case prompt_button::l1:
+                tex = extraButtonTextures[0].get(); label = extra_button_labels[0]; break;
+            case prompt_button::r1:
+                tex = extraButtonTextures[1].get(); label = extra_button_labels[1]; break;
+            case prompt_button::start:
+                tex = extraButtonTextures[2].get(); label = extra_button_labels[2]; break;
+            case prompt_button::select:
+                tex = extraButtonTextures[3].get(); label = extra_button_labels[3]; break;
+        }
+        if(!label.empty()) {
+            const float w = std::max(glyph, renderer.text_width_pixels(label, key_font) + 10.0F * scale);
+            render_keycap_fallback(renderer, left, centre, w, glyph, label, key_font, alpha);
+        } else if(tex && tex->loaded.load(std::memory_order_acquire) && tex->height > 0) {
+            const float aspect = static_cast<float>(tex->width) / static_cast<float>(tex->height);
+            const float w = glyph * aspect;
+            renderer.draw_image(*tex, left / fw, (centre - glyph * 0.5F) / fh, w / fh, glyph / fh, {1, 1, 1, alpha});
+        }
+    }
+
     void shell::render_input_instruction(gui_renderer& renderer,std::string_view pattern,float x,float baseline,float size,float alpha) {
         if(get_controller_type()=="none")return;
         const auto translated=openxmb::localization::shell_locale::translate(pattern);
@@ -4644,6 +4713,38 @@ namespace app
             const auto icon=config::CONFIG.asset_directory/"icons"/std::format("icon_button_{}_{}.png",family,name);
             buttonTextures[i]=std::make_unique<texture>(loader->make_texture());
             loader->loadTexture(buttonTextures[i].get(),icon);
+        }
+        // Populate auxiliary inline shortcut glyphs (L1/R1/START/SELECT) from
+        // the active input family's real asset set (PlayStation / Xbox / Keyboard).
+        for(std::size_t j=0;j<4;++j) { extraButtonTextures[j].reset(); extra_button_labels[j].clear(); }
+        if(family != "none") {
+            const auto try_load_extra = [&](std::size_t idx, const std::filesystem::path& path, std::string_view fallback) {
+                std::error_code ec;
+                if(!path.empty() && std::filesystem::is_regular_file(path, ec) && !ec) {
+                    extraButtonTextures[idx] = std::make_unique<texture>(loader->make_texture());
+                    loader->loadTexture(extraButtonTextures[idx].get(), path);
+                } else {
+                    extra_button_labels[idx] = std::string(fallback);
+                }
+            };
+            if(family == "playstation") {
+                try_load_extra(0, config::CONFIG.asset_directory/"icons/system/btn_mp_l1.png", "L1");
+                try_load_extra(1, config::CONFIG.asset_directory/"icons/system/btn_mp_r1.png", "R1");
+                try_load_extra(2, config::CONFIG.asset_directory/"icons/system/btn_mp_start.png", "START");
+                try_load_extra(3, config::CONFIG.asset_directory/"icons/system/btn_mp_select.png", "SELECT");
+            } else if(family == "xbox") {
+                try_load_extra(0, config::CONFIG.asset_directory/"icons/controller/xbox_lb.png", "LB");
+                try_load_extra(1, config::CONFIG.asset_directory/"icons/controller/xbox_rb.png", "RB");
+                try_load_extra(2, config::CONFIG.asset_directory/"icons/controller/xbox_start.png", "Menu");
+                try_load_extra(3, config::CONFIG.asset_directory/"icons/controller/xbox_back.png", "View");
+            } else if(family == "keyboard") {
+                try_load_extra(0, config::CONFIG.asset_directory/"icons/keyboard/icon-bracketleft.svg", "[");
+                try_load_extra(1, config::CONFIG.asset_directory/"icons/keyboard/icon-bracketright.svg", "]");
+                try_load_extra(2, config::CONFIG.asset_directory/"icons/keyboard/icon-l.svg", "L");
+                try_load_extra(3, config::CONFIG.asset_directory/"icons/keyboard/icon-tab.svg", "Tab");
+            } else {
+                extra_button_labels = {"LB", "RB", "Start", "Select"};
+            }
         }
     }
     std::string shell::get_controller_type() const {

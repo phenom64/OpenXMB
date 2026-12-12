@@ -653,7 +653,7 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
                     channels = has_71 ? "7.1 Surround" : has_51 ? "5.1 Surround" : "Stereo";
                 }
                 apply(shell, "audio.channels", channels);
-            });
+            }, "bar_sound");
         return;
     }
     if(key=="printer.default") {
@@ -820,7 +820,7 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
         return;
     }
     if(key=="network.status") {
-        auto* tbl = shell->emplace_overlay<info_table_overlay>("Settings and Connection Status List");
+        auto* tbl = shell->emplace_overlay<info_table_overlay>("Settings and Connection Status List", std::vector<info_table_overlay::Row>{}, "bar_network");
         tbl->start_async("Reading network settings...", [](auto publish) {
             const auto st = openxmb::integrations::query_network_status();
             std::vector<info_table_overlay::Row> rows{
@@ -851,7 +851,7 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
         return;
     }
     if(key=="network.test") {
-        auto* tbl = shell->emplace_overlay<info_table_overlay>("Internet Connection Test");
+        auto* tbl = shell->emplace_overlay<info_table_overlay>("Internet Connection Test", std::vector<info_table_overlay::Row>{}, "bar_network");
         tbl->start_async("Please wait...", [](auto publish) {
             const auto final_res = openxmb::integrations::run_internet_connection_test(
                 [&publish](const openxmb::integrations::ConnectionTestResult& partial) {

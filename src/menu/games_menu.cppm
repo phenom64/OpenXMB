@@ -316,7 +316,7 @@ public:
     });
     drawer->set_close_on_options(true);
     drawer->set_group_split(2);
-    drawer->set_item_badge(1, "□");
+    drawer->set_item_button(1, app::prompt_button::extra);
     const auto cur_sort = config::CONFIG.preference("games.sort", "all");
     const unsigned cur_sort_idx = cur_sort == "platform" ? 1u : cur_sort == "favorites" ? 2u : 0u;
     drawer->set_sub_menu(0, app::choice_overlay::sub_menu{

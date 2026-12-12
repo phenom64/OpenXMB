@@ -40,18 +40,28 @@ inline float cap_height(float size) {
 // segment, Yes/No): a soft white wash over the focused text's cap band that
 // reads ~0.4 sRGB between the glyphs together with the glyph halo and decays
 // by e every ~2.6 px outside it. It breathes with the glyph halo.
-inline void focus_glow(const xmb_canvas& c,float left,float baseline,float w,float size,float alpha=1) {
+// Disabled/greyed-out rows still show a softer grey focus glow (025235) so
+// keyboard/controller selection remains unmistakable.
+inline void focus_glow(const xmb_canvas& c,float left,float baseline,float w,float size,float alpha=1,bool disabled=false) {
     const float cap=cap_height(size);
+    const float glow_strength=disabled?srgb_linear(0.24F):srgb_linear(0.36F);
+    const glm::vec3 rgb=disabled?glm::vec3{0.72F,0.74F,0.78F}:glm::vec3{1.0F,1.0F,1.0F};
     c.glow(left+1,baseline-cap,std::max(w-2,0.0F),cap,
-           {1,1,1,srgb_linear(0.36F)*xmb_canvas::pulse()*alpha},3.0F,2.6F,1.0F);
+           {rgb.r,rgb.g,rgb.b,glow_strength*xmb_canvas::pulse()*alpha},3.0F,2.6F,1.0F);
 }
 inline void selectable_text(const xmb_canvas& c,std::string_view value,float x,float baseline,float size,
-                            bool focused,float alpha=1,bool centered=false,bool localize=true) {
+                            bool focused,float alpha=1,bool centered=false,bool localize=true,bool disabled=false) {
     if(focused) {
         const float w=width(c,value,size,localize);
-        focus_glow(c,centered?x-w*0.5F:x,baseline,w,size,alpha);
+        focus_glow(c,centered?x-w*0.5F:x,baseline,w,size,alpha,disabled);
     }
-    text(c,value,x,baseline,size,focused,alpha,centered,localize);
+    const auto shown=localize?openxmb::localization::shell_locale::translate(value):std::string(value);
+    if(disabled) {
+        const float da=alpha*(focused?0.52F:0.38F);
+        c.text(std::string_view(shown),x,baseline,size,{0.78F,0.80F,0.84F,da},focused?0.32F*xmb_canvas::pulse():0,centered);
+    } else {
+        c.text(std::string_view(shown),x,baseline,size,{1,1,1,alpha},focused?0.54F*xmb_canvas::pulse():0,centered);
+    }
 }
 inline void changing_text(const xmb_canvas& c,std::string_view previous,std::string_view current,
                           float x,float baseline,float size,const openxmb::setup::ValueMotion& motion,
@@ -116,36 +126,77 @@ inline void page_arrow(const xmb_canvas& c,bool left,float alpha=1) {
     }
     c.renderer.draw_generic(std::span{vertices});
 }
+// Shared PS3 glass-tube vertical scrollbar (matched to 025235, 025711 and Initial Setup):
+// recessed dark translucent trough with crisp outer bevel, 3D horizontally shaded metallic
+// thumb with specular center ridge, and clean geometric overflow chevrons.
+inline void scrollbar_smooth(const xmb_canvas& c,float x,float top,float height,std::size_t count,
+                             std::size_t visible,float first_pos,float alpha=1) {
+    if(count==0||visible==0||height<=12.0F||alpha<=0.001F) return;
+    // Recessed glass trough (10 px wide centered on x)
+    c.rect(x-5.0F,top,10.0F,height,{0.03F,0.03F,0.04F,0.68F*alpha});
+    c.rect(x-5.0F,top,1.0F,height,{1.0F,1.0F,1.0F,0.20F*alpha});
+    c.rect(x+4.0F,top,1.0F,height,{1.0F,1.0F,1.0F,0.16F*alpha});
+    c.rect(x-4.0F,top,8.0F,1.0F,{1.0F,1.0F,1.0F,0.18F*alpha});
+    c.rect(x-4.0F,top+height-1.0F,8.0F,1.0F,{1.0F,1.0F,1.0F,0.14F*alpha});
+    c.rect(x-1.0F,top+1.0F,2.0F,height-2.0F,{1.0F,1.0F,1.0F,0.06F*alpha});
+
+    const float fcount=static_cast<float>(count);
+    const float fvis=static_cast<float>(visible);
+    const float ratio=std::clamp(fvis/fcount,0.0F,1.0F);
+    const float thumb=count<=visible?height:std::clamp(height*ratio,24.0F,height);
+    const float max_first=count>visible?static_cast<float>(count-visible):0.0F;
+    const float p=max_first>0.0F?std::clamp(first_pos/max_first,0.0F,1.0F):0.0F;
+    const float ty=top+(height-thumb)*p;
+
+    // 3D cylindrical shaded metallic silver-white thumb
+    c.rect(x-4.5F,ty,9.0F,thumb,{0.64F,0.66F,0.70F,0.92F*alpha});
+    c.rect(x-3.5F,ty,7.0F,thumb,{0.86F,0.88F,0.91F,0.96F*alpha});
+    c.rect(x-1.5F,ty,3.0F,thumb,{1.00F,1.00F,1.00F,0.98F*alpha});
+    c.rect(x-4.5F,ty,9.0F,1.5F,{1.00F,1.00F,1.00F,0.85F*alpha});
+    c.rect(x-4.5F,ty+thumb-1.5F,9.0F,1.5F,{0.35F,0.36F,0.40F,0.85F*alpha});
+
+    if(first_pos>0.05F) vertical_arrow(c,x,top-14.0F,true,0.88F*alpha);
+    if(first_pos+fvis<fcount-0.05F) vertical_arrow(c,x,top+height+14.0F,false,0.88F*alpha);
+}
 inline void scrollbar(const xmb_canvas& c,float x,float top,float height,std::size_t count,
                       std::size_t visible,std::size_t first,float alpha=1) {
-    if(count==0) return;
-    c.rect(x-5,top,10,height,{0.035F,0.035F,0.035F,alpha});
-    c.rect(x-2,top,2,height,{0.07F,0.07F,0.07F,alpha});
-    const float thumb=count<=visible?height:std::min(height,7.0F);
-    const auto max_first=count>visible?count-visible:0;
-    const float p=max_first?static_cast<float>(std::min(first,max_first))/static_cast<float>(max_first):0;
-    c.rect(x-5,top+(height-thumb)*p,10,thumb,{0.9F,0.9F,0.9F,alpha});
-    if(first>0) vertical_arrow(c,x,top-15,true,alpha);
-    if(first+visible<count) vertical_arrow(c,x,top+height+15,false,alpha);
+    scrollbar_smooth(c,x,top,height,count,visible,static_cast<float>(first),alpha);
 }
-inline void stroke(const xmb_canvas& c,glm::vec2 a,glm::vec2 b,float thickness,float alpha) {
+inline void stroke(const xmb_canvas& c,glm::vec2 a,glm::vec2 b,float thickness,float alpha,
+                   glm::vec3 rgb={1.0F,1.0F,1.0F}) {
     const auto delta=b-a;
     const float length=std::hypot(delta.x,delta.y);
     if(length<=0) return;
     const glm::vec2 normal{-delta.y*thickness/(2*length),delta.x*thickness/(2*length)};
-    triangle(c,a+normal,a-normal,b+normal,{1,1,1,alpha});
-    triangle(c,b+normal,a-normal,b-normal,{1,1,1,alpha});
+    const glm::vec4 col{rgb.r,rgb.g,rgb.b,alpha};
+    triangle(c,a+normal,a-normal,b+normal,col);
+    triangle(c,b+normal,a-normal,b-normal,col);
 }
+// Shared PS3 checkbox (matched to 025235 & Initial Setup): crisp beveled silver-white box,
+// royal-blue checkmark extending cleanly above top-right corner, and greyed-out focus glow
+// when disabled/locked so selection is always unmistakable.
 inline void checkbox(const xmb_canvas& c,float x,float y,std::string_view label,bool checked,
-                     bool focused,float alpha=1) {
-    if(focused) c.glow(x,y,21,21,{1,1,1,0.35F*alpha},2,4,0);
-    c.rect(x,y,21,21,{0.8F,0.8F,0.8F,alpha},2);
-    c.rect(x+2,y+2,17,17,{0.035F,0.035F,0.035F,alpha},1);
-    if(checked) {
-        stroke(c,{x+5,y+10},{x+9,y+15},2.2F,alpha);
-        stroke(c,{x+9,y+15},{x+17,y+6},2.2F,alpha);
+                     bool focused,float alpha=1,bool disabled=false,bool localize=true,float text_size=22.0F) {
+    if(focused) {
+        const glm::vec4 gc=disabled
+            ? glm::vec4{0.72F,0.74F,0.78F,0.26F*xmb_canvas::pulse()*alpha}
+            : glm::vec4{1.0F,1.0F,1.0F,0.36F*xmb_canvas::pulse()*alpha};
+        c.glow(x,y,21,21,gc,2,4,0);
     }
-    selectable_text(c,label,x+33,y+18,22,focused,alpha);
+    const float ba=alpha*(disabled?0.46F:0.94F);
+    c.rect(x,y,21,21,{0.84F,0.86F,0.90F,ba},2);
+    c.gradient(x+1.5F,y+1.5F,18,18,
+               disabled?glm::vec4{0.34F,0.36F,0.40F,ba}:glm::vec4{0.74F,0.78F,0.84F,ba},
+               disabled?glm::vec4{0.46F,0.48F,0.52F,ba}:glm::vec4{0.94F,0.96F,0.99F,ba});
+    if(checked) {
+        const glm::vec3 blue=disabled?glm::vec3{0.26F,0.44F,0.68F}:glm::vec3{0.10F,0.46F,0.96F};
+        const float ca=alpha*(disabled?0.72F:0.98F);
+        stroke(c,{x+4.0F,y+10.5F},{x+9.0F,y+16.0F},3.0F,ca,blue);
+        stroke(c,{x+8.5F,y+16.0F},{x+22.5F,y-1.5F},3.2F,ca,blue);
+    }
+    if(!label.empty()) {
+        selectable_text(c,label,x+34,y+18,text_size,focused,alpha,false,localize,disabled);
+    }
 }
 // Setup name field after the 1080p reference still: a crisp ~1.5 px rim at
 // ~0.21 sRGB around a flat ~0.05 sRGB interior, corners rounded ~4 px and no

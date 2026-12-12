@@ -127,6 +127,17 @@ export namespace events {
     };
 }
 
+export enum class prompt_button : std::uint8_t {
+    ok = 0,
+    cancel = 1,
+    extra = 2,
+    options = 3,
+    l1 = 4,
+    r1 = 5,
+    start = 6,
+    select = 7,
+};
+
 export struct event {
     ::action action = ::action::none;
 
