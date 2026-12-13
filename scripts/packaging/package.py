@@ -38,7 +38,7 @@ def is_macho(path):
 
 def notices(destination):
     destination.mkdir(parents=True, exist_ok=True)
-    for name in ['LICENSE', 'LICENSE.RetroArch']:
+    for name in ['LICENSE']:
         shutil.copy2(ROOT / name, destination / name)
     shutil.copytree(ROOT / 'LICENSES', destination / 'LICENSES', dirs_exist_ok=True)
 

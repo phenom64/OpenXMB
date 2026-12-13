@@ -23,8 +23,9 @@ module;
 export module openxmb.app:game_presentation;
 import auroreengine;
 import glm;
-import vulkan_hpp;
-import vma;
+#if OPENXMB_ENABLE_VIDEO_PLAYER
+import openxmb.render;
+#endif
 
 namespace app {
 namespace desktop = openxmb::desktop;
@@ -32,8 +33,6 @@ namespace fs = std::filesystem;
 export class game_presentation {
 private:
   auroreengine::resource_loader &loader;
-  vk::Device device;
-  vma::Allocator allocator;
   auroreengine::window *window{};
   std::shared_ptr<const desktop::Game> selected;
   std::string selection_key;
@@ -49,22 +48,23 @@ private:
 #if OPENXMB_ENABLE_VIDEO_PLAYER
   openxmb::video::worker movie;
   std::optional<openxmb::video::frame> pending;
+  // Frames arrive as YUV planes and convert on the GPU; the menu shows the
+  // movie as an ordinary texture, so each converted frame is copied into it.
+  std::unique_ptr<render::video_texture> movie_surface;
   std::unique_ptr<auroreengine::texture> movie_texture;
-  std::vector<vma::UniqueAllocation> allocations;
-  std::vector<vma::UniqueBuffer> buffers;
-  bool movie_initialized{}, movie_current{};
+  bool movie_current{};
   double movie_aspect{16.0 / 9.0};
 #endif
 public:
   explicit game_presentation(auroreengine::resource_loader &value)
-      : loader(value), device(value.getDevice()), allocator(value.getAllocator()) {}
+      : loader(value) {}
   ~game_presentation() {
     stop();
     if (background_ready.valid()) background_ready.wait();
     try { wait_gpu(); } catch (...) {}
   }
   void wait_gpu() {
-    if (window) window->waitIdle(); else device.waitIdle();
+    if (window) window->waitIdle(); else loader.wait_idle();
   }
   void duck(bool enabled) {
     if (enabled) { openxmb::music::service().set_external_duck(true); owns_duck = true; }
@@ -99,6 +99,7 @@ public:
       if (!selected->preview.empty()) {
         openxmb::video::options options;
         options.hardware_acceleration = "off";
+        options.native_yuv = true;
         options.audio_output = selected->music.empty();
         movie.set_path(selected->preview, options);
         movie.set_repeat(true);
@@ -121,7 +122,7 @@ public:
         selected->background!=next_path && selected->background!=attempted_path && !background_ready.valid()) {
       attempted_path=selected->background;
       try {
-        loading_background=std::make_shared<auroreengine::texture>(device,allocator);
+        loading_background=std::make_shared<auroreengine::texture>(loader.make_texture());
         loading_path=selected->background;
         background_ready=loader.loadTexture(loading_background.get(),loading_path);
       } catch(...) {loading_background.reset();loading_path.clear();}
@@ -134,8 +135,10 @@ public:
     background_opacity=std::clamp(background_opacity+(show?dt:-dt)/fade_seconds,0.0f,1.0f);
     if (background_opacity<=0.0f && background && !show) {
       // Submitted frames can still sample this texture after it disappears
-      // from the current scene; retire only after those GPU reads complete.
-      wait_gpu();background.reset();background_path.clear();
+      // from the current scene; retire once in-flight frames pass their fence.
+      if (window) window->retire_after_flight(std::move(background));
+      else { wait_gpu(); background.reset(); }
+      background_path.clear();
     }
     if (!background && next_background) {
       if (selected && started && selected->background==next_path) {
@@ -157,34 +160,19 @@ public:
 #endif
     duck(audible);
   }
-  void upload(vk::CommandBuffer command, int frame, auroreengine::window *value) {
+  void upload(auroreengine::rhi::CommandList &command, int frame, auroreengine::window *value) {
     window = value;
 #if OPENXMB_ENABLE_VIDEO_PLAYER
     if (!pending) return;
     const auto &image = *pending;
-    if (!movie_texture || movie_texture->width != image.width || movie_texture->height != image.height || buffers.size() != window->swapchainImageCount) {
-      wait_gpu(); movie_texture.reset(); buffers.clear(); allocations.clear();
-      movie_texture = std::make_unique<auroreengine::texture>(device, allocator, image.width, image.height);
-      buffers.resize(window->swapchainImageCount); allocations.resize(window->swapchainImageCount);
-      const vk::BufferCreateInfo info({}, image.rgba.size(), vk::BufferUsageFlagBits::eTransferSrc, vk::SharingMode::eExclusive);
-      const vma::AllocationCreateInfo memory({}, vma::MemoryUsage::eCpuToGpu);
-      for (std::size_t i = 0; i < buffers.size(); ++i) std::tie(buffers[i], allocations[i]) = allocator.createBufferUnique(info, memory);
-      movie_initialized = false;
+    if (!movie_surface) movie_surface = std::make_unique<render::video_texture>(window->rhi(), true, [this] { wait_gpu(); });
+    if (!movie_surface->upload(command, frame, window->swapchainImageCount, image)) return;
+    if (!movie_texture || movie_texture->width != image.width || movie_texture->height != image.height) {
+      wait_gpu(); movie_texture.reset();
+      movie_texture = std::make_unique<auroreengine::texture>(loader.make_texture(image.width, image.height));
     }
-    if (frame < 0 || static_cast<std::size_t>(frame) >= buffers.size()) return;
-    allocator.copyMemoryToAllocation(image.rgba.data(), allocations[frame].get(), 0, image.rgba.size());
-    const vk::ImageSubresourceRange range(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1);
-    command.pipelineBarrier(movie_initialized ? vk::PipelineStageFlagBits::eFragmentShader : vk::PipelineStageFlagBits::eTopOfPipe,
-      vk::PipelineStageFlagBits::eTransfer, {}, {}, {}, vk::ImageMemoryBarrier(movie_initialized ? vk::AccessFlags{vk::AccessFlagBits::eShaderRead} : vk::AccessFlags{},
-        vk::AccessFlagBits::eTransferWrite, movie_initialized ? vk::ImageLayout::eShaderReadOnlyOptimal : vk::ImageLayout::eUndefined,
-        vk::ImageLayout::eTransferDstOptimal, vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, movie_texture->image, range));
-    command.copyBufferToImage(buffers[frame].get(), movie_texture->image, vk::ImageLayout::eTransferDstOptimal,
-      vk::BufferImageCopy(0, 0, 0, vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1), vk::Offset3D(0, 0, 0),
-        vk::Extent3D(static_cast<std::uint32_t>(image.width), static_cast<std::uint32_t>(image.height), 1)));
-    command.pipelineBarrier(vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eFragmentShader, {}, {}, {},
-      vk::ImageMemoryBarrier(vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead, vk::ImageLayout::eTransferDstOptimal,
-        vk::ImageLayout::eShaderReadOnlyOptimal, vk::QueueFamilyIgnored, vk::QueueFamilyIgnored, movie_texture->image, range));
-    movie_initialized = movie_current = true; movie_texture->loaded.store(true, std::memory_order_release);
+    command.copy(movie_surface->target(), *movie_texture);
+    movie_current = true;
     movie_aspect = image.aspect_ratio; pending.reset();
 #else
     (void)command; (void)frame;
@@ -203,11 +191,30 @@ public:
     if (!background_ready_for_draw() || background->width<=0 || background->height<=0) return;
     const float screen=static_cast<float>(r.aspect_ratio);
     if (screen<=0) return;
+    const float alpha = background_opacity * std::clamp(max_opacity, 0.0f, 1.0f);
+    // PS3 PIC0.PNG foreground overlays (1000x560 transparent art like Gran Turismo 5)
+    // composite cleanly in the bottom-right directly over the live XMB wave without
+    // hiding the wave behind a full-screen dark scrim.
+    const bool is_pic0 = (background_path.filename() == "PIC0.PNG" || background_path.filename() == "pic0.png") ||
+                         (background->width == 1000 && background->height == 560);
+    if (is_pic0) {
+      const float scale = std::min(static_cast<float>(r.frame_size.width) / 1920.0f,
+                                   static_cast<float>(r.frame_size.height) / 1080.0f);
+      const float ox = (static_cast<float>(r.frame_size.width) - 1920.0f * scale) * 0.5f;
+      const float oy = (static_cast<float>(r.frame_size.height) - 1080.0f * scale) * 0.5f;
+      const float fh = static_cast<float>(r.frame_size.height);
+      const float fw = static_cast<float>(r.frame_size.width);
+      const float x = (ox + 740.0f * scale) / fw;
+      const float y = (oy + 410.0f * scale) / fh;
+      const float w = 1000.0f * scale / fh;
+      const float h = 560.0f * scale / fh;
+      r.draw_image(auroreengine::rhi::texture_ref(*background), x, y, w, h, {1, 1, 1, alpha});
+      return;
+    }
     const float image=static_cast<float>(background->width)/static_cast<float>(background->height);
     const float height=std::max(1.0f,screen/image),width=height*image;
     const float x=(1.0f-width/screen)*0.5f,y=(1.0f-height)*0.5f;
-    const float alpha = background_opacity * std::clamp(max_opacity, 0.0f, 1.0f);
-    r.draw_image(background->imageView.get(),x,y,width,height,{1,1,1,alpha});
+    r.draw_image(auroreengine::rhi::texture_ref(*background),x,y,width,height,{1,1,1,alpha});
     // Smooth horizontal PS3 readability vignette (darker behind left XMB text column,
     // fading seamlessly into crisp full-brightness hero art on the right)
     const glm::vec4 left_scrim{0.0f, 0.0f, 0.0f, 0.56f * alpha};
@@ -233,7 +240,7 @@ public:
     const float width = 0.25f * static_cast<float>(r.aspect_ratio);
     const float height = std::min(0.33f, width / static_cast<float>(std::max(0.1, movie_aspect)));
     r.draw_rect({0.665f, 0.275f}, {0.26f, height + 0.02f}, {0.0f, 0.0f, 0.0f, 0.65f});
-    r.draw_image(movie_texture->imageView.get(), 0.67f, 0.285f, width, height);
+    r.draw_image(auroreengine::rhi::texture_ref(*movie_texture), 0.67f, 0.285f, width, height);
 #else
     (void)r;
 #endif

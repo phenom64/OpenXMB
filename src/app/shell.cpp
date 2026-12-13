@@ -22,6 +22,8 @@ module;
 #include <algorithm>
 #include <charconv>
 #include <fast_float/fast_float.h>
+#include <openxmb/photos/photo_library.hpp>
+#include <aurore/audio/one_shot.hpp>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -75,6 +77,7 @@ module;
 #include "components/media_motion.hpp"
 #include "../localization/font_selection.hpp"
 #include "openxmb/integrations/desktop.hpp"
+#include "openxmb/desktop/api_secrets.hpp"
 #include "openxmb/desktop/library.hpp"
 #include "openxmb/desktop/discs.hpp"
 #include "openxmb/desktop/media_discs.hpp"
@@ -114,6 +117,16 @@ module;
 #include <charconv>
 #include "openxmb/xmb/firmware_wave.hpp"
 #include "openxmb/xmb/status_bar.hpp"
+#include "openxmb/xmb/catalog.hpp"
+#include "openxmb/integrations/system_controls.hpp"
+#if OPENXMB_ENABLE_VIDEO_PLAYER
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/imgutils.h>
+#include <libswscale/swscale.h>
+}
+#endif
 #include <map>
 
 module openxmb.app;
@@ -122,14 +135,11 @@ import i18n;
 import spdlog;
 import auroreengine;
 import glm;
-import vulkan_hpp;
-import vma;
 import sdl2;
 import openxmb.config;
 import openxmb.constants;
 import openxmb.render;
 import openxmb.utils;
-import openxmb.xmb.captured_wave_renderer;
 import openxmb.xmb.canyon_visualizer;
 import openxmb.xmb.firmware_dialog_blur;
 import openxmb.xmb.firmware_glass_icon_renderer;
@@ -139,6 +149,8 @@ import openxmb.xmb.monthly_background_renderer;
 import :startup_overlay;
 import :passcode_entry;
 import :message_overlay;
+import :info_table_overlay;
+import :power_overlay;
 import :progress_overlay;
 import :programs;
 import :theme_manager;
@@ -333,6 +345,9 @@ namespace app
             std::string session;
             bool minimize{},focused{};
             std::chrono::steady_clock::time_point started,next_attempt{},hold_until{},covered_since{};
+            bool placed{};  // on OpenXMB's display
+            std::optional<bool> fills;  // it filled the display it opened on
+            bool force_borderless_fullscreen{};  // strip emulator chrome and fill OpenXMB's display
         };
         std::optional<LaunchHandoff> launch_handoff;
         struct DeferredAppLaunch {
@@ -340,6 +355,9 @@ namespace app
             std::vector<std::string> argv;
             std::filesystem::path cwd;
             openxmb::desktop::TrackingQuality tracking{openxmb::desktop::TrackingQuality::unknown};
+            bool minimize{true};
+            bool force_borderless_fullscreen{false};
+            std::shared_ptr<const openxmb::desktop::Game> session_game{};
         };
         std::optional<DeferredAppLaunch> deferred_app_launch;
         bool gameboot_topmost{false};
@@ -605,11 +623,6 @@ namespace app
         }
     }
 
-    struct BlurConstants {
-        int axis = 0;
-        int size = 20;
-    };
-
     void component::render_controller_buttons(app::shell* xmb, auroreengine::gui_renderer& renderer, float x, float y, std::span<const std::pair<::action, std::string_view>> buttons) const
     {
         const auto saved_scale = renderer.text_scale;
@@ -652,138 +665,98 @@ namespace app
     void shell::preload()
     {
         phase::preload();
+        // Capped texture loads (texture_cache, low-memory devices) decode
+        // straight to the reduced size where the format allows.
+        loader->set_image_decoder([](std::span<const std::uint8_t> bytes, std::uint32_t edge)
+                -> std::optional<auroreengine::decoded_image> {
+            auto image = openxmb::photos::decode_scaled(bytes, static_cast<int>(edge));
+            if(!image) return std::nullopt;
+            return auroreengine::decoded_image{image->width, image->height, std::move(image->rgba)};
+        });
         // Noninteractive captures must not consume a controller used by a
         // separate visible preview. Harness events are dispatched explicitly.
         SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS,win->config.headless?"0":"1");
         initial_setup_active=((!win->config.headless||config::CONFIG.freshSession)&&config::CONFIG.initialSetupRequired)||
             std::getenv("OPENXMB_SETUP_PAGE")||truthy_environment_flag("OPENXMB_FORCE_SETUP");
-        font_render = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, device, allocator, win->swapchainExtent, win->gpuFeatures);
+        font_render = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
+        if(config::handheld_profile()) {
+            font_render->set_atlas_size(1024, 1024);
+        }
         try {
-            wordmark_font_render = std::make_unique<font_renderer>(config::CONFIG.fallback_font.string(), 64, device, allocator, win->swapchainExtent, win->gpuFeatures);
+            wordmark_font_render = std::make_unique<font_renderer>(config::CONFIG.fallback_font.string(), 64, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
+            wordmark_font_render->set_atlas_size(512, 256);
+            wordmark_font_render->set_max_glyphs(256);
             wordmark_font_render->set_preload_texts({"OpenXMB", "PLAYSTATION 3"});
         } catch(const std::exception& error) {
             spdlog::warn("Cannot load the wordmark font ({}); the gameboot uses the shell font", error.what());
             wordmark_font_render.reset();
         }
-        image_render = std::make_unique<image_renderer>(device, win->swapchainExtent, win->gpuFeatures);
-        image_render->setAllocator(allocator);
-        simple_render = std::make_unique<simple_renderer>(device, allocator, win->swapchainExtent, win->gpuFeatures);
+        image_render = std::make_unique<image_renderer>(win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
+        image_render->set_mesh_batching(true);
+        simple_render = std::make_unique<simple_renderer>(win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
 #if OPENXMB_ENABLE_VIDEO_PLAYER
-        video_background_render = std::make_unique<render::video_background>(device, allocator, win);
+        video_background_render = std::make_unique<render::video_background>(win->rhi(), win);
 #endif
-        wave_render = std::make_unique<render::wave_renderer>(device, allocator, win->swapchainExtent);
-        procedural_wave_render = std::make_unique<render::procedural_wave_renderer>(device, allocator, win->swapchainExtent);
+        procedural_wave_render = std::make_unique<render::procedural_wave_renderer>(win->rhi());
         firmware_glass_icon_render =
-            std::make_unique<openxmb::xmb::FirmwareGlassIconRenderer>(device, win->swapchainExtent);
+            std::make_unique<openxmb::xmb::FirmwareGlassIconRenderer>(win->rhi());
         firmware_wave_render =
-            std::make_unique<openxmb::xmb::FirmwareWaveRenderer>(device, allocator, win->swapchainExtent);
+            std::make_unique<openxmb::xmb::FirmwareWaveRenderer>(win->rhi());
         {
             auto gaia_dir = config::CONFIG.asset_directory / "visualizers" / "gaia";
             if(!std::filesystem::exists(gaia_dir / "ground_0.jpg")) {
                 const auto source_fallback = std::filesystem::path("assets/xmb/visualizers/gaia");
                 if(std::filesystem::exists(source_fallback / "ground_0.jpg")) gaia_dir = source_fallback;
             }
-            gaia_visualizer = std::make_unique<openxmb::xmb::GaiaVisualizer>(device, allocator, gaia_dir);
+            gaia_visualizer = std::make_unique<openxmb::xmb::GaiaVisualizer>(win->rhi(), gaia_dir);
+            if(config::handheld_profile()) {
+                gaia_visualizer->set_max_face_dimension(512);
+            }
         }
-        canyon_visualizer = std::make_unique<openxmb::xmb::CanyonVisualizer>(device, allocator);
-        firmware_dialog_blur = std::make_unique<openxmb::xmb::FirmwareDialogBlur>(device, allocator);
+        canyon_visualizer = std::make_unique<openxmb::xmb::CanyonVisualizer>(win->rhi());
+        firmware_dialog_blur = std::make_unique<openxmb::xmb::FirmwareDialogBlur>(win->rhi());
         monthly_background_render =
-            std::make_unique<openxmb::xmb::MonthlyBackgroundRenderer>(device, win->swapchainExtent);
+            std::make_unique<openxmb::xmb::MonthlyBackgroundRenderer>(win->rhi());
 
-        create_render_passes();
-        renderPassSamples = win->config.sampleCount;
-        {
-            std::array<vk::DescriptorSetLayoutBinding, 2> bindings = {
-                vk::DescriptorSetLayoutBinding(0, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute),
-                vk::DescriptorSetLayoutBinding(1, vk::DescriptorType::eStorageImage, 1, vk::ShaderStageFlagBits::eCompute),
-            };
-            vk::DescriptorSetLayoutCreateInfo info({}, bindings);
-            blurDescriptorSetLayout = device.createDescriptorSetLayoutUnique(info);
-        }
-        {
-            vk::PushConstantRange range{vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants)};
-            vk::PipelineLayoutCreateInfo info({}, blurDescriptorSetLayout.get(), range);
-            blurPipelineLayout = device.createPipelineLayoutUnique(info);
-        }
-        {
-            vk::UniqueShaderModule compShader = render::shaders::blur::comp(device);
-            vk::PipelineShaderStageCreateInfo shader({}, vk::ShaderStageFlagBits::eCompute, compShader.get(), "main");
-            vk::ComputePipelineCreateInfo info({}, shader, blurPipelineLayout.get());
-            blurPipeline = device.createComputePipelineUnique({}, info).value;
-            debugName(device, blurPipeline.get(), "Blur Pipeline");
-        }
-        {
-            vk::UniqueShaderModule compShader = render::shaders::downsample::comp(device);
-            vk::PipelineShaderStageCreateInfo shader({}, vk::ShaderStageFlagBits::eCompute, compShader.get(), "main");
-            vk::ComputePipelineCreateInfo info({}, shader, blurPipelineLayout.get());
-            downsamplePipeline = device.createComputePipelineUnique({}, info).value;
-            debugName(device, downsamplePipeline.get(), "Downsample Pipeline");
-        }
-        {
-            vk::UniqueShaderModule compShader = render::shaders::upsample::comp(device);
-            vk::PipelineShaderStageCreateInfo shader({}, vk::ShaderStageFlagBits::eCompute, compShader.get(), "main");
-            vk::ComputePipelineCreateInfo info({}, shader, blurPipelineLayout.get());
-            upsamplePipeline = device.createComputePipelineUnique({}, info).value;
-            debugName(device, upsamplePipeline.get(), "Upsample Pipeline");
-        }
+        create_targets();
+        backdrop_blur = std::make_unique<auroreengine::backdrop_blur>(win->rhi());
 
         configure_shell_font(*font_render,initial_setup_active);
-        add_task(font_render->preload(loader, {shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get(), nullptr, 0x20, 0x1ff));
-        if(wordmark_font_render) add_task(wordmark_font_render->preload(loader, {shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get(), nullptr, 0x20, 0x7f));
-        image_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-        simple_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-        wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-        try {
-            monthly_background_render->preload(
-                {backgroundRenderPass.get()}, win->config.sampleCount,
-                win->pipelineCache.get());
-        } catch(const std::exception& error) {
-            monthly_background_failed = true;
-            spdlog::error(
-                "Monthly-background Vulkan pipeline initialization failed ({}); using the safe clear-colour fallback",
-                error.what());
-        }
+        add_task(font_render->preload(loader, rhi_shell_passes(), nullptr, 0x20, 0x1ff));
+        if(wordmark_font_render) add_task(wordmark_font_render->preload(loader, rhi_shell_passes(), nullptr, 0x20, 0x7f));
+        image_render->preload(rhi_all_passes());
+        simple_render->preload(rhi_all_passes());
 #if OPENXMB_ENABLE_VIDEO_PLAYER
-        video_background_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+        video_background_render->preload(rhi_background_passes());
 #endif
-        procedural_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
         try {
-            firmware_glass_icon_render->preload(
-                {shellRenderPass.get()}, win->config.sampleCount,
-                win->pipelineCache.get());
+            const auto shell_pass = rhi_shell_passes();
+            firmware_glass_icon_render->preload(shell_pass);
         } catch(const std::exception& error) {
             spdlog::error("Firmware glass icon pipeline initialization failed ({}); using engine fallback", error.what());
         }
         try {
-            firmware_dialog_blur->preload(win->pipelineCache.get());
+            firmware_dialog_blur->preload();
         } catch(const std::exception& error) {
             spdlog::error("Firmware dialog blur initialization failed ({}); using the compute blur", error.what());
         }
         try {
-            firmware_wave_render->preload(
-                {backgroundRenderPass.get()}, win->config.sampleCount,
-                win->pipelineCache.get());
+            firmware_wave_render->preload(rhi_background_passes());
+            firmware_wave_render->prepare({win->swapchainExtent.width, win->swapchainExtent.height});
         } catch(const std::exception& error) {
             firmware_wave_failed = true;
             spdlog::error("Firmware-wave Vulkan pipeline initialization failed ({}); falling back to procedural wave", error.what());
         }
-        // Lazy-load GaiaVisualizer (~96 MiB VRAM + ~72 MiB staging) on first
-        // use instead of eagerly decoding 18 cubemap JPEGs at startup.
-        try {
-            canyon_visualizer->preload(
-                {backgroundRenderPass.get()}, win->config.sampleCount,
-                win->pipelineCache.get());
-        } catch(const std::exception& error) {
-            canyon_visualizer_failed = true;
-            spdlog::error("Canyon visualizer initialization failed ({})", error.what());
-        }
+        if(std::getenv("OPENXMB_FORCE_LEGACY_BACKGROUND")) firmware_wave_failed = true;
+        // Fallback renderers (wave, procedural_wave, monthly_background),
+        // GaiaVisualizer, and CanyonVisualizer initialize lazily on first use.
 
         if(config::CONFIG.backgroundType == config::config::background_type::image) {
-            backgroundTexture = std::make_unique<texture>(device, allocator);
+            backgroundTexture = std::make_unique<texture>(loader->make_texture());
             loader->loadTexture(backgroundTexture.get(), config::CONFIG.backgroundImage);
         }
-        iconGlassAmbientTexture = std::make_unique<texture>(device, allocator);
-        iconGlassEnvironmentTexture = std::make_unique<texture>(device, allocator);
+        iconGlassAmbientTexture = std::make_unique<texture>(loader->make_texture());
+        iconGlassEnvironmentTexture = std::make_unique<texture>(loader->make_texture());
         const auto glass_environment_directory =
             config::CONFIG.asset_directory / "materials";
         loader->loadTexture(iconGlassAmbientTexture.get(),
@@ -811,8 +784,8 @@ namespace app
             reload_language();
         });
         config::CONFIG.addCallback("vsync", [this](const std::string&){
-            spdlog::info("VSync changed to {}", config::CONFIG.preferredPresentMode == vk::PresentModeKHR::eFifoRelaxed ? "on" : "off");
-            win->config.preferredPresentMode = config::CONFIG.preferredPresentMode;
+            spdlog::info("VSync changed to {}", config::CONFIG.vsync ? "on" : "off");
+            win->config.preferredPresentMode = config::CONFIG.vsync ? auroreengine::rhi::PresentMode::FifoRelaxed : auroreengine::rhi::PresentMode::Mailbox;
             request_swapchain_rebuild();
         });
 
@@ -823,110 +796,30 @@ namespace app
         }
     }
 
-    void shell::create_render_passes()
+    void shell::create_targets()
     {
-        renderPassSamples=win->config.sampleCount;
-        renderPassFormat=win->swapchainFormat.format;
-        renderPassFinalLayout=win->swapchainFinalLayout;
-        {
-            const auto background_format=win->swapchainFormat.format==vk::Format::eB8G8R8A8Srgb?vk::Format::eB8G8R8A8Unorm:
-                win->swapchainFormat.format==vk::Format::eR8G8B8A8Srgb?vk::Format::eR8G8B8A8Unorm:win->swapchainFormat.format;
-            std::array<vk::SubpassDependency, 2> deps{
-                vk::SubpassDependency(vk::SubpassExternal, 0,
-                    // Shared targets: the previous frame's blur copy, compute
-                    // and composite reads must finish before they are rewritten.
-                    vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eLateFragmentTests |
-                        vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eTransfer |
-                        vk::PipelineStageFlagBits::eComputeShader,
-                    vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eEarlyFragmentTests,
-                    vk::AccessFlagBits::eColorAttachmentWrite | vk::AccessFlagBits::eDepthStencilAttachmentWrite,
-                    vk::AccessFlagBits::eColorAttachmentWrite | vk::AccessFlagBits::eDepthStencilAttachmentWrite),
-                vk::SubpassDependency(0, vk::SubpassExternal,
-                    vk::PipelineStageFlagBits::eColorAttachmentOutput, vk::PipelineStageFlagBits::eFragmentShader,
-                    vk::AccessFlagBits::eColorAttachmentWrite, vk::AccessFlagBits::eShaderRead)
-            };
-            const auto depth_attachment = vk::AttachmentDescription({}, vk::Format::eD32Sfloat,
-                win->config.sampleCount, vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eDontCare,
-                vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                vk::ImageLayout::eUndefined, vk::ImageLayout::eDepthStencilAttachmentOptimal);
-            if(win->config.sampleCount == vk::SampleCountFlagBits::e1) {
-                const std::array attachments{
-                    vk::AttachmentDescription({}, background_format,
-                        vk::SampleCountFlagBits::e1,
-                        vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eStore,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eShaderReadOnlyOptimal),
-                    depth_attachment
-                };
-                const vk::AttachmentReference color_ref(0, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::AttachmentReference depth_ref(1, vk::ImageLayout::eDepthStencilAttachmentOptimal);
-                const vk::SubpassDescription subpass({}, vk::PipelineBindPoint::eGraphics,
-                    {}, color_ref, {}, &depth_ref);
-                backgroundRenderPass = device.createRenderPassUnique(
-                    vk::RenderPassCreateInfo({}, attachments, subpass, deps));
-            } else {
-                const std::array attachments{
-                    vk::AttachmentDescription({}, background_format, win->config.sampleCount,
-                        vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eDontCare,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal),
-                    vk::AttachmentDescription({}, background_format, vk::SampleCountFlagBits::e1,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eStore,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eShaderReadOnlyOptimal),
-                    depth_attachment
-                };
-                const vk::AttachmentReference color_ref(0, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::AttachmentReference resolve_ref(1, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::AttachmentReference depth_ref(2, vk::ImageLayout::eDepthStencilAttachmentOptimal);
-                const vk::SubpassDescription subpass({}, vk::PipelineBindPoint::eGraphics,
-                    {}, color_ref, resolve_ref, &depth_ref);
-                backgroundRenderPass = device.createRenderPassUnique(
-                    vk::RenderPassCreateInfo({}, attachments, subpass, deps));
-            }
-            debugName(device, backgroundRenderPass.get(), "Background Render Pass");
-        }
-        {
-            vk::SubpassDependency dep(vk::SubpassExternal, 0,
-                vk::PipelineStageFlagBits::eTransfer | vk::PipelineStageFlagBits::eFragmentShader | vk::PipelineStageFlagBits::eColorAttachmentOutput, vk::PipelineStageFlagBits::eColorAttachmentOutput,
-                vk::AccessFlagBits::eTransferWrite | vk::AccessFlagBits::eColorAttachmentWrite, vk::AccessFlagBits::eColorAttachmentWrite);
-            if(win->config.sampleCount == vk::SampleCountFlagBits::e1) {
-                const std::array attachments{
-                    vk::AttachmentDescription({}, win->swapchainFormat.format,
-                        vk::SampleCountFlagBits::e1,
-                        vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eStore,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, win->swapchainFinalLayout)
-                };
-                const vk::AttachmentReference color_ref(
-                    0, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::SubpassDescription subpass(
-                    {}, vk::PipelineBindPoint::eGraphics, {}, color_ref);
-                shellRenderPass = device.createRenderPassUnique(
-                    vk::RenderPassCreateInfo({}, attachments, subpass, dep));
-            } else {
-                const std::array attachments{
-                    vk::AttachmentDescription({}, win->swapchainFormat.format, win->config.sampleCount,
-                        vk::AttachmentLoadOp::eClear, vk::AttachmentStoreOp::eDontCare,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eColorAttachmentOptimal),
-                    vk::AttachmentDescription({}, win->swapchainFormat.format, vk::SampleCountFlagBits::e1,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eStore,
-                        vk::AttachmentLoadOp::eDontCare, vk::AttachmentStoreOp::eDontCare,
-                        vk::ImageLayout::eUndefined, win->swapchainFinalLayout)
-                };
-                const vk::AttachmentReference color_ref(
-                    0, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::AttachmentReference resolve_ref(
-                    1, vk::ImageLayout::eColorAttachmentOptimal);
-                const vk::SubpassDescription subpass(
-                    {}, vk::PipelineBindPoint::eGraphics, {}, color_ref,
-                    resolve_ref);
-                shellRenderPass = device.createRenderPassUnique(
-                    vk::RenderPassCreateInfo({}, attachments, subpass, dep));
-            }
-            debugName(device, shellRenderPass.get(), "Shell Render Pass");
-        }
+        namespace rhi = auroreengine::rhi;
+        const rhi::Extent2D extent = win->present_extent();
+        if(extent.width == 0 || extent.height == 0) return;
+        const auto present_format = win->present_format();
+        // The scene is written through a UNORM view (its shaders encode sRGB
+        // themselves) and sampled through the presentation format.
+        const auto storage = present_format == rhi::PixelFormat::BGRA8Srgb ? rhi::PixelFormat::BGRA8Unorm :
+            present_format == rhi::PixelFormat::RGBA8Srgb ? rhi::PixelFormat::RGBA8Unorm : present_format;
+        auto previous_present = std::move(present_target);
+        auto previous_background = std::move(background_target);
+        const bool depth = previous_background && previous_background.depth_ready();
+        background_target = win->rhi().create_render_target({
+            .extent = extent, .color_format = storage, .depth_format = rhi::PixelFormat::D32F,
+            .samples = win->config.sampleCount,
+            .sampled_format = storage != present_format ? present_format : rhi::PixelFormat::Undefined,
+            .color_usage = rhi::TextureUsage::TransferSrc, .depth_on_demand = true,
+            .debug_name = "XMB Shell Background"}, previous_background ? &previous_background : nullptr);
+        // Depth is allocated only once a 3D theme draw has needed it.
+        if(depth) win->rhi().ensure_depth(background_target);
+        present_target = create_present_target({.samples = win->config.sampleCount,
+            .share_msaa = win->config.sampleCount != rhi::SampleCount::e1 ? &background_target : nullptr,
+            .debug_name = "XMB Shell"}, previous_present ? &previous_present : nullptr);
     }
 
     void shell::preload_fixed_components()
@@ -936,41 +829,31 @@ namespace app
         }
 
         games->presentation=std::make_unique<app::game_presentation>(*loader);
-        menu.preload(device, allocator, *loader);
-        news.preload(device, allocator, *loader);
+        menu.preload(*loader);
+        news.preload(*loader);
 
         if(!win->config.headless) {
-            ok_sound = sdl::mix::unique_chunk{sdl::mix::LoadWAV(config::CONFIG.resolve_sound(config::CONFIG.asset_directory/"sounds/ok.wav").string().c_str())};
-            if(!ok_sound) {
-                spdlog::warn("sdl::mix::LoadWAV: {}", sdl::mix::GetError());
-            }
-            auto load_sound_multi = [&](sdl::mix::unique_chunk& slot, std::initializer_list<const char*> names){
-                for(const char* n : names) {
-                    auto p = config::CONFIG.resolve_sound(config::CONFIG.asset_directory/"sounds"/n).string();
-                    slot = sdl::mix::unique_chunk{sdl::mix::LoadWAV(p.c_str())};
-                    if(slot) { spdlog::debug("Loaded sound {}", p); return; }
-                }
-                // final fallback to ok.wav so UX isn't silent
-                auto fallback = (config::CONFIG.asset_directory/"sounds/ok.wav").string();
-                slot = sdl::mix::unique_chunk{sdl::mix::LoadWAV(fallback.c_str())};
-                if(!slot) spdlog::debug("Failed to load any sound from list; last error: {}", sdl::mix::GetError());
-            };
-            load_sound_multi(question_sound, {"NSE.questionMark.wav", "NSE.questionMark.ogg"});
-            load_sound_multi(confirm_sound,  {"NSE.ui.Confirm.wav",   "NSE.ui.Confirm.ogg"});
-            load_sound_multi(cancel_sound,   {"NSE.ui.Cancel.wav",    "NSE.ui.Cancel.ogg"});
-            load_sound_multi(back_sound,     {"NSE.clicker.Cancel.wav","NSE.clicker.Cancel.ogg"});
+            const auto sounds = config::CONFIG.asset_directory/"sounds";
+            const auto theme = [&](const char* name) { return config::CONFIG.resolve_sound(sounds/name); };
+            load_ui_sound(ui_cue::ok, {theme("ok.wav")}, false);
+            if(!ui_sounds.has_cue(cue(ui_cue::ok))) spdlog::warn("sdl::mix::LoadWAV: {}", sdl::mix::GetError());
+            // The stock ok.wav last, so the UI is never silent.
+            load_ui_sound(ui_cue::question, {theme("NSE.questionMark.wav"), theme("NSE.questionMark.ogg"), sounds/"ok.wav"}, false);
+            load_ui_sound(ui_cue::confirm, {theme("NSE.ui.Confirm.wav"), theme("NSE.ui.Confirm.ogg"), sounds/"ok.wav"}, false);
+            load_ui_sound(ui_cue::cancel, {theme("NSE.ui.Cancel.wav"), theme("NSE.ui.Cancel.ogg"), sounds/"ok.wav"}, false);
+            load_ui_sound(ui_cue::back, {theme("NSE.clicker.Cancel.wav"), theme("NSE.clicker.Cancel.ogg"), sounds/"ok.wav"}, false);
             // Only the Original soundscape has an error notification; with
             // Classic, errors open with the ordinary question sound.
             if(const auto error_file=config::CONFIG.soundscape_sound("error"))
-                error_sound=sdl::mix::unique_chunk{sdl::mix::LoadWAV(error_file->string().c_str())};
+                load_ui_sound(ui_cue::error, {*error_file}, false);
             // Triangle's options panel: Original's own sound, else the cursor's.
             if(const auto options_file=config::CONFIG.soundscape_sound("options"))
-                options_sound=sdl::mix::unique_chunk{sdl::mix::LoadWAV(options_file->string().c_str())};
+                load_ui_sound(ui_cue::options, {*options_file}, false);
         }
 
         reload_button_icons();
 
-        cursorTexture = std::make_unique<texture>(device, allocator);
+        cursorTexture = std::make_unique<texture>(loader->make_texture());
         loader->loadTexture(cursorTexture.get(), existing_asset_or_fallback(
             config::CONFIG.asset_directory/"icons/icon_cursor.png",
             config::CONFIG.asset_directory/"icons/icon_category_settings.png"));
@@ -988,7 +871,9 @@ namespace app
                 ? openxmb::xmb::GamebootBrand::ps3
                 : ((brand_env && std::string_view(brand_env) == "ps2")
                     ? openxmb::xmb::GamebootBrand::ps2_native
-                    : openxmb::xmb::GamebootBrand::openxmb);
+                    : ((brand_env && std::string_view(brand_env) == "psp")
+                        ? openxmb::xmb::GamebootBrand::psp
+                        : openxmb::xmb::GamebootBrand::openxmb));
             std::filesystem::path preview_content;
             if(const char* content_env = std::getenv("OPENXMB_PREVIEW_GAMEBOOT_CONTENT"); content_env && *content_env) {
                 preview_content = std::filesystem::u8path(content_env);
@@ -1075,243 +960,82 @@ namespace app
         fixed_components_loaded = true;
     }
 
-    void shell::prepare(std::vector<vk::Image> swapchainImages, std::vector<vk::ImageView> swapchainViews)
+    void shell::prepare_frames(std::uint32_t imageCount)
     {
-        phase::prepare(swapchainImages, swapchainViews);
-        font_render->set_target_extent(win->swapchainExtent);
-        if(wordmark_font_render) wordmark_font_render->set_target_extent(win->swapchainExtent);
-        image_render->set_target_extent(win->swapchainExtent);
-        simple_render->set_target_extent(win->swapchainExtent);
+        font_render->set_target_extent({win->swapchainExtent.width, win->swapchainExtent.height});
+        if(wordmark_font_render) wordmark_font_render->set_target_extent({win->swapchainExtent.width, win->swapchainExtent.height});
+        image_render->set_target_extent({win->swapchainExtent.width, win->swapchainExtent.height});
+        simple_render->set_target_extent({win->swapchainExtent.width, win->swapchainExtent.height});
 
-        const auto imageCount = static_cast<std::uint32_t>(swapchainImages.size());
-        this->swapchainImages = swapchainImages;
-
-        framebuffers.clear();
-        backgroundFramebuffers.clear();
-        blurDescriptorSets.clear();
-        blurDescriptorPool.reset();
-        blurExtraDescriptorPool.reset();
-        backgroundAttachmentViews.clear();backgroundMsaaViews.clear();
-        renderImages.clear();
-        backgroundResolve.clear();
-        backgroundDepth.clear();
-        blurFrames.clear();
-
-        // recreateSwapchain has already idled the device. Retire framebuffers
-        // first, then rebuild every pipeline against the matching render passes
-        // before allocating attachments for the new sample count.
-        if(renderPassSamples != win->config.sampleCount || renderPassFormat!=win->swapchainFormat.format || renderPassFinalLayout!=win->swapchainFinalLayout) {
-            procedural_wave_render->prepare(0);
-            create_render_passes();
-            font_render->rebuild_pipelines({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-            if(wordmark_font_render) wordmark_font_render->rebuild_pipelines({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-            image_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-            simple_render->preload({backgroundRenderPass.get(), shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-            wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-            try {
-                monthly_background_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-                monthly_background_failed = false;
-            } catch(const std::exception& error) {
-                monthly_background_failed = true;
-                spdlog::error("Monthly-background Vulkan pipeline initialization failed ({}); using the safe clear-colour fallback", error.what());
+        // recreateSwapchain has already idled the device. Targets are rebuilt
+        // for the new extent; pipelines are prepared again only when a pass
+        // layout changed (sample count, format or final layout).
+        const auto previous_passes = rhi_all_passes();
+        create_targets();
+        if(rhi_all_passes() != previous_passes) {
+            font_render->rebuild_pipelines(rhi_shell_passes());
+            if(wordmark_font_render) wordmark_font_render->rebuild_pipelines(rhi_shell_passes());
+            image_render->preload(rhi_all_passes());
+            simple_render->preload(rhi_all_passes());
+            if(monthly_background_ready) {
+                try {
+                    monthly_background_render->preload(rhi_background_passes());
+                    monthly_background_failed = false;
+                } catch(const std::exception& error) {
+                    monthly_background_failed = true;
+                    spdlog::error("Monthly-background Vulkan pipeline initialization failed ({}); using the safe clear-colour fallback", error.what());
+                }
             }
 #if OPENXMB_ENABLE_VIDEO_PLAYER
-            video_background_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+            video_background_render->preload(rhi_background_passes());
 #endif
-            procedural_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+            if(procedural_wave_ready) procedural_wave_render->preload(rhi_background_passes());
             try {
-                firmware_glass_icon_render->preload({shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+                const auto shell_pass = rhi_shell_passes();
+                firmware_glass_icon_render->preload(shell_pass);
             } catch(const std::exception& error) {
                 spdlog::error("Firmware glass icon pipeline recreation failed ({})", error.what());
             }
             try {
-                firmware_wave_render->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-                firmware_wave_failed = false;
+                firmware_wave_render->preload(rhi_background_passes());
+                // Visual-harness hook: exercise the monthly-background and
+                // procedural-wave fallback path that firmware-wave failure uses.
+                firmware_wave_failed = std::getenv("OPENXMB_FORCE_LEGACY_BACKGROUND") != nullptr;
             } catch(const std::exception& error) {
                 firmware_wave_failed = true;
                 spdlog::error("Firmware-wave Vulkan pipeline initialization failed ({}); falling back to procedural wave", error.what());
             }
             if(gaia_visualizer && gaia_visualizer->ready()) {
                 try {
-                    gaia_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+                    gaia_visualizer->preload(rhi_background_passes());
                     gaia_visualizer_failed = false;
                 } catch(const std::exception& error) {
                     gaia_visualizer_failed = true;
                     spdlog::error("Gaia visualizer recreation failed ({})", error.what());
                 }
             }
-            try {
-                canyon_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
-                canyon_visualizer_failed = false;
-            } catch(const std::exception& error) {
-                canyon_visualizer_failed = true;
-                spdlog::error("Canyon visualizer recreation failed ({})", error.what());
+            if(canyon_visualizer_ready) {
+                try {
+                    canyon_visualizer->preload(rhi_background_passes());
+                    canyon_visualizer_failed = false;
+                } catch(const std::exception& error) {
+                    canyon_visualizer_failed = true;
+                    spdlog::error("Canyon visualizer recreation failed ({})", error.what());
+                }
             }
-            renderPassSamples = win->config.sampleCount;
-        }
-        procedural_wave_render->prepare(static_cast<int>(swapchainImages.size()));
-        if(firmware_glass_icon_render && firmware_glass_icon_render->ready()) {
-            firmware_glass_icon_render->prepare(static_cast<int>(swapchainImages.size()), win->swapchainExtent);
         }
         if(firmware_wave_render && !firmware_wave_failed) {
-            firmware_wave_render->prepare(static_cast<int>(swapchainImages.size()), win->swapchainExtent);
+            firmware_wave_render->prepare({win->swapchainExtent.width, win->swapchainExtent.height});
         }
-        if(canyon_visualizer && !canyon_visualizer_failed) {
-            canyon_visualizer->prepare(static_cast<int>(swapchainImages.size()));
-        }
-        if(firmware_dialog_blur) firmware_dialog_blur->prepare(win->swapchainExtent);
+        if(firmware_dialog_blur) firmware_dialog_blur->prepare({win->swapchainExtent.width, win->swapchainExtent.height});
 #if OPENXMB_ENABLE_VIDEO_PLAYER
         video_background_render->prepare(imageCount);
 #endif
 
-        if(imageCount == 0) {
-            font_render->prepare(0);
-            if(wordmark_font_render) wordmark_font_render->prepare(0);
-            image_render->prepare(0);
-            simple_render->prepare(0);
-            wave_render->prepare(0);
-            return;
-        }
-
-        const auto extent = win->swapchainExtent;
-        framebuffers.reserve(imageCount);
-        backgroundFramebuffers.reserve(imageCount);
-
-        // The background, MSAA, depth and blur targets are GPU-only scratch
-        // images written and consumed within one frame's command buffer. All
-        // frames execute in submission order on the graphics queue, and the
-        // background pass's external dependency (plus the blur barriers)
-        // orders each frame's writes after the previous frame's reads and
-        // writes, so one set serves every swapchain image. Only the swapchain
-        // views and the host-written per-frame buffers stay per image.
-        backgroundDepth.push_back(std::make_unique<texture>(device, allocator, extent,
-            vk::ImageUsageFlagBits::eDepthStencilAttachment, vk::Format::eD32Sfloat,
-            win->config.sampleCount, false, vk::ImageAspectFlagBits::eDepth));
-        if(win->config.sampleCount != vk::SampleCountFlagBits::e1) {
-            renderImages.push_back(std::make_unique<texture>(device, allocator,
-                extent, vk::ImageUsageFlagBits::eColorAttachment,
-                win->swapchainFormat.format, win->config.sampleCount,
-                false, vk::ImageAspectFlagBits::eColor));
-            debugName(device, renderImages.back()->image, "Shell Render Image");
-        }
-        {
-            // Background resolve target (single-sample, sampled + transfer)
-            auto tex = std::make_unique<texture>(device, allocator,
-                extent,
-                vk::ImageUsageFlagBits::eColorAttachment | vk::ImageUsageFlagBits::eSampled | vk::ImageUsageFlagBits::eTransferSrc,
-                win->swapchainFormat.format, vk::SampleCountFlagBits::e1, false, vk::ImageAspectFlagBits::eColor);
-            debugName(device, tex->image, "Background Resolve");
-            const auto unorm=win->swapchainFormat.format==vk::Format::eB8G8R8A8Srgb?vk::Format::eB8G8R8A8Unorm:
-                win->swapchainFormat.format==vk::Format::eR8G8B8A8Srgb?vk::Format::eR8G8B8A8Unorm:win->swapchainFormat.format;
-            backgroundAttachmentViews.push_back(tex->create_view(unorm));
-            if(win->config.sampleCount!=vk::SampleCountFlagBits::e1) backgroundMsaaViews.push_back(renderImages[0]->create_view(unorm));
-            backgroundResolve.push_back(std::move(tex));
-        }
-        blurFrames.emplace_back();
-        {
-            if(win->config.sampleCount == vk::SampleCountFlagBits::e1) {
-                const std::array attachments{
-                    backgroundAttachmentViews[0].get(), backgroundDepth[0]->imageView.get()};
-                backgroundFramebuffers.push_back(device.createFramebufferUnique(
-                    vk::FramebufferCreateInfo({}, backgroundRenderPass.get(), attachments,
-                        extent.width, extent.height, 1)));
-            } else {
-                const std::array attachments{
-                    backgroundMsaaViews[0].get(),
-                    backgroundAttachmentViews[0].get(), backgroundDepth[0]->imageView.get()};
-                backgroundFramebuffers.push_back(device.createFramebufferUnique(
-                    vk::FramebufferCreateInfo({}, backgroundRenderPass.get(), attachments,
-                        extent.width, extent.height, 1)));
-            }
-            debugName(device, backgroundFramebuffers.back().get(), "XMB Shell Background Framebuffer");
-        }
-
-        for(std::uint32_t i=0; i<imageCount; i++)
-        {
-            debugName(device, swapchainImages[i], "Swapchain Image #"+std::to_string(i));
-            if(win->config.sampleCount == vk::SampleCountFlagBits::e1) {
-                const std::array attachments{swapchainViews[i]};
-                framebuffers.push_back(device.createFramebufferUnique(
-                    vk::FramebufferCreateInfo({}, shellRenderPass.get(), attachments,
-                        extent.width, extent.height, 1)));
-            } else {
-                const std::array attachments{
-                    renderImages[0]->imageView.get(), swapchainViews[i]};
-                framebuffers.push_back(device.createFramebufferUnique(
-                    vk::FramebufferCreateInfo({}, shellRenderPass.get(), attachments,
-                        extent.width, extent.height, 1)));
-            }
-            debugName(device, framebuffers.back().get(), "XMB Shell Framebuffer #"+std::to_string(i));
-        }
-
-        {
-            vk::DescriptorPoolSize size(vk::DescriptorType::eStorageImage, 2);
-            vk::DescriptorPoolCreateInfo pool_info({}, 1, size);
-            blurDescriptorPool = device.createDescriptorPoolUnique(pool_info);
-
-            std::vector<vk::DescriptorSetLayout> layouts(1, blurDescriptorSetLayout.get());
-            vk::DescriptorSetAllocateInfo alloc_info(blurDescriptorPool.get(), layouts);
-            blurDescriptorSets = device.allocateDescriptorSets(alloc_info);
-        }
-        {
-            vk::DescriptorPoolSize size(vk::DescriptorType::eStorageImage, 12);
-            vk::DescriptorPoolCreateInfo pool_info({}, 6, size);
-            blurExtraDescriptorPool = device.createDescriptorPoolUnique(pool_info);
-
-            std::vector<vk::DescriptorSetLayout> layouts(6, blurDescriptorSetLayout.get());
-            vk::DescriptorSetAllocateInfo alloc_info(blurExtraDescriptorPool.get(), layouts);
-            auto sets = device.allocateDescriptorSets(alloc_info);
-
-            auto& blurFrame = blurFrames[0];
-            blurFrame.downsampleSet  = sets[0]; // full -> half
-            blurFrame.halfBlurSet    = sets[1]; // half -> half
-            blurFrame.upsampleSet    = sets[2]; // half -> full
-            blurFrame.downsample2Set = sets[3]; // half -> quarter
-            blurFrame.quarterBlurSet = sets[4]; // quarter -> quarter
-            blurFrame.upsample2Set   = sets[5]; // quarter -> half
-        }
-
-        font_render->prepare(swapchainViews.size());
-        if(wordmark_font_render) wordmark_font_render->prepare(swapchainViews.size());
-        image_render->prepare(swapchainViews.size());
-        simple_render->prepare(swapchainViews.size());
-        wave_render->prepare(swapchainViews.size());
     }
 
-    void shell::ensure_blur() {
-        auto& resources = blurFrames.at(0);
-        if(resources.fullSrc) return;
-        const auto extent = win->swapchainExtent;
-        const vk::Extent2D half{std::max(1u, extent.width / 2), std::max(1u, extent.height / 2)};
-        const vk::Extent2D quarter{std::max(1u, half.width / 2), std::max(1u, half.height / 2)};
-        const auto usage = vk::ImageUsageFlagBits::eStorage | vk::ImageUsageFlagBits::eTransferSrc |
-            vk::ImageUsageFlagBits::eTransferDst | vk::ImageUsageFlagBits::eSampled;
-        const auto make = [&](vk::Extent2D size) {
-            return std::make_unique<texture>(device, allocator, size, usage,
-                vk::Format::eR16G16B16A16Sfloat, vk::SampleCountFlagBits::e1, false);
-        };
-        resources.fullSrc = make(extent); resources.fullDst = make(extent);
-        resources.halfSrc = make(half); resources.halfDst = make(half);
-        resources.quarterSrc = make(quarter); resources.quarterDst = make(quarter);
-        const std::array<vk::DescriptorSet, 7> sets{blurDescriptorSets[0],
-            resources.downsampleSet, resources.halfBlurSet, resources.upsampleSet,
-            resources.downsample2Set, resources.quarterBlurSet, resources.upsample2Set};
-        const std::array<std::array<texture*, 2>, 7> pairs{{
-            {resources.fullSrc.get(), resources.fullDst.get()},
-            {resources.fullSrc.get(), resources.halfSrc.get()},
-            {resources.halfSrc.get(), resources.halfDst.get()},
-            {resources.halfDst.get(), resources.fullDst.get()},
-            {resources.halfSrc.get(), resources.quarterSrc.get()},
-            {resources.quarterSrc.get(), resources.quarterDst.get()},
-            {resources.quarterDst.get(), resources.halfDst.get()}}};
-        std::array<std::array<vk::DescriptorImageInfo, 2>, 7> infos;
-        std::array<vk::WriteDescriptorSet, 7> writes;
-        for(std::size_t i = 0; i < sets.size(); ++i) {
-            for(std::size_t j = 0; j < 2; ++j)
-                infos[i][j] = vk::DescriptorImageInfo({}, pairs[i][j]->imageView.get(), vk::ImageLayout::eGeneral);
-            writes[i] = vk::WriteDescriptorSet(sets[i], 0, 0, 2, vk::DescriptorType::eStorageImage, infos[i].data());
-        }
-        device.updateDescriptorSets(writes, {});
+    void shell::ensure_background_depth() {
+        if(background_target && !background_target.depth_ready()) win->rhi().ensure_depth(background_target);
     }
 
     void shell::reload_language() {
@@ -1329,12 +1053,10 @@ namespace app
         }
     }
 
-    void shell::render(int frame, vk::Semaphore imageAvailable, vk::Semaphore renderFinished, vk::Fence fence)
+    void shell::render_frame(auroreengine::rhi::CommandList& cmd, std::uint32_t frame)
     {
         tick();
 
-        vk::CommandBuffer commandBuffer = commandBuffers[frame];
-        auto& blurFrame = blurFrames[0];
         auto now = std::chrono::steady_clock::now();
         // The passive trophy host's framebuffer is only the banner: no shell
         // background, blur or dim, and a transparent clear.
@@ -1369,7 +1091,7 @@ namespace app
                         std::erase_if(theme->textures,[&](const auto& item) { return std::find(needed.begin(),needed.end(),item.first)==needed.end(); });
                         if(theme->textures.size()>=128) break;
                     }
-                    auto image=std::make_unique<texture>(device,allocator);
+                    auto image=std::make_unique<texture>(loader->make_texture());
                     loader->loadTexture(image.get(),path);
                     theme->textures.emplace(path,std::move(image));
                 }
@@ -1382,15 +1104,23 @@ namespace app
         video_background_render->tick();
 #endif
         menu.prepare_icons();
-        commandBuffer.begin(vk::CommandBufferBeginInfo());
-        font_render->stage_glyphs(commandBuffer);
-        if(wordmark_font_render) wordmark_font_render->stage_glyphs(commandBuffer);
-        if(games->presentation) games->presentation->upload(commandBuffer,frame,win);
+        {
+            auto& glyph_cmd = cmd;
+            font_render->stage_glyphs(glyph_cmd);
+            if(wordmark_font_render) wordmark_font_render->stage_glyphs(glyph_cmd);
+        }
+        if(games->presentation) { auto& upload_cmd = cmd; games->presentation->upload(upload_cmd,frame,win); }
 #if OPENXMB_ENABLE_VIDEO_PLAYER
-        video_background_render->prerender(commandBuffer,frame);
+        {
+            auto& rhi_cmd = cmd;
+            video_background_render->prerender(rhi_cmd, frame);
+        }
 #endif
-        for(auto& overlay : std::views::reverse(overlays)) {
-            overlay->prerender(commandBuffer, frame, this);
+        {
+            auto& overlay_cmd = cmd;
+            for(auto& overlay : std::views::reverse(overlays)) {
+                overlay->prerender(overlay_cmd, frame, this);
+            }
         }
         {
             const auto wall_now = openxmb::xmb::wall_clock_now();
@@ -1452,14 +1182,31 @@ namespace app
             const bool globe_wanted=globe.target||globe.mix>0.0F;
             if((globe_wanted||(vis_or_fading && visualizer_pref=="Gaia")) && gaia_visualizer && !gaia_visualizer->ready() && !gaia_visualizer_failed) {
                 try {
-                    gaia_visualizer->preload({backgroundRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get());
+                    gaia_visualizer->preload(rhi_background_passes());
                 } catch(const std::exception& error) {
                     gaia_visualizer_failed = true;
                     spdlog::error("Gaia visualizer lazy initialization failed ({})", error.what());
                 }
             }
+            if(vis_or_fading && (visualizer_pref=="Canyon"||visualizer_pref=="Flow") && canyon_visualizer && !canyon_visualizer_ready && !canyon_visualizer_failed) {
+                try {
+                    canyon_visualizer->preload(rhi_background_passes());
+                    canyon_visualizer_ready = true;
+                } catch(const std::exception& error) {
+                    canyon_visualizer_failed = true;
+                    spdlog::error("Canyon visualizer lazy initialization failed ({})", error.what());
+                }
+            }
             const bool gaia_scene=vis_or_fading&&visualizer_pref=="Gaia"&&gaia_visualizer&&gaia_visualizer->ready()&&!gaia_visualizer_failed;
             const bool globe_scene=globe_wanted&&gaia_visualizer&&gaia_visualizer->ready()&&!gaia_visualizer_failed;
+            if(gaia_scene || globe_scene) {
+                gaia_last_used_ = std::chrono::steady_clock::now();
+            } else if(gaia_visualizer && gaia_visualizer->ready() &&
+                      gaia_last_used_.time_since_epoch().count() != 0 &&
+                      std::chrono::steady_clock::now() - gaia_last_used_ > std::chrono::seconds(3)) {
+                gaia_visualizer->unload(win);
+                gaia_last_used_ = {};
+            }
             const float globe_black=globe_scene?std::clamp(globe.mix/0.45F,0.0F,1.0F):0.0F;
             const float globe_earth=globe_scene?std::clamp((globe.mix-0.4F)/0.6F,0.0F,1.0F):0.0F;
             const auto ease=[](float v){return v*v*(3.0F-2.0F*v);};
@@ -1524,12 +1271,12 @@ namespace app
                 monthly_background_render->pipelines_ready() &&
                 !monthly_background_failed;
             // Always tint the background clear colour (for both Original and Classic)
-            vk::ClearValue color(std::array<float, 4>{0.0f, 0.0f, 0.0f, 1.0f});
+            auto color = auroreengine::rhi::ClearValue::rgba(0.0f, 0.0f, 0.0f, 1.0f);
             if(!can_render_monthly_background) {
                 glm::vec3 c = themeColour.shaded_colour;
-                color = vk::ClearColorValue(std::array<float, 4>{ c.r, c.g, c.b, 1.0f });
+                color = auroreengine::rhi::ClearValue::rgba(c.r, c.g, c.b, 1.0f);
             }
-            if(passive_notice) color = vk::ClearColorValue(std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.0f});
+            if(passive_notice) color = auroreengine::rhi::ClearValue::rgba(0.0f, 0.0f, 0.0f, 0.0f);
             else if(ingame_mode) {
                 const float visibility=games->overlay&&games->overlay->active()?games->overlay->motion().opacity:1.0F;
                 float scrim = 0.65f;
@@ -1542,7 +1289,7 @@ namespace app
                     scrim = 1.0f;
                 }
 #endif
-                color = vk::ClearColorValue(std::array<float, 4>{0.025f, 0.025f, 0.032f, scrim*visibility});
+                color = auroreengine::rhi::ClearValue::rgba(0.025f, 0.025f, 0.032f, scrim*visibility);
             }
             // Original draws the firmware's silk wave ribbon with sparkles;
             // Classic draws the exact same firmware silk wave ribbon without sparkles.
@@ -1746,23 +1493,19 @@ namespace app
                 }
 
                 if(fw_input.use_scene_override) glass_scene_icons = fw_input.scene_override.icons;
-                firmware_wave_render->prerender(commandBuffer, frame, fw_input);
+                auto& rhi_cmd = cmd;
+                firmware_wave_render->prerender(rhi_cmd, fw_input);
             }
             if(!composited && (gaia_scene || globe_scene)) {
-                gaia_visualizer->ensure_uploaded(commandBuffer);
+                auto& rhi_cmd = cmd;
+                gaia_visualizer->ensure_uploaded(rhi_cmd);
             }
-            std::array<vk::ClearValue, 3> background_clears{color, color, color};
-            const auto depth_index = win->config.sampleCount == vk::SampleCountFlagBits::e1 ? 1u : 2u;
-            background_clears[depth_index] = vk::ClearDepthStencilValue(1.0F, 0);
+            const bool use_bg_depth = theme->active && !composited &&
+                std::ranges::any_of(theme->frame.draws, [](const auto& draw) { return draw.depth; });
+            if(use_bg_depth) ensure_background_depth();
+            const std::array background_clears{color, auroreengine::rhi::ClearValue::depth_stencil(1.0F, 0)};
             image_render->setOutputEncoded(true);
-            commandBuffer.beginRenderPass(vk::RenderPassBeginInfo(backgroundRenderPass.get(), backgroundFramebuffers[0].get(),
-                vk::Rect2D({0, 0}, win->swapchainExtent), depth_index + 1, background_clears.data()), vk::SubpassContents::eInline);
-            vk::Viewport viewport(0.0f, 0.0f,
-                static_cast<float>(win->swapchainExtent.width),
-                static_cast<float>(win->swapchainExtent.height), 0.0f, 1.0f);
-            vk::Rect2D scissor({0,0}, win->swapchainExtent);
-            commandBuffer.setViewport(0, viewport);
-            commandBuffer.setScissor(0, scissor);
+            cmd.begin_pass(background_target, background_clears, use_bg_depth && background_target.depth_ready());
 
             if(composited && ingame_mode && games->overlay_backdrop &&
                games->overlay_backdrop->loaded.load(std::memory_order_acquire)) {
@@ -1770,10 +1513,9 @@ namespace app
                 const bool target_minimized = games->target && IsIconic(reinterpret_cast<HWND>(games->target->handle));
                 if(target_minimized) {
                     const float visibility = games->overlay && games->overlay->active() ? games->overlay->motion().opacity : 1.0F;
-                    gui_renderer backdrop_gui(commandBuffer, frame, backgroundRenderPass.get(),
-                        win->swapchainExtent, font_render.get(), image_render.get(), simple_render.get());
+                    gui_renderer backdrop_gui(cmd, frame, {win->swapchainExtent.width, win->swapchainExtent.height}, font_render.get(), image_render.get(), simple_render.get());
                     const float aspect = static_cast<float>(backdrop_gui.aspect_ratio);
-                    backdrop_gui.draw_image(games->overlay_backdrop->imageView.get(), 0.0F, 0.0F, aspect, 1.0F,
+                    backdrop_gui.draw_image(auroreengine::rhi::texture_ref(*games->overlay_backdrop), 0.0F, 0.0F, aspect, 1.0F,
                                             {1.0F, 1.0F, 1.0F, visibility});
                     backdrop_gui.draw_rect({0.0F, 0.0F}, {1.0F, 1.0F}, {0.0F, 0.0F, 0.0F, 0.58F * visibility});
                 }
@@ -1786,7 +1528,8 @@ namespace app
                 const int preset_env = preview_visualizer_preset_from_environment().value_or(
                     visualizer_preset_offset + static_cast<int>(vis_time / 26.0));
                 if(use_firmware_original) {
-                    firmware_wave_render->render(commandBuffer, frame, backgroundRenderPass.get(), fw_input);
+                    auto& rhi_cmd = cmd;
+                    firmware_wave_render->render(rhi_cmd, fw_input);
                 }
                 if(gaia_scene && music_mix > 0.001F) {
                     openxmb::xmb::GaiaRenderInput gi{};
@@ -1798,8 +1541,8 @@ namespace app
                     gi.orbit_yaw_offset = gaia_orbit_yaw;
                     gi.orbit_pitch_offset = gaia_orbit_pitch;
                     gi.fade_alpha = std::clamp(music_mix, 0.0F, 1.0F);
-                    gi.extent = win->swapchainExtent;
-                    gaia_visualizer->render(commandBuffer, backgroundRenderPass.get(), gi);
+                    auto& rhi_cmd = cmd;
+                    gaia_visualizer->render(rhi_cmd, gi);
                 } else if(canyon_scene && music_mix > 0.001F) {
                     openxmb::xmb::CanyonRenderInput ci{};
                     ci.time_seconds = vis_time;
@@ -1809,41 +1552,57 @@ namespace app
                     ci.treble = music_treble_smooth;
                     ci.preset_index = preset_env;
                     ci.fade_alpha = std::clamp(music_mix, 0.0F, 1.0F);
-                    ci.extent = win->swapchainExtent;
-                    canyon_visualizer->render(commandBuffer, frame, backgroundRenderPass.get(), ci);
-                } else if(!use_firmware_original && (music_scene||music_mix>0.001F||config::CONFIG.backgroundType == config::config::background_type::original)) {
+                    auto& rhi_cmd = cmd;
+                    canyon_visualizer->render(rhi_cmd, ci);
+                } else if(!use_firmware_original && (music_scene||music_mix>0.001F||config::CONFIG.backgroundType == config::config::background_type::original||classic_background)) {
                     if(can_render_monthly_background) {
-                        try {
-                            const std::array boot_background{
-                                static_cast<float>(boot.background_exposure_top),
-                                static_cast<float>(boot.background_exposure_bottom),
-                                customise,
-                                boot.background_active ? 1.0F : 0.0F,
-                            };
-                            monthly_background_render->render(
-                                commandBuffer, backgroundRenderPass.get(),
-                                background_gradient, boot_background, &startup_gradient);
-                        } catch(const std::exception& error) {
-                            monthly_background_failed = true;
-                            spdlog::error(
-                                "Monthly-background rendering failed ({}); using the safe clear-colour fallback",
-                                error.what());
+                        if(!monthly_background_ready) {
+                            try {
+                                monthly_background_render->preload(rhi_background_passes());
+                                monthly_background_ready = true;
+                            } catch(const std::exception& error) {
+                                monthly_background_failed = true;
+                                spdlog::error("Monthly-background lazy init failed ({})", error.what());
+                            }
+                        }
+                        if(monthly_background_ready && !monthly_background_failed) {
+                            try {
+                                const std::array boot_background{
+                                    static_cast<float>(boot.background_exposure_top),
+                                    static_cast<float>(boot.background_exposure_bottom),
+                                    customise,
+                                    boot.background_active ? 1.0F : 0.0F,
+                                };
+                                auto& rhi_cmd = cmd;
+                                monthly_background_render->render(
+                                    rhi_cmd,
+                                    background_gradient, boot_background, &startup_gradient);
+                            } catch(const std::exception& error) {
+                                monthly_background_failed = true;
+                                spdlog::error(
+                                    "Monthly-background rendering failed ({}); using the safe clear-colour fallback",
+                                    error.what());
+                            }
                         }
                     }
+                    if(!procedural_wave_ready) {
+                        procedural_wave_render->preload(rhi_background_passes());
+                        procedural_wave_ready = true;
+                    }
+                    const bool prev_particles = procedural_wave_render->particles_enabled;
+                    if(classic_background) procedural_wave_render->particles_enabled = false;
+                    auto& rhi_cmd = cmd;
                     procedural_wave_render->render(
-                        commandBuffer, frame, backgroundRenderPass.get(),
+                        rhi_cmd,
                         original_effect_tint, original_effect_brightness,
                         static_cast<float>(config::CONFIG.enabled("power.reduced.motion",false)?36.0:fixed_wave_seconds_from_environment().value_or(boot.wave_boot_time_seconds)));
+                    procedural_wave_render->particles_enabled = prev_particles;
 
-                }
-                else if(config::CONFIG.backgroundType == config::config::background_type::wave) {
-                    wave_render->waveColor = baseThemeColour; // PS3 look: wave uses base, brightness on background only
-                    wave_render->paused=config::CONFIG.enabled("power.reduced.motion",false);
-                    if(config::CONFIG.wavesEnabled)wave_render->render(commandBuffer, frame, backgroundRenderPass.get());
                 }
                 else if(config::CONFIG.backgroundType == config::config::background_type::image) {
                     if(backgroundTexture) {
-                        image_render->renderImageSized(commandBuffer, frame, backgroundRenderPass.get(), *backgroundTexture,
+                        auto& rhi_cmd = cmd;
+                        image_render->renderImageSized(rhi_cmd, *backgroundTexture,
                             0.0f, 0.0f,
                             static_cast<int>(win->swapchainExtent.width),
                             static_cast<int>(win->swapchainExtent.height)
@@ -1853,16 +1612,17 @@ namespace app
             }
 
 #if OPENXMB_ENABLE_VIDEO_PLAYER
-            if(background_video_active) video_background_render->render(commandBuffer,frame,backgroundRenderPass.get(),win->swapchainExtent);
+            if(background_video_active) { auto& rhi_cmd = cmd; video_background_render->render(rhi_cmd); }
 #endif
             if(theme->active && !composited) {
-                gui_renderer theme_gui(commandBuffer,frame,backgroundRenderPass.get(),win->swapchainExtent,font_render.get(),image_render.get(),simple_render.get());
+                gui_renderer theme_gui(cmd, frame, {win->swapchainExtent.width, win->swapchainExtent.height},font_render.get(),image_render.get(),simple_render.get());
+                auto& theme_cmd = theme_gui.commands();
                 if(const auto it=theme->textures.find(theme->frame.background);it!=theme->textures.end() && it->second->loaded)
-                    image_render->renderImageSized(commandBuffer,frame,backgroundRenderPass.get(),*it->second,0,0,win->swapchainExtent.width,win->swapchainExtent.height);
+                    image_render->renderImageSized(theme_cmd,*it->second,0,0,win->swapchainExtent.width,win->swapchainExtent.height);
                 for(const auto& layer : theme->frame.layers) {
                     const auto it=theme->textures.find(layer.image);
                     if(it!=theme->textures.end() && it->second->loaded)
-                        image_render->renderImageSized(commandBuffer,frame,backgroundRenderPass.get(),*it->second,layer.x,layer.y,
+                        image_render->renderImageSized(theme_cmd,*it->second,layer.x,layer.y,
                             layer.width*win->swapchainExtent.width,layer.height*win->swapchainExtent.height,glm::vec4(1,1,1,layer.opacity));
                 }
                 for(const auto& draw : theme->frame.draws) {
@@ -1885,11 +1645,11 @@ namespace app
                 // The value list sits on the right; the place sits left of it.
                 geo.screen_x = -0.36F;
                 gi.geo = geo;
-                gi.extent = win->swapchainExtent;
-                gaia_visualizer->render(commandBuffer, backgroundRenderPass.get(), gi);
+                auto& rhi_cmd = cmd;
+                gaia_visualizer->render(rhi_cmd, gi);
             }
             if(games->presentation && !composited) {
-                gui_renderer game_gui(commandBuffer,frame,backgroundRenderPass.get(),win->swapchainExtent,font_render.get(),image_render.get(),simple_render.get());
+                gui_renderer game_gui(cmd, frame, {win->swapchainExtent.width, win->swapchainExtent.height},font_render.get(),image_render.get(),simple_render.get());
                 // Pressing X on a game fades its art out with the crossbar,
                 // so the gameboot plays over the wave.
                 float game_art = 1.0F;
@@ -1899,7 +1659,7 @@ namespace app
                         game_art = std::min(game_art, static_cast<float>(back->sample().art));
                 games->presentation->draw_background(game_gui, game_art);
             }
-            commandBuffer.endRenderPass();
+            cmd.end_pass();
             image_render->setOutputEncoded(false);
         }
         double blur_background_progress = utils::progress(now, last_blur_background_change, blur_background_transition_duration);
@@ -1911,7 +1671,7 @@ namespace app
         const bool use_menu_blur_background = menu_blur_radius > 0.05F;
         const bool use_blur_background = !passive_notice && !ingame_mode && (blur_background || blur_background_progress < 1.0 ||
             use_startup_blur_background || use_menu_blur_background);
-        vk::ImageView compositedBackgroundView = backgroundResolve[0]->imageView.get();
+        auroreengine::rhi::TextureRef composited_background = background_target.color();
         // Dialogs blur the frame the way the PS3 does (glutils ScreenCopy ->
         // ConeFilter x4 -> BlurOutput), LOD rising to the firmware's 3.822 as
         // the dialog fades in. Startup and menu blurs keep the compute path.
@@ -1923,544 +1683,48 @@ namespace app
         if(use_firmware_dialog_blur) {
             static bool logged_dialog_blur=false;
             if(!std::exchange(logged_dialog_blur,true)) spdlog::debug("Using the firmware dialog blur");
-            compositedBackgroundView = firmware_dialog_blur->render(commandBuffer, backgroundResolve[0]->imageView.get(),
+            auto& rhi_cmd = cmd;
+            composited_background = firmware_dialog_blur->render(rhi_cmd, background_target.color(),
                 openxmb::xmb::FirmwareDialogBlur::kDialogLod * modal_blur);
         } else if(use_blur_background) {
-            ensure_blur();
-            compositedBackgroundView = blurFrame.fullDst->imageView.get();
-            commandBuffer.pipelineBarrier(
-                vk::PipelineStageFlagBits::eColorAttachmentOutput | vk::PipelineStageFlagBits::eFragmentShader,
-                vk::PipelineStageFlagBits::eTransfer,
-                {}, {}, {},
-                {
-                    // Make resolved background available for transfer
-                    vk::ImageMemoryBarrier(
-                        vk::AccessFlagBits::eColorAttachmentWrite | vk::AccessFlagBits::eShaderRead,
-                        vk::AccessFlagBits::eTransferRead,
-                        vk::ImageLayout::eShaderReadOnlyOptimal, vk::ImageLayout::eTransferSrcOptimal,
-                        vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                        backgroundResolve[0]->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                    ),
-                    // Prepare blur source for copy destination
-                    vk::ImageMemoryBarrier(
-                        {}, vk::AccessFlagBits::eTransferWrite,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eTransferDstOptimal,
-                        vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                        blurFrame.fullSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                    ),
-                }
-            );
-
-            // Copy the current swapchain image into our working src image (no scaling needed, copy is cheaper than blit)
-            {
-                // Blit allows format conversion (e.g., B8G8R8A8 -> R16G16B16A16)
-                vk::ImageBlit blit{
-                    vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1),
-                    { vk::Offset3D{0,0,0}, vk::Offset3D{static_cast<int>(win->swapchainExtent.width), static_cast<int>(win->swapchainExtent.height), 1} },
-                    vk::ImageSubresourceLayers(vk::ImageAspectFlagBits::eColor, 0, 0, 1),
-                    { vk::Offset3D{0,0,0}, vk::Offset3D{static_cast<int>(blurFrame.fullSrc->width), static_cast<int>(blurFrame.fullSrc->height), 1} }
-                };
-                commandBuffer.blitImage(backgroundResolve[0]->image, vk::ImageLayout::eTransferSrcOptimal,
-                                        blurFrame.fullSrc->image, vk::ImageLayout::eTransferDstOptimal,
-                                        blit, vk::Filter::eLinear);
-            }
-
-            commandBuffer.pipelineBarrier(
-                vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader,
-                {}, {}, {},
-                {
-                    vk::ImageMemoryBarrier(
-                        vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead,
-                        vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eGeneral,
-                        vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                        blurFrame.fullSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                    ),
-                    vk::ImageMemoryBarrier(
-                        {}, vk::AccessFlagBits::eShaderWrite,
-                        vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                        vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                        blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                    ),
-                }
-            );
-
-            // Decide path: full-res separable Gaussian for small radius; downsampled pipeline for larger
-            BlurConstants constants{};
+            // Startup, menu and non-firmware modal blurs: a Gaussian backdrop
+            // blur at the strongest source's radius.
             const int modalRadius = static_cast<int>(20 * (blur_background ? blur_background_progress : (1.0 - blur_background_progress)));
             const int startupRadius = static_cast<int>(std::round(startup_blur_radius));
             const int menuRadius = static_cast<int>(std::round(
                 menu_blur_radius * static_cast<float>(win->swapchainExtent.height) / 1080.0F));
             const int targetRadius = std::max({modalRadius, startupRadius, menuRadius});
-
-            if(targetRadius <= 4) {
-                int groupCountX = static_cast<int>(std::ceil(blurFrame.fullSrc->width/16.0));
-                int groupCountY = static_cast<int>(std::ceil(blurFrame.fullSrc->height/16.0));
-
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, blurPipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurDescriptorSets[0]}, {});
-                constants.size = targetRadius;
-                // Pass 1: horizontal blur into blurFrame.fullDst
-                constants.axis = 0;
-                commandBuffer.pushConstants(blurPipelineLayout.get(), vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants), &constants);
-                commandBuffer.dispatch(groupCountX, groupCountY, 1);
-
-                // Prepare to copy blurFrame.fullDst -> blurFrame.fullSrc (ping-pong)
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eTransferRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferSrcOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eTransferWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferDstOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                    }
-                );
-                // Copy into src for the second pass to read
-                vk::ImageCopy ic{};
-                ic.setSrcSubresource({vk::ImageAspectFlagBits::eColor, 0, 0, 1});
-                ic.setDstSubresource({vk::ImageAspectFlagBits::eColor, 0, 0, 1});
-                ic.setExtent(vk::Extent3D{
-                    static_cast<uint32_t>(blurFrame.fullSrc->width),
-                    static_cast<uint32_t>(blurFrame.fullSrc->height),
-                    1u
-                });
-                commandBuffer.copyImage(blurFrame.fullDst->image, vk::ImageLayout::eTransferSrcOptimal,
-                                        blurFrame.fullSrc->image, vk::ImageLayout::eTransferDstOptimal,
-                                        ic);
-
-                // Prepare images for second compute pass (vertical): src=GENERAL (read), dst=GENERAL (write)
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eTransferRead, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                    }
-                );
-
-                // Pass 2: vertical blur into blurFrame.fullDst
-                constants.axis = 1;
-                commandBuffer.pushConstants(blurPipelineLayout.get(), vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants), &constants);
-                commandBuffer.dispatch(groupCountX, groupCountY, 1);
-
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eFragmentShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eShaderReadOnlyOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                    }
-                );
-            } else if(targetRadius <= 8) {
-                // Downsample to half-res, blur there, upsample back
-                int halfX = static_cast<int>(std::ceil(blurFrame.halfSrc->width/16.0));
-                int halfY = static_cast<int>(std::ceil(blurFrame.halfSrc->height/16.0));
-
-                // Ensure half images are in GENERAL layout before their first storage use.
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        )
-                    }
-                );
-
-                // Pass A: downsample full->half into blurFrame.halfSrc
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, downsamplePipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.downsampleSet}, {});
-                commandBuffer.dispatch(halfX, halfY, 1);
-
-                // Prepare halfSrc for read, halfDst for write
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        )
-                    }
-                );
-
-                // Pass B: horizontal blur (half) into blurFrame.halfDst
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, blurPipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.halfBlurSet}, {});
-                constants.size = std::max(1, targetRadius / 2);
-                constants.axis = 0;
-                commandBuffer.pushConstants(blurPipelineLayout.get(), vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants), &constants);
-                commandBuffer.dispatch(halfX, halfY, 1);
-
-                // Ping-pong: copy halfDst -> halfSrc
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eTransferRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferSrcOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eTransferWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferDstOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        )
-                    }
-                );
-                {
-                    vk::ImageCopy ic2{};
-                    ic2.setSrcSubresource({vk::ImageAspectFlagBits::eColor, 0, 0, 1});
-                    ic2.setDstSubresource({vk::ImageAspectFlagBits::eColor, 0, 0, 1});
-                    ic2.setExtent(vk::Extent3D{
-                        static_cast<uint32_t>(blurFrame.halfSrc->width),
-                        static_cast<uint32_t>(blurFrame.halfSrc->height),
-                        1u
-                    });
-                    commandBuffer.copyImage(blurFrame.halfDst->image, vk::ImageLayout::eTransferSrcOptimal,
-                                            blurFrame.halfSrc->image, vk::ImageLayout::eTransferDstOptimal,
-                                            ic2);
-                }
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eTransferRead, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        )
-                    }
-                );
-
-                // Pass C: vertical blur (half) into blurFrame.halfDst
-                constants.axis = 1;
-                commandBuffer.pushConstants(blurPipelineLayout.get(), vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants), &constants);
-                commandBuffer.dispatch(halfX, halfY, 1);
-
-                // Prepare for upsample: halfDst read, fullDst write
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        )
-                    }
-                );
-
-                // Pass D: upsample half -> full into blurFrame.fullDst
-                int fullX = static_cast<int>(std::ceil(blurFrame.fullDst->width/16.0));
-                int fullY = static_cast<int>(std::ceil(blurFrame.fullDst->height/16.0));
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, upsamplePipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.upsampleSet}, {});
-                commandBuffer.dispatch(fullX, fullY, 1);
-
-                // Transition for sampling
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eFragmentShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eShaderReadOnlyOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor, 0, 1, 0, 1)
-                        )
-                    }
-                );
-            } else {
-                // Two-level: Full -> Half -> Quarter, blur at quarter, then upsample back
-                int halfX = static_cast<int>(std::ceil(blurFrame.halfSrc->width/16.0));
-                int halfY = static_cast<int>(std::ceil(blurFrame.halfSrc->height/16.0));
-                int qX = static_cast<int>(std::ceil(blurFrame.quarterSrc->width/16.0));
-                int qY = static_cast<int>(std::ceil(blurFrame.quarterSrc->height/16.0));
-
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eUndefined, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-
-                // A: downsample full->half
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, downsamplePipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.downsampleSet}, {});
-                commandBuffer.dispatch(halfX, halfY, 1);
-                // make halfSrc readable
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {}, { vk::ImageMemoryBarrier(
-                        vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                        vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                        vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                        blurFrame.halfSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)) });
-
-                // B: downsample half->quarter
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, downsamplePipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.downsample2Set}, {});
-                commandBuffer.dispatch(qX, qY, 1);
-                // Make quarterSrc read, quarterDst write
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-
-                // C: horizontal blur (quarter) into quarterDst
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, blurPipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.quarterBlurSet}, {});
-                constants.size = std::max(1, targetRadius / 4);
-                constants.axis = 0;
-                commandBuffer.pushConstants(blurPipelineLayout.get(), vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants), &constants);
-                commandBuffer.dispatch(qX, qY, 1);
-
-                // Ping-pong quarter: copy dst->src
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eTransfer,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eTransferRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferSrcOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eTransferWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eTransferDstOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-                {
-                    vk::ImageCopy ic{};
-                    ic.setSrcSubresource({vk::ImageAspectFlagBits::eColor,0,0,1});
-                    ic.setDstSubresource({vk::ImageAspectFlagBits::eColor,0,0,1});
-                    ic.setExtent(vk::Extent3D{ static_cast<uint32_t>(blurFrame.quarterSrc->width), static_cast<uint32_t>(blurFrame.quarterSrc->height), 1u });
-                    commandBuffer.copyImage(blurFrame.quarterDst->image, vk::ImageLayout::eTransferSrcOptimal,
-                                            blurFrame.quarterSrc->image, vk::ImageLayout::eTransferDstOptimal,
-                                            ic);
-                }
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eTransfer, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eTransferWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eTransferDstOptimal, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterSrc->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eTransferRead, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eTransferSrcOptimal, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-
-                // D: vertical blur (quarter) into quarterDst
-                constants.axis = 1;
-                commandBuffer.pushConstants(blurPipelineLayout.get(), vk::ShaderStageFlagBits::eCompute, 0, sizeof(BlurConstants), &constants);
-                commandBuffer.dispatch(qX, qY, 1);
-
-                // E: upsample quarter -> half (into halfDst) using compute
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.quarterDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, upsamplePipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.upsample2Set}, {});
-                commandBuffer.dispatch(halfX, halfY, 1);
-
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eComputeShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.halfDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        ),
-                        vk::ImageMemoryBarrier(
-                            {}, vk::AccessFlagBits::eShaderWrite,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eGeneral,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-
-                // G: upsample half -> full into blurFrame.fullDst
-                int fullX = static_cast<int>(std::ceil(blurFrame.fullDst->width/16.0));
-                int fullY = static_cast<int>(std::ceil(blurFrame.fullDst->height/16.0));
-                commandBuffer.bindPipeline(vk::PipelineBindPoint::eCompute, upsamplePipeline.get());
-                commandBuffer.bindDescriptorSets(vk::PipelineBindPoint::eCompute, blurPipelineLayout.get(), 0, {blurFrame.upsampleSet}, {});
-                commandBuffer.dispatch(fullX, fullY, 1);
-
-                // Transition for sampling
-                commandBuffer.pipelineBarrier(
-                    vk::PipelineStageFlagBits::eComputeShader, vk::PipelineStageFlagBits::eFragmentShader,
-                    {}, {}, {},
-                    {
-                        vk::ImageMemoryBarrier(
-                            vk::AccessFlagBits::eShaderWrite, vk::AccessFlagBits::eShaderRead,
-                            vk::ImageLayout::eGeneral, vk::ImageLayout::eShaderReadOnlyOptimal,
-                            vk::QueueFamilyIgnored, vk::QueueFamilyIgnored,
-                            blurFrame.fullDst->image, vk::ImageSubresourceRange(vk::ImageAspectFlagBits::eColor,0,1,0,1)
-                        )
-                    }
-                );
-            }
+            auto& rhi_cmd = cmd;
+            composited_background = backdrop_blur->render(rhi_cmd, background_target.color(),
+                {win->swapchainExtent.width, win->swapchainExtent.height}, targetRadius);
         }
         {
-            vk::ClearValue color(std::array<float, 4>{0.0f, 0.0f, 0.0f, 0.0f});
-            // No manual transition needed; attachment initial/final layouts handle swapchain transitions in render pass
-            commandBuffer.beginRenderPass(vk::RenderPassBeginInfo(shellRenderPass.get(), framebuffers[frame].get(),
-                vk::Rect2D({0, 0}, win->swapchainExtent), color), vk::SubpassContents::eInline);
-            vk::Viewport viewport(0.0f, 0.0f, static_cast<float>(win->swapchainExtent.width), static_cast<float>(win->swapchainExtent.height), 0.0f, 1.0f);
-            vk::Rect2D scissor({0,0}, win->swapchainExtent);
-            commandBuffer.setViewport(0, viewport);
-            commandBuffer.setScissor(0, scissor);
+            // The present pass leaves each image ready for presentation.
+            cmd.begin_pass(present_target, frame, auroreengine::rhi::ClearValue::rgba(0.0f, 0.0f, 0.0f, 0.0f));
 
             const auto dim_setting=config::CONFIG.preference("power.dim","Off");
             const double dim_seconds=dim_setting=="1 minute"?60:dim_setting=="5 minutes"?300:dim_setting=="10 minutes"?600:0;
             const bool dimmed=dim_seconds>0&&std::chrono::duration<double>(std::chrono::steady_clock::now()-last_activity).count()>dim_seconds;
             const float brightness=std::clamp(static_cast<float>(config::CONFIG.number("display.brightness",1))*(dimmed?0.3F:1.0F),0.0F,1.2F);
-            image_render->renderImageSized(commandBuffer, frame, shellRenderPass.get(), compositedBackgroundView,
+            gui_renderer ctx(cmd, frame, {win->swapchainExtent.width, win->swapchainExtent.height}, font_render.get(), image_render.get(), simple_render.get());
+            image_render->renderImageSized(ctx.commands(), composited_background,
                 0.0f, 0.0f, static_cast<int>(win->swapchainExtent.width), static_cast<int>(win->swapchainExtent.height),glm::vec4(brightness,brightness,brightness,1.0F));
-            gui_renderer ctx(commandBuffer, frame, shellRenderPass.get(), win->swapchainExtent, font_render.get(), image_render.get(), simple_render.get());
             if(menu_dim_alpha > 0.001F) {
                 ctx.draw_rect(glm::vec2{0.0F, 0.0F}, glm::vec2{1.0F, 1.0F},
                     glm::vec4{0.0F, 0.0F, 0.0F, menu_dim_alpha});
             }
             const auto glass_amb_view =
                 iconGlassAmbientTexture && iconGlassAmbientTexture->loaded
-                    ? iconGlassAmbientTexture->imageView.get()
-                    : vk::ImageView{};
+                    ? auroreengine::rhi::texture_ref(*iconGlassAmbientTexture)
+                    : auroreengine::rhi::TextureRef{};
             const auto glass_env_view =
                 iconGlassEnvironmentTexture && iconGlassEnvironmentTexture->loaded
-                    ? iconGlassEnvironmentTexture->imageView.get()
-                    : vk::ImageView{};
-            image_render->setGlassBackground(compositedBackgroundView);
+                    ? auroreengine::rhi::texture_ref(*iconGlassEnvironmentTexture)
+                    : auroreengine::rhi::TextureRef{};
+            image_render->setGlassBackground(composited_background);
             image_render->setGlassMaterial(glass_amb_view, glass_env_view);
             if(firmware_glass_icon_render && firmware_glass_icon_render->ready()) {
-                firmware_glass_icon_render->begin_frame(
-                    commandBuffer, static_cast<int>(frame), shellRenderPass.get(),
-                    compositedBackgroundView, glass_amb_view, glass_env_view);
+                firmware_glass_icon_render->begin_frame(cmd, composited_background, glass_amb_view, glass_env_view);
                 firmware_glass_icon_render->set_scene_icons(glass_scene_icons);
                 openxmb::xmb::FirmwareGlassIconRenderer::set_active(firmware_glass_icon_render.get());
             } else {
@@ -2471,26 +1735,18 @@ namespace app
                 render_gui(ctx);
             }
 
-            commandBuffer.endRenderPass();
+            cmd.end_pass();
         }
-        font_render->finish(frame);
-        if(wordmark_font_render) wordmark_font_render->finish(frame);
-        image_render->finish(frame);
-        simple_render->finish(frame);
-        commandBuffer.end();
-
-        vk::PipelineStageFlags waitFlags = vk::PipelineStageFlagBits::eColorAttachmentOutput;
-        vk::SubmitInfo submit_info(imageAvailable, waitFlags, commandBuffer, renderFinished);
-        submit_graphics(submit_info, fence);
         // This frame was recorded against the current swapchain; a rebuild
-        // asked for while recording it happens before the next acquire.
+        // asked for while recording it happens before the next acquire (the
+        // engine submits and presents this frame first).
         if(std::exchange(swapchain_rebuild_pending, false)) {
             if(const auto samples = std::exchange(pending_sample_count, std::nullopt)) win->config.sampleCount = *samples;
             win->swapchainDirty = true;
         }
     }
 
-    void shell::request_swapchain_rebuild(std::optional<vk::SampleCountFlagBits> samples) {
+    void shell::request_swapchain_rebuild(std::optional<auroreengine::rhi::SampleCount> samples) {
         if(win->config.headless || win->config.workaround_no_swapchain) {
             win->waitIdle();
             if(samples) win->config.sampleCount = *samples;
@@ -2706,8 +1962,7 @@ namespace app
             }
             // Earlier submitted frames can still sample the retiring overlay's
             // icon/artwork textures after its fade has finished on the CPU.
-            win->waitIdle();
-            old_overlay.reset();
+            win->retire_after_flight(std::move(old_overlay));
         }
 
         renderer.text_scale = static_cast<float>(config::CONFIG.textScale);
@@ -2735,14 +1990,10 @@ namespace app
             debug_y += 0.025f;
         }
         if(config::CONFIG.showMemory) {
-            vk::DeviceSize budget{}, usage{};
-            for(const auto& b : allocator.getHeapBudgets()) {
-                budget += b.budget;
-                usage += b.usage;
-            }
+            const auto memory = win->rhi().memory_budget();
             constexpr double mb = 1024.0*1024.0;
-            auto u = static_cast<double>(usage)/mb;
-            auto b = static_cast<double>(budget)/mb;
+            auto u = static_cast<double>(memory.usage)/mb;
+            auto b = static_cast<double>(memory.budget)/mb;
             renderer.draw_text("Video Memory: {:.2f}/{:.2f} MB"_(u, b), 0, debug_y, 0.05f, glm::vec4(0.7f, 0.7f, 0.7f, 1.0f));
             debug_y += 0.025f;
         }
@@ -2763,7 +2014,7 @@ namespace app
     void shell::reload_menu() {
         if(!fixed_components_loaded) return;
         win->waitIdle();
-        menu.preload(device, allocator, *loader);
+        menu.preload(*loader);
     }
 
     void shell::highlight_game(std::shared_ptr<const openxmb::desktop::Game> game) {
@@ -2857,6 +2108,33 @@ namespace app
                     spdlog::warn("RPCS3 managed session unavailable; native confirmation remains: {}",prepared.message);
                 } else throw std::runtime_error(prepared.message);
             }
+            const auto brand=openxmb::xmb::resolve_gameboot_brand(plan.runner,game.platform);
+            const bool minimize_on_launch = config::CONFIG.preference("games.launch","Minimise")=="Minimise";
+            // Fast emulators like PPSSPP boot and start audio in <1 s, which
+            // would bleed over the 2.6 s PSP gameboot. Defer spawning until
+            // the gameboot finishes and fades to black, just like YouTube.
+            if(plan.runner=="ppsspp") {
+                games->rpcs3_config.reset();
+                games->rpcs3_session_id.clear();
+                games->trophy_watch.set_session({});games->trophy_origin.reset();
+                games->trophy_sound.stop();games->trophy_notices.clear();
+                games->photo_root=config::CONFIG.pictures_path();
+                games->close_library_pending=true;
+                games->shell_is_session_xmb=false;
+                if(games->presentation) games->presentation->stop();
+                games->highlighted.reset();
+                if(!openxmb::desktop::is_inserted_disc_game(game)) {
+                    try { library.mark_played(game.id); }
+                    catch(const std::exception& error) { spdlog::warn("Game started, but library history could not be saved: {}",error.what()); }
+                }
+                games->launched_minimized=false;
+                games->deferred_app_launch = game_state::DeferredAppLaunch{
+                    std::move(descriptor), std::move(arguments), plan.working_directory,
+                    plan.tracking, minimize_on_launch, true,
+                    std::make_shared<const openxmb::desktop::Game>(game)};
+                start_gameboot(brand,{},game.content);
+                return result::success;
+            }
             const auto launched=games->sessions.launch(std::move(descriptor),arguments,plan.working_directory,environment,inherited_handles);
             if(!launched) throw std::runtime_error(launched.message);
             if(rpcs3_config)static_cast<void>(openxmb::desktop::retain_rpcs3_session(*rpcs3_config));
@@ -2885,8 +2163,8 @@ namespace app
             }
             games->launched_minimized=false;
             games->launch_handoff=game_state::LaunchHandoff{launched.session_id,
-                config::CONFIG.preference("games.launch","Minimise")=="Minimise",false,std::chrono::steady_clock::now()};
-            const auto brand=openxmb::xmb::resolve_gameboot_brand(plan.runner,game.platform);
+                minimize_on_launch,false,std::chrono::steady_clock::now(),
+                {},{},{},false,std::nullopt,false};
             std::filesystem::path rpcs3_hint;
             if(games->rpcs3_config) rpcs3_hint=games->rpcs3_config->dev_hdd0.parent_path();
             else if(plan.runner=="rpcs3"&&!arguments.empty()) rpcs3_hint=std::filesystem::u8path(arguments.front()).parent_path();
@@ -2942,7 +2220,7 @@ namespace app
             return {};
         }
         try {
-            auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
+            auto tex = std::make_shared<texture>(loader->make_texture(decoded->width, decoded->height));
             auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
             ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
                 std::memcpy(dst, rgba->data(), std::min(cap, rgba->size()));
@@ -3008,6 +2286,7 @@ namespace app
                 for(std::size_t i = 0; i < frames.size(); ++i)
                     uploads.push_back(loader->loadTexture(frames[i].get(), [rendered, i](std::uint8_t* dst, std::size_t cap) {
                         std::memcpy(dst, rendered->frames[i].data(), std::min(cap, rendered->frames[i].size()));
+                        std::vector<std::uint8_t>{}.swap(rendered->frames[i]);
                     }));
                 for(auto& upload : uploads) upload.wait();
             } catch(const std::exception& error) {
@@ -3018,7 +2297,12 @@ namespace app
     }
 
     void shell::start_gameboot(openxmb::xmb::GamebootBrand brand, const std::filesystem::path& rpcs3_hint, const std::filesystem::path& content_path) {
-        const std::string pack_pref = [] {
+        // PS1 and PS2 launches show no PlayStation 3 or OpenXMB logo, only the
+        // Original gameboot's wave, sparkles and underglow before the console's
+        // own logo, so they always use the Standard pack whatever is chosen
+        // for other launches.
+        const std::string pack_pref = [brand] {
+            if(openxmb::xmb::gameboot_is_emulator_native(brand)) return std::string("Standard");
             if(const char* env_gb = std::getenv("OPENXMB_GAMEBOOT_STYLE"); env_gb && *env_gb) return std::string(env_gb);
             return config::CONFIG.preference("startup.gameboot.style", "Standard");
         }();
@@ -3029,8 +2313,209 @@ namespace app
         std::vector<std::shared_ptr<texture>> intro;
         std::shared_ptr<texture> ps2_wordmark;
         std::shared_ptr<std::atomic<bool>> ps2_intro_done;
+        std::vector<std::shared_ptr<texture>> psp_video;
+        double psp_fps = 29.97;
+        std::optional<std::vector<std::uint8_t>> psp_audio_wav;
         if(brand == openxmb::xmb::GamebootBrand::ps3) {
             logo = ensure_ps3_gameboot_logo(rpcs3_hint);
+        } else if(brand == openxmb::xmb::GamebootBrand::psp && loader) {
+            std::vector<std::filesystem::path> psp_roots;
+            if(const char* env_pmf = std::getenv("OPENXMB_PSP_GAMEBOOT_PMF"); env_pmf && *env_pmf)
+                psp_roots.emplace_back(std::filesystem::u8path(env_pmf));
+            const std::string ppsspp_pref = config::CONFIG.preference("runner.ppsspp.path");
+            for(const auto& d : openxmb::desktop::ppsspp_data_directories(
+                    std::filesystem::path(std::u8string(ppsspp_pref.begin(), ppsspp_pref.end()))))
+                psp_roots.push_back(d);
+            // Decode genuine Sony tex_psp_logo from opening_plugin.rco beside gameboot.pmf
+            if(const auto opening_rco = openxmb::xmb::find_psp_opening_rco(psp_roots)) {
+                if(auto decoded = openxmb::xmb::load_psp_gameboot_logo_from_rco_file(*opening_rco)) {
+                    auto pixels = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
+                    auto tex = std::make_shared<texture>(loader->make_texture(
+                        static_cast<int>(decoded->width), static_cast<int>(decoded->height)));
+                    auto upload = loader->loadTexture(tex.get(), [pixels](std::uint8_t* dst, std::size_t cap) {
+                        std::memcpy(dst, pixels->data(), std::min(cap, pixels->size()));
+                    });
+                    upload.wait();
+                    logo = std::move(tex);
+                    spdlog::info("PSP gameboot decoded tex_psp_logo ({}x{}) from {}",
+                                 decoded->width, decoded->height, opening_rco->string());
+                }
+            }
+#if OPENXMB_ENABLE_VIDEO_PLAYER
+            if(const auto pmf = openxmb::xmb::find_psp_gameboot_pmf(psp_roots)) {
+                AVFormatContext* fmt = nullptr;
+                const auto pmf_utf8 = pmf->u8string();
+                const std::string pmf_path(pmf_utf8.begin(), pmf_utf8.end());
+                if(avformat_open_input(&fmt, pmf_path.c_str(), nullptr, nullptr) == 0 && fmt) {
+                    if(avformat_find_stream_info(fmt, nullptr) >= 0) {
+                        const int vidx = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+                        if(vidx >= 0) {
+                            AVStream* st = fmt->streams[vidx];
+                            if(st->avg_frame_rate.num > 0 && st->avg_frame_rate.den > 0)
+                                psp_fps = av_q2d(st->avg_frame_rate);
+                            const AVCodec* codec = avcodec_find_decoder(st->codecpar->codec_id);
+                            AVCodecContext* ctx = codec ? avcodec_alloc_context3(codec) : nullptr;
+                            if(ctx && avcodec_parameters_to_context(ctx, st->codecpar) >= 0 && avcodec_open2(ctx, codec, nullptr) >= 0) {
+                                SwsContext* sws = sws_getContext(ctx->width, ctx->height, ctx->pix_fmt,
+                                                                 ctx->width, ctx->height, AV_PIX_FMT_RGBA,
+                                                                 SWS_BILINEAR, nullptr, nullptr, nullptr);
+                                AVPacket* pkt = av_packet_alloc();
+                                AVFrame* frame = av_frame_alloc();
+                                std::vector<std::future<void>> uploads;
+                                if(sws && pkt && frame && ctx->width > 0 && ctx->height > 0) {
+                                    while(av_read_frame(fmt, pkt) >= 0 && psp_video.size() < 90U) {
+                                        if(pkt->stream_index == vidx && avcodec_send_packet(ctx, pkt) >= 0) {
+                                            while(avcodec_receive_frame(ctx, frame) >= 0 && psp_video.size() < 90U) {
+                                                auto rgba = std::make_shared<std::vector<std::uint8_t>>(
+                                                    static_cast<std::size_t>(ctx->width) * static_cast<std::size_t>(ctx->height) * 4U);
+                                                uint8_t* dst_planes[4]{rgba->data(), nullptr, nullptr, nullptr};
+                                                int dst_stride[4]{ctx->width * 4, 0, 0, 0};
+                                                sws_scale(sws, frame->data, frame->linesize, 0, ctx->height, dst_planes, dst_stride);
+                                                auto tex = std::make_shared<texture>(loader->make_texture(ctx->width, ctx->height));
+                                                uploads.push_back(loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
+                                                    std::memcpy(dst, rgba->data(), std::min(cap, rgba->size()));
+                                                }));
+                                                psp_video.push_back(std::move(tex));
+                                            }
+                                        }
+                                        av_packet_unref(pkt);
+                                    }
+                                    for(auto& u : uploads) u.wait();
+                                    spdlog::info("PSP gameboot decoded {} frames ({}x{} @ {:.2f} fps) from {}",
+                                                 psp_video.size(), ctx->width, ctx->height, psp_fps, pmf_path);
+                                }
+                                if(frame) av_frame_free(&frame);
+                                if(pkt) av_packet_free(&pkt);
+                                if(sws) sws_freeContext(sws);
+                            }
+                            if(ctx) avcodec_free_context(&ctx);
+                        }
+                    }
+                    avformat_close_input(&fmt);
+                }
+                // Decode authentic PSP ATRAC3+ audio from gameboot.pmf MPEG-PS private stream 1 (0xBD).
+                {
+                    std::error_code ec;
+                    const auto fsize = std::filesystem::file_size(*pmf, ec);
+                    if(!ec && fsize >= 0x800U && fsize <= 8U * 1024U * 1024U) {
+                        std::ifstream in(*pmf, std::ios::binary);
+                        std::vector<std::uint8_t> raw(static_cast<std::size_t>(fsize));
+                        if(in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size())) &&
+                           std::memcmp(raw.data(), "PSMF", 4) == 0) {
+                            const std::uint32_t stream_off =
+                                (static_cast<std::uint32_t>(raw[8]) << 24) |
+                                (static_cast<std::uint32_t>(raw[9]) << 16) |
+                                (static_cast<std::uint32_t>(raw[10]) << 8) |
+                                static_cast<std::uint32_t>(raw[11]);
+                            std::vector<std::uint8_t> at3;
+                            for(std::size_t pos = stream_off; pos + 9U < raw.size(); ) {
+                                if(raw[pos] == 0x00U && raw[pos + 1] == 0x00U &&
+                                   raw[pos + 2] == 0x01U && raw[pos + 3] == 0xBDU) {
+                                    const std::uint16_t pes_len =
+                                        static_cast<std::uint16_t>((static_cast<std::uint16_t>(raw[pos + 4]) << 8) | raw[pos + 5]);
+                                    const std::size_t hdr_len = raw[pos + 8];
+                                    const std::size_t payload_start = pos + 9U + hdr_len;
+                                    const std::size_t payload_end = std::min(raw.size(), pos + 6U + pes_len);
+                                    if(payload_start + 4U < payload_end && raw[payload_start] == 0x00U) {
+                                        at3.insert(at3.end(),
+                                                   raw.begin() + static_cast<std::ptrdiff_t>(payload_start + 4U),
+                                                   raw.begin() + static_cast<std::ptrdiff_t>(payload_end));
+                                    }
+                                    pos = payload_end;
+                                } else {
+                                    ++pos;
+                                }
+                            }
+                            if(at3.size() >= 16U && at3[0] == 0x0FU && at3[1] == 0xD0U) {
+                                const int frame_bytes = ((((static_cast<int>(at3[2]) & 0x03) << 8) | static_cast<int>(at3[3])) + 1) * 8;
+                                const AVCodec* acodec = avcodec_find_decoder(AV_CODEC_ID_ATRAC3P);
+                                AVCodecContext* actx = acodec ? avcodec_alloc_context3(acodec) : nullptr;
+                                if(actx && frame_bytes > 0) {
+                                    actx->sample_rate = 44100;
+                                    av_channel_layout_default(&actx->ch_layout, 2);
+                                    actx->block_align = frame_bytes;
+                                    if(avcodec_open2(actx, acodec, nullptr) >= 0) {
+                                        AVPacket* apkt = av_packet_alloc();
+                                        AVFrame* aframe = av_frame_alloc();
+                                        std::vector<std::int16_t> pcm;
+                                        if(apkt && aframe) {
+                                            for(std::size_t off = 0; off + 8U + static_cast<std::size_t>(frame_bytes) <= at3.size(); ) {
+                                                if(at3[off] != 0x0FU || at3[off + 1] != 0xD0U) { ++off; continue; }
+                                                const int fb = ((((static_cast<int>(at3[off + 2]) & 0x03) << 8) | static_cast<int>(at3[off + 3])) + 1) * 8;
+                                                if(fb != frame_bytes || off + 8U + static_cast<std::size_t>(fb) > at3.size()) break;
+                                                apkt->data = at3.data() + off + 8U;
+                                                apkt->size = fb;
+                                                if(avcodec_send_packet(actx, apkt) >= 0) {
+                                                    while(avcodec_receive_frame(actx, aframe) >= 0) {
+                                                        const int ch = std::min(2, aframe->ch_layout.nb_channels);
+                                                        for(int s = 0; s < aframe->nb_samples; ++s) {
+                                                            for(int c = 0; c < 2; ++c) {
+                                                                const int sc = std::min(c, ch - 1);
+                                                                float v = 0.0F;
+                                                                if(aframe->format == AV_SAMPLE_FMT_FLTP)
+                                                                    v = reinterpret_cast<const float*>(aframe->data[sc])[s];
+                                                                else if(aframe->format == AV_SAMPLE_FMT_FLT)
+                                                                    v = reinterpret_cast<const float*>(aframe->data[0])[s * ch + sc];
+                                                                else if(aframe->format == AV_SAMPLE_FMT_S16P)
+                                                                    v = static_cast<float>(reinterpret_cast<const std::int16_t*>(aframe->data[sc])[s]) / 32768.0F;
+                                                                else if(aframe->format == AV_SAMPLE_FMT_S16)
+                                                                    v = static_cast<float>(reinterpret_cast<const std::int16_t*>(aframe->data[0])[s * ch + sc]) / 32768.0F;
+                                                                const float clamped = std::clamp(v, -1.0F, 1.0F);
+                                                                pcm.push_back(static_cast<std::int16_t>(std::lround(clamped * 32767.0F)));
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                off += 8U + static_cast<std::size_t>(fb);
+                                            }
+                                        }
+                                        if(aframe) av_frame_free(&aframe);
+                                        if(apkt) av_packet_free(&apkt);
+                                        if(!pcm.empty()) {
+                                            const std::uint32_t data_bytes = static_cast<std::uint32_t>(pcm.size() * sizeof(std::int16_t));
+                                            const std::uint32_t riff_size = 36U + data_bytes;
+                                            const std::uint32_t sample_rate = static_cast<std::uint32_t>(actx->sample_rate > 0 ? actx->sample_rate : 44100);
+                                            const std::uint16_t channels = 2U;
+                                            const std::uint16_t bits = 16U;
+                                            const std::uint32_t byte_rate = sample_rate * channels * (bits / 8U);
+                                            const std::uint16_t block_align = static_cast<std::uint16_t>(channels * (bits / 8U));
+                                            std::vector<std::uint8_t> wav(44U + data_bytes);
+                                            auto put32 = [&](std::size_t o, std::uint32_t v) {
+                                                wav[o] = static_cast<std::uint8_t>(v & 0xFFU);
+                                                wav[o + 1] = static_cast<std::uint8_t>((v >> 8) & 0xFFU);
+                                                wav[o + 2] = static_cast<std::uint8_t>((v >> 16) & 0xFFU);
+                                                wav[o + 3] = static_cast<std::uint8_t>((v >> 24) & 0xFFU);
+                                            };
+                                            auto put16 = [&](std::size_t o, std::uint16_t v) {
+                                                wav[o] = static_cast<std::uint8_t>(v & 0xFFU);
+                                                wav[o + 1] = static_cast<std::uint8_t>((v >> 8) & 0xFFU);
+                                            };
+                                            std::memcpy(wav.data(), "RIFF", 4);
+                                            put32(4, riff_size);
+                                            std::memcpy(wav.data() + 8, "WAVEfmt ", 8);
+                                            put32(16, 16U);
+                                            put16(20, 1U);
+                                            put16(22, channels);
+                                            put32(24, sample_rate);
+                                            put32(28, byte_rate);
+                                            put16(32, block_align);
+                                            put16(34, bits);
+                                            std::memcpy(wav.data() + 36, "data", 4);
+                                            put32(40, data_bytes);
+                                            std::memcpy(wav.data() + 44, pcm.data(), data_bytes);
+                                            psp_audio_wav = std::move(wav);
+                                            spdlog::info("PSP gameboot decoded ATRAC3+ audio ({} samples @ {} Hz) from {}",
+                                                         pcm.size() / 2U, sample_rate, pmf_path);
+                                        }
+                                    }
+                                }
+                                if(actx) avcodec_free_context(&actx);
+                            }
+                        }
+                    }
+                }
+            }
+#endif
         } else if(brand == openxmb::xmb::GamebootBrand::ps2_native && !content_path.empty() && loader) {
             // Decrypt the genuine PlayStation 2 disc logo directly from sector 0..13
             // of the user's PS2 ISO so the real PlayStation 2 logo plays cleanly on
@@ -3049,18 +2534,18 @@ namespace app
                     const std::uint32_t screen_height = std::max(1U, win->swapchainExtent.height);
                     const std::uint32_t intro_w = openxmb::xmb::ps2_intro_width(screen_height), intro_h = openxmb::xmb::ps2_intro_height(screen_height);
                     for(std::size_t i = 0; i < openxmb::xmb::kPs2IntroFrameCount; ++i)
-                        intro.push_back(std::make_shared<texture>(device, allocator, intro_w, intro_h));
+                        intro.push_back(std::make_shared<texture>(loader->make_texture(static_cast<int>(intro_w), static_cast<int>(intro_h))));
                     const float picture = static_cast<float>(screen_height) * (4.0F / 3.0F);
                     const float word_w = picture * fit.ink_width, word_h = static_cast<float>(screen_height) * fit.ink_height;
-                    ps2_wordmark = std::make_shared<texture>(device, allocator,
-                        static_cast<std::uint32_t>(std::ceil(word_w)) + 2 * openxmb::xmb::kPs2WordmarkPad,
-                        static_cast<std::uint32_t>(std::ceil(word_h)) + 2 * openxmb::xmb::kPs2WordmarkPad);
+                    ps2_wordmark = std::make_shared<texture>(loader->make_texture(
+                        static_cast<int>(std::ceil(word_w)) + 2 * static_cast<int>(openxmb::xmb::kPs2WordmarkPad),
+                        static_cast<int>(std::ceil(word_h)) + 2 * static_cast<int>(openxmb::xmb::kPs2WordmarkPad)));
                     const std::string pcsx2_pref = config::CONFIG.preference("runner.pcsx2.path");
                     ps2GamebootIntroReady = std::async(std::launch::async, render_ps2_intro_job{
                         loader, intro, ps2_wordmark, fit, intro_w, intro_h, word_w, word_h,
                         std::filesystem::path(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end())),
                         ps2_intro_done = std::make_shared<std::atomic<bool>>(false)});
-                    auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
+                    auto tex = std::make_shared<texture>(loader->make_texture(decoded->width, decoded->height));
                     auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
                     ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
                         std::memcpy(dst, rgba->data(), std::min(cap, rgba->size()));
@@ -3075,7 +2560,7 @@ namespace app
             try {
                 if(pack.logo_path.extension() == ".rco") {
                     if(auto decoded = openxmb::xmb::load_ps3_gameboot_logo_from_rco_file(pack.logo_path)) {
-                        auto tex = std::make_shared<texture>(device, allocator, decoded->width, decoded->height);
+                        auto tex = std::make_shared<texture>(loader->make_texture(decoded->width, decoded->height));
                         auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
                         ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
                             std::memcpy(dst, rgba->data(), std::min(cap, rgba->size()));
@@ -3083,7 +2568,7 @@ namespace app
                         logo = std::move(tex);
                     }
                 } else {
-                    auto tex = std::make_shared<texture>(device, allocator);
+                    auto tex = std::make_shared<texture>(loader->make_texture());
                     loader->loadTexture(tex.get(), pack.logo_path);
                     logo = std::move(tex);
                 }
@@ -3092,7 +2577,8 @@ namespace app
             }
         }
         emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(intro),
-                                               std::move(ps2_wordmark), std::move(ps2_intro_done));
+                                               std::move(ps2_wordmark), std::move(ps2_intro_done), std::move(psp_video), psp_fps,
+                                               std::move(psp_audio_wav));
     }
 
     std::vector<openxmb::desktop::InsertedDisc> shell::inserted_discs() const {
@@ -3151,14 +2637,63 @@ namespace app
     }
 
     void shell::show_game_information(const openxmb::desktop::Game& game) {
-        const auto history=games->sessions.history(openxmb::desktop::Library{}.active_directory(),game.id);
-        std::string text=game.description;
-        if(!game.platform.empty()) text+="\n"+game.platform;
-        if(!game.title_id.empty()) text+="\n"+game.title_id;
-        text+="\nPlay time: "+std::to_string(history.total_playtime_ms/60000)+" minutes";
-        if(history.provider_observed_playtime_ms)text+="\nObserved Steam time: "+std::to_string(history.provider_observed_playtime_ms/60000)+" minutes";
-        if(!history.error.empty()) text+="\n"+history.error;
-        emplace_overlay<app::message_overlay>(game.title,text,std::vector<std::string>{"OK"});
+        const auto history = games->sessions.history(openxmb::desktop::Library{}.active_directory(), game.id);
+        std::string format_label = game.platform.empty() ? "PC" : game.platform;
+        if(game.runner == "rpcs3") format_label = "PlayStation 3 (PS3)";
+        else if(game.runner == "pcsx2") format_label = "PlayStation 2 (PS2)";
+        else if(game.runner == "duckstation") format_label = "PlayStation (PS)";
+        else if(game.runner == "ppsspp") format_label = "PlayStation Portable (PSP)";
+        else if(game.runner == "steam") format_label = "Steam";
+
+        std::string size_str = "-";
+        {
+            std::error_code ec;
+            const auto target = !game.content.empty() ? game.content : game.game_directory;
+            if(!target.empty() && std::filesystem::is_regular_file(target, ec) && !ec) {
+                const auto bytes = std::filesystem::file_size(target, ec);
+                if(!ec) {
+                    if(bytes >= (1ull << 30)) size_str = std::to_string(bytes / (1ull << 30)) + "." + std::to_string(((bytes % (1ull << 30)) * 10) / (1ull << 30)) + " GB";
+                    else if(bytes >= (1ull << 20)) size_str = std::to_string(bytes / (1ull << 20)) + " MB";
+                    else size_str = std::to_string((bytes + 1023) / 1024) + " KB";
+                }
+            }
+        }
+
+        const std::string game_id = game.id;
+        std::vector<app::info_table_overlay::Row> rows{
+            {"Title", game.title},
+            {"Album", game.category.empty() ? "-" : game.category, true, "Album",
+             [this, game_id](std::string new_album) {
+                 try {
+                     openxmb::desktop::Library lib;
+                     auto all = lib.games();
+                     for(auto& g : all) {
+                         if(g.id == game_id) {
+                             g.category = std::move(new_album);
+                             lib.save_game(std::move(g));
+                             queue_menu_reload();
+                             break;
+                         }
+                     }
+                 } catch(...) {}
+             }},
+            {"Format", format_label},
+            {"Title ID", game.title_id.empty() ? "-" : game.title_id},
+            {"Runner", game.runner.empty() ? "Native" : game.runner},
+            {"Size", size_str},
+            {"Play Time", std::to_string(history.total_playtime_ms / 60000) + " min"},
+            {"Sessions", std::to_string(game.play_count)},
+        };
+        if(history.provider_observed_playtime_ms) {
+            rows.push_back({"Steam Time", std::to_string(history.provider_observed_playtime_ms / 60000) + " min"});
+        }
+        if(!game.content.empty()) {
+            const auto u8 = game.content.filename().u8string();
+            rows.push_back({"File", std::string(u8.begin(), u8.end())});
+        }
+        auto* info = emplace_overlay<app::info_table_overlay>("", std::move(rows));
+        if(!game.icon.empty()) info->set_preview_icon(game.icon);
+        info->set_marquee_note("Select Album and press Enter to organise this title in the Game column. Press Back to return to XMB.");
     }
     void shell::show_game_artwork(const openxmb::desktop::Game& game) {
         emplace_overlay<app::game_artwork>(*loader,game);
@@ -3615,7 +3150,7 @@ namespace app
             // NSWindow*, used to compare the shell with the session window.
             if(SDL_GetWindowWMInfo(win->win.get(),&info)&&info.subsystem==SDL_SYSWM_COCOA)
                 games->shell_handle=reinterpret_cast<std::uintptr_t>(info.info.cocoa.window);
-#else
+#elif defined(OPENXMB_ENABLE_X11) && defined(SDL_VIDEO_DRIVER_X11)
             if(SDL_GetWindowWMInfo(win->win.get(),&info)&&info.subsystem==SDL_SYSWM_X11)
                 games->shell_handle=static_cast<std::uintptr_t>(info.info.x11.window);
 #endif
@@ -3677,20 +3212,23 @@ namespace app
                 if(const auto* boot = dynamic_cast<const app::gameboot_overlay*>(overlay.get()))
                     active_boot = boot;
             }
-            if(games->deferred_app_launch && (!active_boot || active_boot->finished())) {
+            if(games->deferred_app_launch && (!active_boot || active_boot->ready_for_handoff())) {
                 auto pending = std::move(*games->deferred_app_launch);
                 games->deferred_app_launch.reset();
                 try {
                     const bool is_youtube = pending.descriptor.runner == "youtube";
                     const auto launched = games->sessions.launch(std::move(pending.descriptor), pending.argv, pending.cwd);
                     if(!launched) throw std::runtime_error(launched.message);
+                    games->session_game = std::move(pending.session_game);
                     games->known_session_id = launched.session_id;
                     games->tracking = pending.tracking;
                     const auto now_tp = std::chrono::steady_clock::now();
                     // Hold the black cover ~1.3 s for Electron apps (YouTube) so
                     // VacuumTube finishes painting its UI instead of flashing grey.
                     const auto hold_until = is_youtube ? (now_tp + std::chrono::milliseconds(1300)) : now_tp;
-                    games->launch_handoff = game_state::LaunchHandoff{launched.session_id, true, false, now_tp, {}, hold_until};
+                    games->launch_handoff = game_state::LaunchHandoff{
+                        launched.session_id, pending.minimize, false, now_tp, {}, hold_until, {},
+                        false, std::nullopt, pending.force_borderless_fullscreen};
                     queue_menu_reload();
                 } catch(const std::exception& error) {
                     games->pending_notice = std::string("Cannot start application: ") + error.what();
@@ -3709,7 +3247,7 @@ namespace app
                     visible_non_iconic = IsWindowVisible(th) != FALSE && IsIconic(th) == FALSE;
 #endif
                     const bool windowed_fallback = (now_top - h.started) >= std::chrono::seconds(10) && visible_non_iconic;
-                    handoff_ready_to_reveal = (covers && visible_non_iconic) || windowed_fallback;
+                    handoff_ready_to_reveal = (h.placed && covers && visible_non_iconic) || windowed_fallback;
                 }
             }
             // Stay topmost (covering desktop/taskbar/Steam popups with solid black) from
@@ -3764,6 +3302,10 @@ namespace app
             } else if(!gameboot_holding&&active&&active->capabilities.focus&&active->window&&now>=handoff.next_attempt) {
                 handoff.next_attempt=now+std::chrono::milliseconds(100);
                 const auto& target=*active->window;
+                // A game that opens on another display (an emulator restoring
+                // its last position) follows OpenXMB to the one it is shown on.
+                if(!handoff.placed && openxmb::integrations::place_session_window_with(target, games->shell_handle, handoff.fills, handoff.force_borderless_fullscreen))
+                    handoff.placed = true;
                 const bool covers = openxmb::integrations::session_window_covers(target, games->shell_handle);
                 bool visible_non_iconic = true;
 #ifdef _WIN32
@@ -3773,31 +3315,43 @@ namespace app
                 if(covers && visible_non_iconic && handoff.covered_since.time_since_epoch().count() == 0) {
                     handoff.covered_since = now;
                 }
-                const bool settled_fullscreen = covers && visible_non_iconic &&
+                const bool settled_fullscreen = handoff.placed && covers && visible_non_iconic &&
                     (now - handoff.covered_since) >= std::chrono::milliseconds(200);
                 const bool windowed_fallback = visible_non_iconic && (now - handoff.started) >= std::chrono::seconds(10);
-                if(openxmb::integrations::session_window_focused(target)) {
-                    if(!handoff.focused)spdlog::debug("Launch handoff: '{}' owns foreground; XMB covered startup",active->descriptor.title);
+                if(handoff.placed && openxmb::integrations::session_window_focused(target)) {
+                    if(!handoff.focused)spdlog::info("Launch handoff: '{}' owns foreground on OpenXMB's display",active->descriptor.title);
                     handoff.focused=true;
                     if(!handoff.minimize)games->launch_handoff.reset();
                     else if(settled_fullscreen) {
                         SDL_MinimizeWindow(win->win.get());games->launched_minimized=true;
-                        spdlog::debug("Launch handoff: session covers XMB; shell minimised after focus transfer");
+                        spdlog::info("Launch handoff: session covers XMB; shell minimised after focus transfer");
                         games->launch_handoff.reset();
                     }
                 } else if(handoff.focused) {
                     // After a successful handoff, never take focus back from a
                     // window the user selected while the app was running.
                     games->launch_handoff.reset();
-                } else if((covers && visible_non_iconic) || windowed_fallback) {
-                    // Only transfer focus once the game window is actually visible & fullscreen
-                    // (or after windowed fallback) so desktop/taskbar never flash during startup!
+                } else if((handoff.placed && covers && visible_non_iconic) || windowed_fallback) {
+                    // Drop topmost BEFORE handing off focus so OpenXMB never
+                    // stays painted above the newly focused game window.
+                    if(games->gameboot_topmost) {
+                        if(win && win->win) SDL_SetWindowAlwaysOnTop(win->win.get(), SDL_FALSE);
+#ifdef _WIN32
+                        if(games->shell_handle) {
+                            SetWindowPos(reinterpret_cast<HWND>(games->shell_handle), HWND_NOTOPMOST,
+                                         0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                        }
+#endif
+                        games->gameboot_topmost = false;
+                    }
+                    // Only transfer focus once the game window is placed on
+                    // OpenXMB's display & visible/fullscreen (or after windowed fallback).
                     const auto requested=openxmb::integrations::request_session_window_focus(target);
                     if(openxmb::integrations::session_window_focused(target)) {
                         handoff.focused=true;
-                        spdlog::debug("Launch handoff: '{}' owns foreground after request",active->descriptor.title);
+                        spdlog::info("Launch handoff: '{}' owns foreground after request",active->descriptor.title);
                     }
-                    spdlog::debug("Launch handoff focus request for '{}': {}",active->descriptor.title,requested.message);
+                    spdlog::info("Launch handoff focus request for '{}': {}",active->descriptor.title,requested.message);
                 }
             }
         }
@@ -4066,7 +3620,7 @@ namespace app
                                                 dst[i * 4 + 3] = 255;
                                             }
                                             try {
-                                                auto tex = std::make_shared<texture>(device, allocator, cw, ch);
+                                                auto tex = std::make_shared<texture>(loader->make_texture(cw, ch));
                                                 games->overlay_backdrop_ready = loader->loadTexture(tex.get(), [rgba](std::uint8_t* out, std::size_t cap) {
                                                     std::memcpy(out, rgba->data(), std::min(cap, rgba->size()));
                                                 });
@@ -4140,14 +3694,15 @@ namespace app
             if(art.serial!=serial) {
                 if(art.ready.valid())art.ready.wait();
                 // Submitted frames may still sample the retiring artwork.
-                if(art.image&&art.image->loaded)win->waitIdle();
-                art.image.reset();art.ready={};art.failed=false;art.serial=serial;
+                if(art.image&&art.image->loaded) win->retire_after_flight(std::move(art.image));
+                else art.image.reset();
+                art.ready={};art.failed=false;art.serial=serial;
                 auto icon=current?(current->social?current->social->icon:current->event.achievement.icon):std::filesystem::path{};
                 if(current&&!current->social&&icon.empty())icon=config::CONFIG.resolve_icon(config::CONFIG.asset_directory/"icons/theme/icon_trophy.png");
                 if(current&&!icon.empty()) {
                     std::error_code error;
                     if(std::filesystem::is_regular_file(icon,error)&&!error) {
-                        try {art.image=std::make_unique<texture>(device,allocator);art.ready=loader->loadTexture(art.image.get(),icon);}
+                        try {art.image=std::make_unique<texture>(loader->make_texture());art.ready=loader->loadTexture(art.image.get(),icon);}
                         catch(const std::exception& failure) {art.image.reset();art.failed=true;spdlog::warn("Trophy artwork unavailable: {}",failure.what());}
                     } else art.failed=true;
                 }
@@ -4512,15 +4067,14 @@ namespace app
             const auto now=std::chrono::steady_clock::now();
             const auto missing=[](const openxmb::desktop::Game& game) {return game.icon.empty() || game.background.empty() || game.logo.empty();};
             const auto variable=config::CONFIG.preference("artwork.steamgriddb.key_env","STEAMGRIDDB_API_KEY");
-            const bool valid=!variable.empty() && variable.size()<=128 && std::ranges::all_of(variable,[](unsigned char c) {return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_';});
-            const auto* key=valid?std::getenv(variable.c_str()):nullptr;
+            const auto resolved_key=openxmb::desktop::resolve_api_key("steamgriddb", variable);
             const bool backing_off=now<games->artwork_backoff_until;
             // An already attempted highlighted game must not keep the scheduler
             // busy: that reopened the library every frame and starved the sweep.
             const bool highlighted_due=!backing_off && games->highlighted && missing(*games->highlighted) && now-games->highlighted_at>=std::chrono::milliseconds(350) &&
                 (games->artwork_scope.empty() || !games->artwork_attempted.contains(games->artwork_scope+games->highlighted->id));
             const bool sweep_due=!backing_off && !highlighted_due && now>=games->artwork_sweep_at;
-            if(key && *key && (highlighted_due || sweep_due) && games->artwork_attempted.size()<1024) {
+            if(!resolved_key.empty() && (highlighted_due || sweep_due) && games->artwork_attempted.size()<1024) {
                 openxmb::desktop::Library library;
                 const auto profile=library.active_profile().id;
                 const auto root_bytes=library.root().u8string();
@@ -4538,7 +4092,7 @@ namespace app
                 }
                 if(chosen) {
                     games->artwork_attempted.insert(attempt_key(*chosen));
-                    const auto game=std::move(*chosen);const auto root=library.root();const std::string secret(key);
+                    const auto game=std::move(*chosen);const auto root=library.root();const std::string secret=resolved_key;
                     std::uint32_t steam_id{};
                     if(game.runner=="steam") {
                         const auto text=game.content.generic_string();
@@ -4657,16 +4211,17 @@ namespace app
     }
 
     void shell::reload_theme_sounds() {
-        const auto load=[&](sdl::mix::unique_chunk& chunk,std::initializer_list<const char*> names){for(const auto* name:names){const auto file=config::CONFIG.resolve_sound(config::CONFIG.asset_directory/"sounds"/name);if(auto* replacement=sdl::mix::LoadWAV(file.string().c_str())){chunk=sdl::mix::unique_chunk{replacement};return;}}};
-        load(ok_sound,{"ok.wav"});
-        load(confirm_sound,{"NSE.ui.Confirm.wav","NSE.ui.Confirm.ogg","confirm.wav"});
-        load(cancel_sound,{"NSE.ui.Cancel.wav","NSE.ui.Cancel.ogg","cancel.wav"});
-        load(back_sound,{"NSE.clicker.Cancel.wav","NSE.clicker.Cancel.ogg","back.wav"});
-        load(question_sound,{"NSE.questionMark.wav","NSE.questionMark.ogg"});
+        // A sound missing from the new theme keeps the current one.
+        const auto theme=[](const char* name){return config::CONFIG.resolve_sound(config::CONFIG.asset_directory/"sounds"/name);};
+        load_ui_sound(ui_cue::ok,{theme("ok.wav")},true);
+        load_ui_sound(ui_cue::confirm,{theme("NSE.ui.Confirm.wav"),theme("NSE.ui.Confirm.ogg"),theme("confirm.wav")},true);
+        load_ui_sound(ui_cue::cancel,{theme("NSE.ui.Cancel.wav"),theme("NSE.ui.Cancel.ogg"),theme("cancel.wav")},true);
+        load_ui_sound(ui_cue::back,{theme("NSE.clicker.Cancel.wav"),theme("NSE.clicker.Cancel.ogg"),theme("back.wav")},true);
+        load_ui_sound(ui_cue::question,{theme("NSE.questionMark.wav"),theme("NSE.questionMark.ogg")},true);
         const auto error_file=config::CONFIG.soundscape_sound("error");
-        error_sound=error_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(error_file->string().c_str())}:sdl::mix::unique_chunk{};
-            {const auto options_file=config::CONFIG.soundscape_sound("options");
-             options_sound=options_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(options_file->string().c_str())}:sdl::mix::unique_chunk{};}
+        load_ui_sound(ui_cue::error,{error_file.value_or(std::filesystem::path{})},false);
+        const auto options_file=config::CONFIG.soundscape_sound("options");
+        load_ui_sound(ui_cue::options,{options_file.value_or(std::filesystem::path{})},false);
     }
     void shell::reload_trophy_sound() {
         const auto result=games->trophy_sound.configure({config::CONFIG.preference("audio.trophy.mode","Off")=="User-supplied",
@@ -4701,8 +4256,8 @@ namespace app
         // Loaded sounds were converted to the old output's layout.
         if(fixed_components_loaded)reload_theme_sounds();
         #if OPENXMB_ENABLE_VIDEO_PLAYER
-        video_background_render=std::make_unique<render::video_background>(device,allocator,win);
-        video_background_render->preload({backgroundRenderPass.get()},win->config.sampleCount,win->pipelineCache.get());
+        video_background_render=std::make_unique<render::video_background>(win->rhi(),win);
+        video_background_render->preload(rhi_background_passes());
         video_background_render->prepare(win->swapchainImageCount);
         #endif
         reload_background();return changed;
@@ -4767,10 +4322,9 @@ namespace app
         desktop_preferences_applied=false;
         // Profile and reset callbacks run in input handling, before the engine
         // acquires a swapchain image. Rebuild here, never inside render/tick.
-            if(win->config.sampleCount!=config::CONFIG.sampleCount) {
-                const auto supported=win->physicalDevice.getProperties().limits.framebufferColorSampleCounts;
-                if(supported&config::CONFIG.sampleCount) request_swapchain_rebuild(config::CONFIG.sampleCount);
-                else {spdlog::warn("Restored MSAA level is unsupported; retaining active level");config::CONFIG.sampleCount=win->config.sampleCount;}
+            if(const auto restored=auroreengine::rhi::sample_count_from_int(config::CONFIG.sampleCount);win->config.sampleCount!=restored) {
+                if(win->supports_sample_count(restored)) request_swapchain_rebuild(restored);
+                else {spdlog::warn("Restored MSAA level is unsupported; retaining active level");config::CONFIG.sampleCount=static_cast<int>(win->config.sampleCount);}
             }
     }
 
@@ -4788,10 +4342,60 @@ namespace app
         globe.target=place;
     }
 
+    void shell::open_power_overlay() {
+        if(!overlays.empty() && dynamic_cast<app::power_overlay*>(overlays.back().get()) != nullptr) return;
+        int port = guide_pill_port_;
+        int bars = guide_pill_bars_;
+        bool charging = guide_pill_charging_;
+        if(win && !win->controllers.empty()) {
+            auto* ctrl = win->controllers.begin()->second.get();
+            if(ctrl) {
+                const int idx = SDL_GameControllerGetPlayerIndex(ctrl);
+                if(idx >= 0 && idx < 4) port = idx + 1;
+                if(auto* joy = SDL_GameControllerGetJoystick(ctrl)) {
+                    switch(SDL_JoystickCurrentPowerLevel(joy)) {
+                        case SDL_JOYSTICK_POWER_FULL: bars = 3; charging = false; break;
+                        case SDL_JOYSTICK_POWER_MEDIUM: bars = 2; charging = false; break;
+                        case SDL_JOYSTICK_POWER_LOW: bars = 1; charging = false; break;
+                        case SDL_JOYSTICK_POWER_EMPTY: bars = 0; charging = false; break;
+                        case SDL_JOYSTICK_POWER_WIRED: bars = -1; charging = true; break;
+                        default: bars = -1; charging = false; break;
+                    }
+                }
+            }
+        }
+        emplace_overlay<app::power_overlay>(has_running_session(), port, bars, charging);
+    }
+
     bool shell::render_status_clock(gui_renderer& renderer) {
         const auto local=shell_civil_time();
         if(!local)return false;
-        status_bar_render.render(renderer,{local->day,local->month,local->hour,local->minute,local->second},1.0F,{},ingame_mode);
+        openxmb::xmb::StatusBarCompanion companion{};
+        const auto now = std::chrono::steady_clock::now();
+        if(!win->config.headless) {
+            if(power_polled_at_.time_since_epoch().count() == 0 ||
+               now - power_polled_at_ > std::chrono::seconds(5)) {
+                power_polled_at_ = now;
+                const auto p = openxmb::integrations::query_system_power();
+                cached_has_battery_ = p.has_battery && p.percent >= 0;
+                cached_battery_percent_ = p.percent;
+                cached_battery_charging_ = p.charging;
+            }
+        }
+        if(cached_has_battery_) {
+            companion.show_battery = true;
+            companion.battery_percent = cached_battery_percent_;
+            companion.battery_charging = cached_battery_charging_;
+        }
+        if(guide_pill_until_ > now) {
+            const float remaining = std::chrono::duration<float>(guide_pill_until_ - now).count();
+            companion.show_controller = true;
+            companion.controller_opacity = std::clamp(remaining / 0.4F, 0.0F, 1.0F);
+            companion.controller_port = guide_pill_port_;
+            companion.controller_bars = guide_pill_bars_;
+            companion.controller_charging = guide_pill_charging_;
+        }
+        status_bar_render.render(renderer,{local->day,local->month,local->hour,local->minute,local->second},1.0F,{},ingame_mode,companion);
         return true;
     }
 
@@ -4836,9 +4440,9 @@ namespace app
             page.choices.push_back(make_choice("vsync","VSync",{"On","Off"},current("vsync")));
             std::vector<std::string> samples{"1"},sample_labels{"Off"};
             if(!win->config.headless) {
-                const auto supported=win->physicalDevice.getProperties().limits.framebufferColorSampleCounts;
+                const auto supported=win->graphics_device().sample_counts;
                 for(const int count:{2,4,8})
-                    if(supported&static_cast<vk::SampleCountFlagBits>(count)) {samples.push_back(std::to_string(count));sample_labels.push_back(std::to_string(count)+"x");}
+                    if(std::ranges::contains(supported,count)) {samples.push_back(std::to_string(count));sample_labels.push_back(std::to_string(count)+"x");}
             }
             page.choices.push_back(make_choice("samples","Anti-aliasing",samples,current("samples"),sample_labels));
             std::vector<std::string> devices{"System Default"};
@@ -5026,10 +4630,9 @@ namespace app
             const auto path=requested=="default"?config::CONFIG.fallback_font:std::filesystem::u8path(requested);
             if(path!=previous_font)try {
                 if(!openxmb::localization::font_covers(path,u8""))throw std::runtime_error("Cannot load font face");
-                validated_font=std::make_unique<font_renderer>(path.string(),32,device,allocator,win->swapchainExtent,win->gpuFeatures);
+                validated_font=std::make_unique<font_renderer>(path.string(),32, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
                 configure_shell_font(*validated_font,initial_setup_active);
-                validated_font->preload(loader,{shellRenderPass.get()},win->config.sampleCount,win->pipelineCache.get(),nullptr,0x20,0x1ff).get();
-                validated_font->prepare(win->swapchainImageCount);
+                validated_font->preload(loader, rhi_shell_passes(), nullptr,0x20,0x1ff).get();
             } catch(...) {
                 // The library may have persisted its selection before handing
                 // it to the renderer. Restore that selection on load failure.
@@ -5075,17 +4678,17 @@ namespace app
         procedural_wave_render->particle_color = config::CONFIG.particleColor;
         if(validated_font)font_render=std::move(validated_font);
         if(fixed_components_loaded) {
-            const auto load = [&](auto& sound, const std::filesystem::path& path) {
-                sound = sdl::mix::unique_chunk{sdl::mix::LoadWAV(config::CONFIG.resolve_sound(path).string().c_str())};
-            };
             const auto dir = config::CONFIG.asset_directory / "sounds";
-            load(ok_sound, dir/"ok.wav"); load(confirm_sound, dir/"NSE.ui.Confirm.wav");
-            load(back_sound, dir/"NSE.clicker.Cancel.wav"); load(cancel_sound, dir/"NSE.ui.Cancel.wav");
-            load(question_sound, dir/"NSE.questionMark.wav");
+            const auto theme = [&](const char* name) { return config::CONFIG.resolve_sound(dir/name); };
+            load_ui_sound(ui_cue::ok, {theme("ok.wav")}, false);
+            load_ui_sound(ui_cue::confirm, {theme("NSE.ui.Confirm.wav")}, false);
+            load_ui_sound(ui_cue::back, {theme("NSE.clicker.Cancel.wav")}, false);
+            load_ui_sound(ui_cue::cancel, {theme("NSE.ui.Cancel.wav")}, false);
+            load_ui_sound(ui_cue::question, {theme("NSE.questionMark.wav")}, false);
             const auto error_file=config::CONFIG.soundscape_sound("error");
-            error_sound=error_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(error_file->string().c_str())}:sdl::mix::unique_chunk{};
-            {const auto options_file=config::CONFIG.soundscape_sound("options");
-             options_sound=options_file?sdl::mix::unique_chunk{sdl::mix::LoadWAV(options_file->string().c_str())}:sdl::mix::unique_chunk{};}
+            load_ui_sound(ui_cue::error, {error_file.value_or(std::filesystem::path{})}, false);
+            const auto options_file=config::CONFIG.soundscape_sound("options");
+            load_ui_sound(ui_cue::options, {options_file.value_or(std::filesystem::path{})}, false);
             reload_menu();
         }
         config::CONFIG.save_config();
@@ -5095,18 +4698,16 @@ namespace app
         const auto path=value=="default"?config::CONFIG.fallback_font:std::filesystem::u8path(value);
         win->waitIdle();
         if(!openxmb::localization::font_covers(path,u8""))throw std::runtime_error("Cannot load font face");
-        auto replacement=std::make_unique<font_renderer>(path.string(),32,device,allocator,win->swapchainExtent,win->gpuFeatures);
+        auto replacement=std::make_unique<font_renderer>(path.string(),32, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
         configure_shell_font(*replacement,initial_setup_active);
-        replacement->preload(loader,{shellRenderPass.get()},win->config.sampleCount,win->pipelineCache.get(),nullptr,0x20,0x1ff).get();
-        replacement->prepare(win->swapchainImageCount);
+        replacement->preload(loader, rhi_shell_passes(), nullptr,0x20,0x1ff).get();
         config::CONFIG.setFontPath(path.string());font_render=std::move(replacement);
     }
     void shell::reload_fonts() {
         win->waitIdle();
-        auto replacement = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, device, allocator, win->swapchainExtent, win->gpuFeatures);
+        auto replacement = std::make_unique<font_renderer>(config::CONFIG.fontPath.string(), 32, win->rhi(), auroreengine::rhi::Extent2D{win->swapchainExtent.width, win->swapchainExtent.height});
         configure_shell_font(*replacement,initial_setup_active);
-        replacement->preload(loader, {shellRenderPass.get()}, win->config.sampleCount, win->pipelineCache.get(), nullptr, 0x20, 0x1ff).get();
-        replacement->prepare(win->swapchainImageCount);
+        replacement->preload(loader, rhi_shell_passes(), nullptr, 0x20, 0x1ff).get();
         font_render = std::move(replacement);
     }
 
@@ -5119,7 +4720,7 @@ namespace app
         }
 #endif
         if(config::CONFIG.backgroundType == config::config::background_type::image) {
-            backgroundTexture = std::make_unique<texture>(device, allocator);
+            backgroundTexture = std::make_unique<texture>(loader->make_texture());
             loader->loadTexture(backgroundTexture.get(), config::CONFIG.backgroundImage);
         }
     }
@@ -5131,6 +4732,60 @@ namespace app
         renderer.draw_rect({left/fw,(centre-height*0.5F)/fh},{width/fw,height/fh},{1,1,1,0.85F*alpha},shape);
         const auto metrics=renderer.text_line_metrics_pixels(font);
         renderer.draw_text_pixels(label,left+width*0.5F,centre+(metrics.x-metrics.y)*0.5F,font,{1,1,1,alpha},0.7F,0,true);
+    }
+
+    void shell::render_inline_button(gui_renderer& renderer, prompt_button btn,
+                                     float left_logical, float baseline_logical,
+                                     float size_logical, float alpha) {
+        if(get_controller_type() == "none" || alpha <= 0.001F) return;
+        const float fw = static_cast<float>(renderer.frame_size.width);
+        const float fh = static_cast<float>(renderer.frame_size.height);
+        const float scale = std::min(fw / 1920.0F, fh / 1080.0F);
+        const float ox = (fw - 1920.0F * scale) * 0.5F;
+        const float oy = (fh - 1080.0F * scale) * 0.5F;
+        const float font = size_logical * scale * static_cast<float>(config::CONFIG.textScale);
+        const float glyph = font * 0.96F;
+        const float key_font = font * 0.66F;
+        const auto metrics = renderer.text_line_metrics_pixels(font);
+        const float left = ox + left_logical * scale;
+        const float centre = oy + baseline_logical * scale - (metrics.x - metrics.y) * 0.5F;
+
+        const texture* tex = nullptr;
+        std::string_view label{};
+        switch(btn) {
+            case prompt_button::ok:
+                tex = buttonTextures[std::to_underlying(action::ok)].get();
+                label = button_labels[std::to_underlying(action::ok)];
+                break;
+            case prompt_button::cancel:
+                tex = buttonTextures[std::to_underlying(action::cancel)].get();
+                label = button_labels[std::to_underlying(action::cancel)];
+                break;
+            case prompt_button::extra:
+                tex = buttonTextures[std::to_underlying(action::extra)].get();
+                label = button_labels[std::to_underlying(action::extra)];
+                break;
+            case prompt_button::options:
+                tex = buttonTextures[std::to_underlying(action::options)].get();
+                label = button_labels[std::to_underlying(action::options)];
+                break;
+            case prompt_button::l1:
+                tex = extraButtonTextures[0].get(); label = extra_button_labels[0]; break;
+            case prompt_button::r1:
+                tex = extraButtonTextures[1].get(); label = extra_button_labels[1]; break;
+            case prompt_button::start:
+                tex = extraButtonTextures[2].get(); label = extra_button_labels[2]; break;
+            case prompt_button::select:
+                tex = extraButtonTextures[3].get(); label = extra_button_labels[3]; break;
+        }
+        if(!label.empty()) {
+            const float w = std::max(glyph, renderer.text_width_pixels(label, key_font) + 10.0F * scale);
+            render_keycap_fallback(renderer, left, centre, w, glyph, label, key_font, alpha);
+        } else if(tex && tex->loaded.load(std::memory_order_acquire) && tex->height > 0) {
+            const float aspect = static_cast<float>(tex->width) / static_cast<float>(tex->height);
+            const float w = glyph * aspect;
+            renderer.draw_image(*tex, left / fw, (centre - glyph * 0.5F) / fh, w / fh, glyph / fh, {1, 1, 1, alpha});
+        }
     }
 
     void shell::render_input_instruction(gui_renderer& renderer,std::string_view pattern,float x,float baseline,float size,float alpha) {
@@ -5199,12 +4854,12 @@ namespace app
                 const auto stem=keyboard_glyphs::stem(code,mac);
                 const auto asset=config::CONFIG.asset_directory/"icons/keyboard"/("icon-"+std::string(stem)+".svg");
                 if(!stem.empty()&&std::filesystem::is_regular_file(asset)) {
-                    buttonTextures[i]=std::make_unique<texture>(device,allocator);loader->loadTexture(buttonTextures[i].get(),asset);continue;
+                    buttonTextures[i]=std::make_unique<texture>(loader->make_texture());loader->loadTexture(buttonTextures[i].get(),asset);continue;
                 }
             }
             if(family=="xbox") {
                 const auto artwork=input_bindings::xbox_artwork(code);
-                if(!artwork.empty()) {buttonTextures[i]=std::make_unique<texture>(device,allocator);loader->loadTexture(buttonTextures[i].get(),config::CONFIG.asset_directory/"icons/controller"/(std::string(artwork)+".png"));continue;}
+                if(!artwork.empty()) {buttonTextures[i]=std::make_unique<texture>(loader->make_texture());loader->loadTexture(buttonTextures[i].get(),config::CONFIG.asset_directory/"icons/controller"/(std::string(artwork)+".png"));continue;}
             }
             if(index<0||family=="default"||keyboard) {
                 if(keyboard)button_labels[i]=SDL_GetScancodeName(static_cast<SDL_Scancode>(code));
@@ -5213,8 +4868,40 @@ namespace app
             }
             const auto name=input_bindings::actions[static_cast<std::size_t>(index)];
             const auto icon=config::CONFIG.asset_directory/"icons"/std::format("icon_button_{}_{}.png",family,name);
-            buttonTextures[i]=std::make_unique<texture>(device,allocator);
+            buttonTextures[i]=std::make_unique<texture>(loader->make_texture());
             loader->loadTexture(buttonTextures[i].get(),icon);
+        }
+        // Populate auxiliary inline shortcut glyphs (L1/R1/START/SELECT) from
+        // the active input family's real asset set (PlayStation / Xbox / Keyboard).
+        for(std::size_t j=0;j<4;++j) { extraButtonTextures[j].reset(); extra_button_labels[j].clear(); }
+        if(family != "none") {
+            const auto try_load_extra = [&](std::size_t idx, const std::filesystem::path& path, std::string_view fallback) {
+                std::error_code ec;
+                if(!path.empty() && std::filesystem::is_regular_file(path, ec) && !ec) {
+                    extraButtonTextures[idx] = std::make_unique<texture>(loader->make_texture());
+                    loader->loadTexture(extraButtonTextures[idx].get(), path);
+                } else {
+                    extra_button_labels[idx] = std::string(fallback);
+                }
+            };
+            if(family == "playstation") {
+                try_load_extra(0, config::CONFIG.asset_directory/"icons/system/btn_mp_l1.png", "L1");
+                try_load_extra(1, config::CONFIG.asset_directory/"icons/system/btn_mp_r1.png", "R1");
+                try_load_extra(2, config::CONFIG.asset_directory/"icons/system/btn_mp_start.png", "START");
+                try_load_extra(3, config::CONFIG.asset_directory/"icons/system/btn_mp_select.png", "SELECT");
+            } else if(family == "xbox") {
+                try_load_extra(0, config::CONFIG.asset_directory/"icons/controller/xbox_lb.png", "LB");
+                try_load_extra(1, config::CONFIG.asset_directory/"icons/controller/xbox_rb.png", "RB");
+                try_load_extra(2, config::CONFIG.asset_directory/"icons/controller/xbox_start.png", "Menu");
+                try_load_extra(3, config::CONFIG.asset_directory/"icons/controller/xbox_back.png", "View");
+            } else if(family == "keyboard") {
+                try_load_extra(0, config::CONFIG.asset_directory/"icons/keyboard/icon-bracketleft.svg", "[");
+                try_load_extra(1, config::CONFIG.asset_directory/"icons/keyboard/icon-bracketright.svg", "]");
+                try_load_extra(2, config::CONFIG.asset_directory/"icons/keyboard/icon-l.svg", "L");
+                try_load_extra(3, config::CONFIG.asset_directory/"icons/keyboard/icon-tab.svg", "Tab");
+            } else {
+                extra_button_labels = {"LB", "RB", "Start", "Select"};
+            }
         }
     }
     std::string shell::get_controller_type() const {
@@ -5246,6 +4933,15 @@ namespace app
             emplace_overlay<app::message_overlay>("Game Session",std::exchange(games->pending_notice,{}),std::vector<std::string>{"OK"});
         }
         tick_games();
+        if(guide_hold_active_ && !guide_hold_triggered_ && !has_running_session()) {
+            const auto held_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+                std::chrono::steady_clock::now() - guide_hold_started_).count();
+            if(held_ms >= 750) {
+                guide_hold_triggered_ = true;
+                guide_pill_until_ = {};
+                open_power_overlay();
+            }
+        }
         if(menu_reload_pending && overlays.empty() && !old_overlay && !games->sessions.active_session() &&
            !(games->overlay&&games->overlay->active())) {
             menu_reload_pending=false;
@@ -5397,10 +5093,32 @@ namespace app
                     start_gameboot(openxmb::xmb::GamebootBrand::openxmb);
                 } else if(step=="gameboot=ps3") {
                     start_gameboot(openxmb::xmb::GamebootBrand::ps3);
+                } else if(step=="gameboot=psp") {
+                    start_gameboot(openxmb::xmb::GamebootBrand::psp);
                 } else if(step=="return") {
                     start_session_return();
                 } else if(step=="in-game") {
                     set_ingame_mode(true);
+                } else if(step=="power") {
+                    guide_pill_port_ = 1;
+                    guide_pill_bars_ = 3;
+                    open_power_overlay();
+                } else if(step=="guide-pill") {
+                    guide_pill_port_ = 1;
+                    guide_pill_bars_ = 2;
+                    guide_pill_charging_ = false;
+                    guide_pill_until_ = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+                } else if(step=="battery-pill") {
+                    cached_has_battery_ = true;
+                    cached_battery_percent_ = 84;
+                    cached_battery_charging_ = false;
+                } else if(step.starts_with("setting=")) {
+                    openxmb::xmb::CatalogNode node{};
+                    node.id = std::string(step.substr(8));
+                    node.action_id = "desktop." + node.id;
+                    node.persistence_key = node.id;
+                    node.label_key = node.id;
+                    app::desktop_settings::activate(this, node);
                 } else if(step=="reset") {
                     reset_settings();
                 } else if(step.starts_with("rs=")) {
@@ -5662,7 +5380,7 @@ namespace app
         const auto& music=openxmb::music::service().snapshot();
         const float quiet=music.status==openxmb::music::Status::playing && config::CONFIG.enabled("audio.duck")?0.22F:1.0F;
         const int effect_volume=static_cast<int>(128*quiet*config::CONFIG.number("audio.master",100)*config::CONFIG.number("audio.effects",100)/10000.0);
-        for(auto* sound:{ok_sound.get(),confirm_sound.get(),cancel_sound.get(),back_sound.get(),question_sound.get(),error_sound.get(),options_sound.get()}) if(sound)sdl::mix::VolumeChunk(sound,effect_volume);
+        ui_sounds.set_volume(effect_volume);
         if(result & result::error_rumble) {
             if(config::CONFIG.controllerRumble) {
                 for(const auto& [id, controller] : win->controllers) {
@@ -5671,29 +5389,29 @@ namespace app
             }
         }
         if(result & result::ok_sound) {
-            if(ok_sound && sdl::mix::PlayChannel(-1, ok_sound.get(), 0) == -1) {
-                spdlog::error("sdl::mix::PlayChannel: {}", sdl::mix::GetError());
-            }
+            play_ui_sound(ui_cue::ok);
         }
         if(result & result::options_sound) {
-            if(auto* sound=options_sound?options_sound.get():ok_sound.get(); sound && sdl::mix::PlayChannel(-1, sound, 0) == -1)
-                spdlog::debug("PlayChannel(options): {}", sdl::mix::GetError());
+            play_ui_sound(ui_sounds.has_cue(cue(ui_cue::options)) ? ui_cue::options : ui_cue::ok);
         }
-        if(result & result::confirm_sound) {
-            if(confirm_sound && sdl::mix::PlayChannel(-1, confirm_sound.get(), 0) == -1) {
-                spdlog::debug("PlayChannel(confirm): {}", sdl::mix::GetError());
-            }
+        if(result & result::confirm_sound) play_ui_sound(ui_cue::confirm);
+        if(result & result::cancel_sound) play_ui_sound(ui_cue::cancel);
+        if(result & result::back_sound) play_ui_sound(ui_cue::back);
+    }
+
+    void shell::load_ui_sound(ui_cue id, std::initializer_list<std::filesystem::path> paths, bool keep_previous) {
+        if(!ui_sounds.load_cue(cue(id), paths) && !keep_previous) ui_sounds.clear_cue(cue(id));
+    }
+
+    bool shell::play_ui_sound(ui_cue id) {
+        const auto played = ui_sounds.play_one_shot({.cue = cue(id)});
+        if(!played) {
+            spdlog::debug("UI sound {} failed: {}", std::to_underlying(id), played.error().message);
+            return false;
         }
-        if(result & result::cancel_sound) {
-            if(cancel_sound && sdl::mix::PlayChannel(-1, cancel_sound.get(), 0) == -1) {
-                spdlog::debug("PlayChannel(cancel): {}", sdl::mix::GetError());
-            }
-        }
-        if(result & result::back_sound) {
-            if(back_sound && sdl::mix::PlayChannel(-1, back_sound.get(), 0) == -1) {
-                spdlog::debug("PlayChannel(back): {}", sdl::mix::GetError());
-            }
-        }
+        if(played->availability == aurore::audio::OneShotAvailability::unavailable && ui_sounds.has_cue(cue(id)))
+            spdlog::debug("UI sound {} not played: {}", std::to_underlying(id), played->detail);
+        return played->availability != aurore::audio::OneShotAvailability::unavailable;
     }
 
     void shell::key_up(sdl::Keysym key)
@@ -5761,16 +5479,38 @@ namespace app
                 games->overlay_xinput.last_sdl_button[idx] = std::chrono::steady_clock::now();
         }
 #endif
-        if(static_cast<int>(button)==SDL_CONTROLLER_BUTTON_GUIDE && has_running_session()) {
+        if(static_cast<int>(button)==SDL_CONTROLLER_BUTTON_GUIDE) {
             note_input_device(controller);
-            // GameInput v0 uses ExclusiveForegroundGuideButton and does not fire while
-            // another app owns focus; treat background SDL Guide events as background
-            // source so DualSense/DS4/Switch/Xbox controllers still open In-Game XMB
-            // even after a prior foreground GameInput Guide event.
-            const auto source = input_focused() ? GuideTiming::Source::sdl : GuideTiming::Source::background;
-            const bool accepted=games->guide_edges.edge(source,true,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()));
-            spdlog::debug("Guide event: source=SDL({}) pressed=true accepted={}",input_focused()?"fg":"bg",accepted);
-            if(accepted)toggle_session_xmb();
+            if(has_running_session()) {
+                // GameInput v0 uses ExclusiveForegroundGuideButton and does not fire while
+                // another app owns focus; treat background SDL Guide events as background
+                // source so DualSense/DS4/Switch/Xbox controllers still open In-Game XMB
+                // even after a prior foreground GameInput Guide event.
+                const auto source = input_focused() ? GuideTiming::Source::sdl : GuideTiming::Source::background;
+                const bool accepted=games->guide_edges.edge(source,true,static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count()));
+                spdlog::debug("Guide event: source=SDL({}) pressed=true accepted={}",input_focused()?"fg":"bg",accepted);
+                if(accepted)toggle_session_xmb();
+                return;
+            }
+            if(input_focused() && !guide_hold_active_) {
+                guide_hold_active_ = true;
+                guide_hold_triggered_ = false;
+                guide_hold_started_ = std::chrono::steady_clock::now();
+                if(controller) {
+                    const int idx = SDL_GameControllerGetPlayerIndex(controller);
+                    guide_pill_port_ = (idx >= 0 && idx < 4) ? (idx + 1) : 1;
+                    if(auto* joy = SDL_GameControllerGetJoystick(controller)) {
+                        switch(SDL_JoystickCurrentPowerLevel(joy)) {
+                            case SDL_JOYSTICK_POWER_FULL: guide_pill_bars_ = 3; guide_pill_charging_ = false; break;
+                            case SDL_JOYSTICK_POWER_MEDIUM: guide_pill_bars_ = 2; guide_pill_charging_ = false; break;
+                            case SDL_JOYSTICK_POWER_LOW: guide_pill_bars_ = 1; guide_pill_charging_ = false; break;
+                            case SDL_JOYSTICK_POWER_EMPTY: guide_pill_bars_ = 0; guide_pill_charging_ = false; break;
+                            case SDL_JOYSTICK_POWER_WIRED: guide_pill_bars_ = -1; guide_pill_charging_ = true; break;
+                            default: guide_pill_bars_ = -1; guide_pill_charging_ = false; break;
+                        }
+                    }
+                }
+            }
             return;
         }
         if(!input_focused())return;
@@ -5798,6 +5538,16 @@ namespace app
             const auto ts = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
             static_cast<void>(games->guide_edges.edge(GuideTiming::Source::sdl,false,ts));
             static_cast<void>(games->guide_edges.edge(GuideTiming::Source::background,false,ts));
+            if(guide_hold_active_) {
+                const bool was_tap = !guide_hold_triggered_ && !has_running_session();
+                guide_hold_active_ = false;
+                guide_hold_triggered_ = false;
+                if(was_tap) {
+                    // PS3 authentic behavior: tapping Guide on idle XMB briefly shows the
+                    // top-right controller charge pill next to the clock bar.
+                    guide_pill_until_ = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+                }
+            }
             return;
         }
         button_timing.release(static_cast<unsigned>(button));

@@ -48,11 +48,12 @@ module;
 
 export module openxmb.config;
 
-import vulkan_hpp;
 import openxmb.constants;
 
 export namespace config
 {
+    bool handheld_profile() noexcept;
+
     class config
     {
         public:
@@ -120,8 +121,8 @@ export namespace config
             std::filesystem::path console_square_font = asset_directory / "ConsoleSquare-Regular.otf";
             std::filesystem::path default_font = asset_directory / "PreludeWGL-Medium.ttf";
 
-            vk::PresentModeKHR      preferredPresentMode = vk::PresentModeKHR::eFifoRelaxed; //aka VSync
-            vk::SampleCountFlagBits sampleCount = vk::SampleCountFlagBits::e4; // aka Anti-aliasing
+            bool vsync = true;
+            int sampleCount = handheld_profile() ? 2 : 4; // MSAA samples: 1, 2, 4 or 8
 
             double                          maxFPS = 60;
             std::chrono::duration<double>   frameTime = std::chrono::duration<double>(std::chrono::seconds(1))/maxFPS;
@@ -130,7 +131,7 @@ export namespace config
             bool showMemory = false;
             bool iconGlassRefraction = true;
             std::string iconStyle = "default";
-            double textScale = 1.0;
+            double textScale = handheld_profile() ? 1.35 : 1.0;
             glm::vec3 iconColor{1.0f};
             bool iconColorAuto=true;
             glm::vec3 textColor{1.0f};
@@ -217,7 +218,7 @@ export namespace config
             [[nodiscard]] bool save_config_checked();
             void addCallback(const std::string& key, std::function<void(const std::string&)> callback);
 
-            void setSampleCount(vk::SampleCountFlagBits count);
+            void setSampleCount(int count);
             void setMaxFPS(double fps);
             void setFontPath(std::string path);
             void setBackgroundType(background_type type);

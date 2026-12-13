@@ -7,6 +7,7 @@ module;
 #include <future>
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,7 +19,6 @@ import glm;
 import openxmb.config;
 import openxmb.utils;
 import openxmb.xmb.firmware_glass_icon_renderer;
-import vulkan_hpp;
 export namespace app {
 // One contained design space for every XMB scene. Text uses baseline anchors.
 struct xmb_canvas {
@@ -29,7 +29,7 @@ struct xmb_canvas {
         ox=(r.frame_size.width-1920.0f*scale)*0.5f;oy=(r.frame_size.height-1080.0f*scale)*0.5f;
     }
     void text(std::string_view text,float x,float baseline,float size=28,glm::vec4 color=glm::vec4(1),float glow=0,bool centered=false) const {
-        renderer.draw_text_pixels(text,ox+x*scale,oy+baseline*scale,size*scale*config::CONFIG.textScale,color,0.7f,glow,centered);
+        renderer.draw_text_pixels(text,ox+x*scale,oy+baseline*scale,size*scale*config::CONFIG.textScale,color,0.98f,glow,centered);
     }
     template<class Character, std::size_t N>
         requires std::is_same_v<Character, const char>
@@ -87,16 +87,32 @@ struct xmb_canvas {
     // stops, offsets running 0..1 from top to bottom.
     void gradient_shape(float x,float y,float w,float h,const auto& stops,float radius) const {
         using V=auroreengine::simple_renderer::vertex_data;
+        const std::size_t n = std::size(stops);
+        if(n < 2) return;
         const float left=(ox+x*scale)/renderer.frame_size.width,right=(ox+(x+w)*scale)/renderer.frame_size.width;
         const auto at=[&](float t){return (oy+(y+t*h)*scale)/renderer.frame_size.height;};
+        auroreengine::simple_params parameters{};
+        parameters.radius_px=std::max(radius*scale,0.001f);parameters.size_px={w*scale,h*scale};
+        const std::size_t count = (n - 1) * 6;
+        if(count <= 48) {
+            std::array<V, 48> stack_verts{};
+            std::size_t out = 0;
+            for(std::size_t i=1;i<n;++i) {
+                const auto& [t0,c0]=stops[i-1];const auto& [t1,c1]=stops[i];
+                const V a{{left,at(t0)},c0,{0,t0}},b{{right,at(t0)},c0,{1,t0}},c{{left,at(t1)},c1,{0,t1}},d{{right,at(t1)},c1,{1,t1}};
+                stack_verts[out++]=a; stack_verts[out++]=b; stack_verts[out++]=c;
+                stack_verts[out++]=b; stack_verts[out++]=d; stack_verts[out++]=c;
+            }
+            renderer.draw_generic(std::span<const V>(stack_verts.data(), out), parameters);
+            return;
+        }
         std::vector<V> vertices;
-        for(std::size_t i=1;i<std::size(stops);++i) {
+        vertices.reserve(count);
+        for(std::size_t i=1;i<n;++i) {
             const auto& [t0,c0]=stops[i-1];const auto& [t1,c1]=stops[i];
             const V a{{left,at(t0)},c0,{0,t0}},b{{right,at(t0)},c0,{1,t0}},c{{left,at(t1)},c1,{0,t1}},d{{right,at(t1)},c1,{1,t1}};
             vertices.insert(vertices.end(),{a,b,c,b,d,c});
         }
-        auroreengine::simple_params parameters{};
-        parameters.radius_px=std::max(radius*scale,0.001f);parameters.size_px={w*scale,h*scale};
         renderer.draw_generic(vertices,parameters);
     }
     void gradient(float x,float y,float w,float h,glm::vec4 top,glm::vec4 bottom) const {
@@ -125,7 +141,7 @@ struct xmb_canvas {
             w*scale/renderer.frame_size.height,h*scale/renderer.frame_size.height,color);
     }
     static float pulse() {
-        return 0.7f+0.55f*(0.5f+0.5f*std::sin(static_cast<float>(openxmb::xmb::animation_clock_seconds())*1.848f));
+        return 0.62f+0.94f*(0.5f+0.5f*std::sin(static_cast<float>(openxmb::xmb::animation_clock_seconds())*3.65f));
     }
     static double animation_seconds() {return openxmb::xmb::animation_clock_seconds();}
 };
@@ -137,11 +153,11 @@ public:
     void load(auroreengine::resource_loader& loader,std::string name) {
         if(images.contains(name)) return;
         auto& value=images[name];
-        value.image=std::make_unique<auroreengine::texture>(loader.getDevice(),loader.getAllocator());
+        value.image=std::make_unique<auroreengine::texture>(loader.make_texture());
         value.ready=loader.loadTexture(value.image.get(),config::CONFIG.asset_directory/"icons"/(name+".png"));
         const auto normals=config::CONFIG.asset_directory/"normalmaps"/(name+".png");
         if(name.starts_with("theme/")&&std::filesystem::is_regular_file(normals)) {
-            value.normal=std::make_unique<auroreengine::texture>(loader.getDevice(),loader.getAllocator(),vk::ImageUsageFlagBits::eSampled,vk::Format::eR8G8B8A8Unorm);
+            value.normal=std::make_unique<auroreengine::texture>(loader.make_texture(auroreengine::texture_encoding::linear));
             value.normal_ready=loader.loadTexture(value.normal.get(),normals);
         }
     }

@@ -95,6 +95,19 @@ endif()
 option(OPENXMB_ENABLE_NATIVE_OPTIMIZATIONS "Enable -march=native or /arch:..." OFF)
 option(OPENXMB_ENABLE_FAST_MATH "Enable fast-math where safe" OFF)
 option(OPENXMB_ENABLE_IPO "Enable interprocedural optimization/LTO" OFF)
+option(OPENXMB_EMBEDDED_LINUX "Target embedded Linux handhelds (KMSDRM/EGL, no X11/Wayland desktop integrations)" OFF)
+if(OPENXMB_EMBEDDED_LINUX)
+  set(_openxmb_x11_default OFF)
+  set(_openxmb_wayland_default OFF)
+else()
+  set(_openxmb_x11_default ON)
+  set(_openxmb_wayland_default ON)
+endif()
+option(OPENXMB_ENABLE_X11 "Enable X11/XCB desktop window integration" ${_openxmb_x11_default})
+option(OPENXMB_WAYLAND_OVERLAY "Build the Wayland layer-shell in-game overlay when its dependencies are present" ${_openxmb_wayland_default})
+if(OPENXMB_EMBEDDED_LINUX)
+  add_compile_definitions(OPENXMB_EMBEDDED_LINUX=1)
+endif()
 
 set(OPENXMB_APPLE_PREFIXES "" CACHE STRING "Additional macOS dependency prefixes, separated by semicolons")
 set(OPENXMB_APPLE_INCLUDE_DIRS "")
@@ -257,7 +270,7 @@ FetchContent_MakeAvailable(fmt)
 include_directories(BEFORE "${fmt_SOURCE_DIR}/include")
 set(SPDLOG_FMT_EXTERNAL ON CACHE BOOL "Use the application's pinned formatter" FORCE)
 
-if(APPLE)
+if(APPLE AND NOT AUROREENGINE_BACKEND STREQUAL "GLES32")
   find_package(Vulkan REQUIRED)
 endif()
 
@@ -284,7 +297,7 @@ if(AUROREENGINE_LOCAL)
 else()
   FetchContent_Declare(auroreengine
     GIT_REPOSITORY https://github.com/phenom64/AuroreEngine.git
-    GIT_TAG        e4b1fd50316113d267966cb9ad36dfc37a01a009
+    GIT_TAG        94050ce4790adfd66362e43833816dc73999e002
     OVERRIDE_FIND_PACKAGE
   )
   FetchContent_GetProperties(auroreengine)
@@ -515,7 +528,6 @@ set(XMS_SOURCES
   src/app/components/news_display.cpp
   src/app/components/progress_overlay.cpp
   src/app/components/startup_overlay.cpp
-  src/app/layers/blur_layer.cpp
   src/menu/applications_menu.cpp
   src/menu/files_menu.cpp
   src/menu/settings_menu.cpp
@@ -539,7 +551,6 @@ set(XMS_MODULE_SOURCES
   src/app/components/news_display.cppm
   src/app/components/progress_overlay.cppm
   src/app/components/startup_overlay.cppm
-  src/app/layers/blur_layer.cppm
   src/config.cppm
   src/constants.cppm
   src/menu/applications_menu.cppm
@@ -554,12 +565,8 @@ set(XMS_MODULE_SOURCES
   src/programs/text_viewer.cppm
   src/render/module.cppm
   src/render/shaders.cppm
-  src/render/components/wave_renderer.cppm
-  src/render/components/original_renderer.cppm
-  src/render/components/original_particles.cppm
   src/render/components/procedural_wave_renderer.cppm
   src/xmb/presentation/root_scene.cppm
-  src/xmb/renderer/captured_wave_renderer.cppm
   src/xmb/renderer/canyon_visualizer.cppm
   src/xmb/renderer/firmware_dialog_blur.cppm
   src/xmb/renderer/firmware_glass_icon_renderer.cppm
@@ -601,17 +608,6 @@ endif()
 set(XMS_SHADERS
   shaders/procedural_wave.vert
   shaders/procedural_wave.frag
-  shaders/blur.comp
-  shaders/downsample.comp
-  shaders/upsample.comp
-  shaders/wave.vert
-  shaders/wave.frag
-  shaders/original.vert
-  shaders/original.frag
-  shaders/original_particles.vert
-  shaders/original_particles.frag
-  shaders/captured_wave.vert
-  shaders/captured_wave.frag
   shaders/monthly_background.vert
   shaders/monthly_background.frag
   shaders/firmware_fullscreen.vert
@@ -632,7 +628,6 @@ set(XMS_SHADERS
   shaders/firmware_glass_icon.frag
   shaders/gaia_earth.frag
   shaders/canyon.frag
-  shaders/yuv420p_decode.comp
 )
 
 add_executable(XMS ${XMS_SOURCES})
@@ -710,8 +705,10 @@ target_link_libraries(XMS PRIVATE OpenXMB::DialogsCore)
 target_link_libraries(XMS PRIVATE OpenXMB::LocalizationCore)
 target_link_libraries(XMS PRIVATE auroreengine::sdl2Module)
 target_link_libraries(XMS PRIVATE auroreengine::glmModule)
-target_link_libraries(XMS PRIVATE auroreengine::VulkanHppModule)
-target_link_libraries(XMS PRIVATE auroreengine::vmaModule)
+if(NOT AUROREENGINE_BACKEND STREQUAL "GLES32")
+  target_link_libraries(XMS PRIVATE auroreengine::VulkanHppModule)
+  target_link_libraries(XMS PRIVATE auroreengine::vmaModule)
+endif()
 target_link_libraries(XMS PRIVATE auroreengine::spdlogModule)
 target_link_libraries(XMS PRIVATE Freetype::Freetype)
 target_link_libraries(XMS PRIVATE i18nModule)
@@ -750,6 +747,10 @@ target_link_libraries(XMS PRIVATE OpenXMB::MusicCore OpenXMB::Integrations OpenX
 target_sources(XMS PUBLIC FILE_SET CXX_MODULES FILES
   src/app/xmb_presentation.cppm
   src/app/components/dialog_chrome.cppm
+  src/app/components/info_table_overlay.cppm
+  src/app/components/wizard_overlay.cppm
+  src/app/components/system_control_overlays.cppm
+  src/app/components/power_overlay.cppm
   src/app/components/user_information.cppm
   src/app/components/passcode_entry.cppm
   src/app/components/date_time_settings.cppm
@@ -1070,7 +1071,9 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
 endif()
 
 if(APPLE)
-  target_link_libraries(XMS PRIVATE ${Vulkan_LIBRARIES})
+  if(NOT AUROREENGINE_BACKEND STREQUAL "GLES32")
+    target_link_libraries(XMS PRIVATE ${Vulkan_LIBRARIES})
+  endif()
   find_library(ICONV_LIBRARY iconv)
   if(ICONV_LIBRARY)
     target_link_libraries(XMS PRIVATE ${ICONV_LIBRARY})
@@ -1079,7 +1082,10 @@ if(APPLE)
 endif()
 
 if(UNIX AND NOT APPLE)
-  target_link_libraries(XMS PRIVATE dl X11)
+  target_link_libraries(XMS PRIVATE dl)
+  if(OPENXMB_ENABLE_X11)
+    target_link_libraries(XMS PRIVATE X11)
+  endif()
 endif()
 
 foreach(shader ${XMS_SHADERS})
@@ -1183,14 +1189,15 @@ if(UNIX)
     # On macOS, set the RPATH so the executable can find Homebrew libraries.
     # This must be done BEFORE the install() command for the target.
     if(APPLE)
-        find_package(Vulkan REQUIRED)
-        # Using @executable_path makes the application more portable by telling
-        # the dynamic linker to look for libraries relative to the executable's location.
-        # We also add the Vulkan library's actual directory as a fallback.
-        get_filename_component(VULKAN_LIB_DIR ${Vulkan_LIBRARIES} DIRECTORY)
-        set_target_properties(XMS PROPERTIES
-            INSTALL_RPATH "@executable_path/../lib;${VULKAN_LIB_DIR}"
-        )
+        if(NOT AUROREENGINE_BACKEND STREQUAL "GLES32")
+            find_package(Vulkan REQUIRED)
+            get_filename_component(VULKAN_LIB_DIR ${Vulkan_LIBRARIES} DIRECTORY)
+            set_target_properties(XMS PROPERTIES
+                INSTALL_RPATH "@executable_path/../lib;${VULKAN_LIB_DIR}"
+            )
+        else()
+            set_target_properties(XMS PROPERTIES INSTALL_RPATH "@executable_path/../lib")
+        endif()
     endif()
 
     # Install the main executable binary.
@@ -1571,21 +1578,24 @@ if(OPENXMB_BUILD_NATIVE_TESTS AND ENABLE_VIDEO_PLAYER)
   set_target_properties(openxmb_video_texture_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   add_test(NAME openxmb_video_texture_tests COMMAND openxmb_video_texture_tests)
   if(OPENXMB_BUILD_GPU_TESTS)
-    if(NOT TARGET Vulkan::Vulkan)
-      find_package(Vulkan REQUIRED)
-    endif()
-    FetchContent_GetProperties(VulkanMemoryAllocator-Hpp SOURCE_DIR _openxmb_vma_hpp_source)
     add_executable(openxmb_video_texture_gpu_tests tests/video/video_texture_gpu_tests.cpp)
-    target_include_directories(openxmb_video_texture_gpu_tests PRIVATE include "${_openxmb_vma_hpp_source}/include" "${_openxmb_vma_hpp_source}/VulkanMemoryAllocator/include")
-    target_link_libraries(openxmb_video_texture_gpu_tests PRIVATE Vulkan::Vulkan)
-    set_target_properties(openxmb_video_texture_gpu_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
-    add_test(NAME openxmb_video_texture_gpu COMMAND openxmb_video_texture_gpu_tests "${CMAKE_CURRENT_BINARY_DIR}/shaders/yuv420p_decode.comp.spv")
+    target_include_directories(openxmb_video_texture_gpu_tests PRIVATE include)
+    target_link_libraries(openxmb_video_texture_gpu_tests PRIVATE auroreengine::auroreengine)
+    set_target_properties(openxmb_video_texture_gpu_tests PROPERTIES CXX_SCAN_FOR_MODULES ON)
+    target_compile_features(openxmb_video_texture_gpu_tests PRIVATE cxx_std_23)
+    add_test(NAME openxmb_video_texture_gpu COMMAND openxmb_video_texture_gpu_tests)
+    set_tests_properties(openxmb_video_texture_gpu PROPERTIES LABELS "gpu")
+    if(WIN32 AND DEFINED _VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+      set_tests_properties(openxmb_video_texture_gpu PROPERTIES ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:${_VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/$<IF:$<CONFIG:Debug>,debug/bin,bin>")
+    endif()
   endif()
 endif()
 
 if(OPENXMB_BUILD_NATIVE_TESTS)
   add_executable(openxmb_input_timing_tests tests/xmb/input_timing_tests.cpp)
   set_target_properties(openxmb_input_timing_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  target_link_libraries(openxmb_input_timing_tests PRIVATE Aurore::Core)
   add_test(NAME openxmb_input_timing_tests COMMAND openxmb_input_timing_tests)
   add_executable(openxmb_column_memory_tests tests/xmb/column_memory_tests.cpp)
   set_target_properties(openxmb_column_memory_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)

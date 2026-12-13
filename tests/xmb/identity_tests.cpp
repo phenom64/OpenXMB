@@ -118,7 +118,7 @@ struct IdentityAsset {
     std::string_view digest;
 };
 
-constexpr std::array<IdentityAsset, 16> kIdentityAssets{{
+constexpr std::array<IdentityAsset, 12> kIdentityAssets{{
     {"interfaceFX/TypefaceServer/Play-Regular.ttf", 183928,
      "77f57b8fa6f004d8a3405662ba883d29d491d86cf9449351797f205380ac57cc"},
     {"interfaceFX/TypefaceServer/Play-Bold.ttf", 194848,
@@ -143,14 +143,6 @@ constexpr std::array<IdentityAsset, 16> kIdentityAssets{{
      "9557e6b981abb661bb968974c36c26bc5b15bf6668c16ba99cb39e0af58a7746"},
     {"interfaceFX/AudioServer/NSE.charge.wav", 107282,
      "01c64f66fc36603db9cd2bef16607de234ba0df2901305aa9cebb287cc717b1e"},
-    {"shaders/wave.vert", 2076,
-     "bf2fe9040ffbc3766f1986375fcfcdbbe824ec94b0f28ef3019eeebcefa90b49"},
-    {"shaders/wave.frag", 1369,
-     "6ba9149e10fc402c3bdc15eac3c06faaf925adc014f77d42472e00e2ee0895df"},
-    {"LICENSE.RetroArch", 543,
-     "6a155c9af8d6114f059bae61deff079277f1ceb05898c9207b992d41650d487f"},
-    {"tools/licensing/headers/header_retroarch_wave_shader.txt", 356,
-     "5f7a85d5473d4c5037f213796484876c09a87419ece982f3e593deed5b9354e2"},
 }};
 
 std::filesystem::path find_repository(int argc, char** argv) {
@@ -208,8 +200,6 @@ void test_manifest_and_assets(const std::filesystem::path& repository) {
            "NSE provenance remains explicitly unresolved/local");
     expect(manifest.find("\"license\": \"OFL-1.1\"") != std::string::npos,
            "Play assets record OFL-1.1");
-    expect(manifest.find("\"license\": \"GPL-3.0-only\"") != std::string::npos,
-           "RetroArch Classic files record GPL-3.0-only");
 
     for (const auto& expected : kIdentityAssets) {
         auto data = read_file(repository / expected.relative_path);
@@ -217,7 +207,7 @@ void test_manifest_and_assets(const std::filesystem::path& repository) {
         // identity hashes use CRLF; reconstruct those bytes only for text.
         const auto extension = std::filesystem::path(expected.relative_path).extension();
         const bool text = extension == ".vert" || extension == ".frag" ||
-            extension == ".txt" || expected.relative_path == "LICENSE.RetroArch";
+            extension == ".txt";
         if(text && data.size() != expected.bytes) {
             std::vector<std::uint8_t> canonical;
             canonical.reserve(data.size() + 128);

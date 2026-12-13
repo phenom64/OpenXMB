@@ -51,8 +51,6 @@ import sdl2;
 import spdlog;
 import i18n;
 import glm;
-import vulkan_hpp;
-import vma;
 import auroreengine;
 import openxmb.xmb.root_scene;
 import openxmb.xmb.firmware_glass_icon_renderer;
@@ -711,7 +709,7 @@ void main_menu::prepare_icons() {
     for(auto& value : menus) value->prepare_icons();
 }
 
-void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengine::resource_loader& loader) {
+void main_menu::preload(auroreengine::resource_loader& loader) {
     using ::menu::make_simple;
     using ::menu::make_simple_of;
 
@@ -771,18 +769,24 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
     }
     menus.push_back(make_simple<menu::settings_menu>("Settings"_(),
         preferred_icon(asset_directory, "xmb_icon_001.png", "icon_category_settings.png"), loader, xmb, loader));
-    auto photo_menu=make_simple<menu::files_menu>("Photo"_(),
-        preferred_icon(asset_directory, "xmb_icon_002.png", "icon_category_photo.png"), loader, xmb,
-        config::CONFIG.pictures_path(), loader, menu::files_menu_profile::photo);
-    session_menu(0,std::move(photo_menu),"Save Screenshot",asset_directory/"icons/actions/screenshot.png",
-        [host=xmb] {host->save_session_screenshot();return result::success;});
-    menus.push_back(make_simple<menu::files_menu>("Music"_(),
-        preferred_icon(asset_directory, "xmb_icon_003.png", "icon_category_music.png"), loader, xmb,
-        config::CONFIG.music_path(), loader, menu::files_menu_profile::music));
-    menus.push_back(make_simple<menu::files_menu>("Video"_(),
-        preferred_icon(asset_directory, "xmb_icon_004.png", "icon_category_video.png"), loader, xmb,
-        config::CONFIG.videos_path(), loader, menu::files_menu_profile::video));
-    {
+    if(config::CONFIG.enabled("kiosk.show.photo", true)) {
+        auto photo_menu=make_simple<menu::files_menu>("Photo"_(),
+            preferred_icon(asset_directory, "xmb_icon_002.png", "icon_category_photo.png"), loader, xmb,
+            config::CONFIG.pictures_path(), loader, menu::files_menu_profile::photo);
+        session_menu(0,std::move(photo_menu),"Save Screenshot",asset_directory/"icons/actions/screenshot.png",
+            [host=xmb] {host->save_session_screenshot();return result::success;});
+    }
+    if(config::CONFIG.enabled("kiosk.show.music", true)) {
+        menus.push_back(make_simple<menu::files_menu>("Music"_(),
+            preferred_icon(asset_directory, "xmb_icon_003.png", "icon_category_music.png"), loader, xmb,
+            config::CONFIG.music_path(), loader, menu::files_menu_profile::music));
+    }
+    if(config::CONFIG.enabled("kiosk.show.video", true)) {
+        menus.push_back(make_simple<menu::files_menu>("Video"_(),
+            preferred_icon(asset_directory, "xmb_icon_004.png", "icon_category_video.png"), loader, xmb,
+            config::CONFIG.videos_path(), loader, menu::files_menu_profile::video));
+    }
+    if(config::CONFIG.enabled("kiosk.show.tv", true)) {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
         rows.push_back(make_simple<menu::action_menu_entry>("YouTube",asset_directory/"icons/services/youtube.png",loader,std::function<result()>{},
             [host=xmb](action input) {
@@ -797,7 +801,7 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
             "Quit App",asset_directory/"icons/actions/quit_session.png",
             [host=xmb] {host->quit_session();return result::success;});
     }
-    {
+    if(config::CONFIG.enabled("kiosk.show.game", true)) {
         // PS3 Game column: inserted disc(s) at top, then Trophy Collection,
         // one clean Game Data Utility folder (library, cores, discs, apps),
         // followed directly by the user's games (Square cycles sort mode).
@@ -811,6 +815,7 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
         top_rows.push_back(panel_entry("Trophy Collection", "trophies", "theme/icon_trophy.png"));
         top_rows.push_back(panel_menu("Game Data Utility", asset_directory/"icons/discs/icon_gamedata_util.png", std::move(utility_children)));
         top_rows.push_back(tool_entry("Memory Card Utility (PS/PS2)", "memcards", "discs/icon_memcard_util.png", &menu::tools::memory_cards));
+        top_rows.push_back(tool_entry("Saved Data Utility (minis/PSP™)", "pspsaves", "theme/icon_savedata_minis.png", &menu::tools::psp_savedata));
 
         std::vector<openxmb::desktop::Game> games;
         try { games = openxmb::desktop::Library{}.games(); }
@@ -820,7 +825,7 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
         session_menu(2,std::move(games_menu),"Quit Game",asset_directory/"icons/actions/quit_session.png",
             [host=xmb] {host->quit_session();return result::success;});
     }
-    {
+    if(config::CONFIG.enabled("kiosk.show.network", true)) {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
         rows.push_back(make_simple<menu::action_menu_entry>("Remote Play",
             preferred_icon(asset_directory, "theme/icon_remoteplay.png", "icon_category_network.png"), loader,
@@ -830,7 +835,7 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
             [xmb = this->xmb] { xmb->open_panel("browser"); return result::success; }));
         menus.push_back(panel_menu("Network",preferred_icon(asset_directory,"xmb_icon_006.png","icon_category_network.png"),std::move(rows)));
     }
-    {
+    if(config::CONFIG.enabled("kiosk.show.friends", true)) {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
         rows.push_back(tool_entry("Local Account", "account", "xmb_icon_psn.png", &menu::tools::account));
         menus.push_back(make_simple<menu::friends_menu>("Friends",preferred_icon(asset_directory,"xmb_icon_007.png","icon_category_friends.png"),loader,xmb,loader,std::move(rows)));
@@ -871,6 +876,11 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
         for(unsigned row=0;row<count;++row) names.push_back(column.get_submenu(row).get_name());
         column.select_submenu(static_cast<unsigned>(app::restore_column_focus(previous_focus[column_index],names)));
     }
+    if(selected < 0) selected = 0;
+    if(!menus.empty() && static_cast<std::size_t>(selected) >= menus.size()) {
+        selected = static_cast<int>(menus.size() - 1);
+        last_selected = selected;
+    }
     menus[selected]->on_open();
 
     const auto catalog_path = asset_directory / "catalog/en.json";
@@ -880,24 +890,33 @@ void main_menu::preload(vk::Device device, vma::Allocator allocator, auroreengin
         if(auto created = openxmb::xmb::SettingsCatalogController::create(*settings_catalog); created) {
             settings_controller.emplace(std::move(*created.controller));
             std::unordered_set<std::string> loaded_icon_refs;
+            std::map<std::filesystem::path, std::shared_ptr<auroreengine::texture>> icon_by_path;
+            std::map<std::filesystem::path, std::shared_ptr<auroreengine::texture>> glass_by_path;
             for(const auto& [node_id, node] : settings_catalog->nodes) {
                 (void)node_id;
                 if(node.icon_ref.empty() || !loaded_icon_refs.insert(node.icon_ref).second) {
                     continue;
                 }
-                auto texture = std::make_unique<auroreengine::texture>(device, allocator);
                 const auto path = config::CONFIG.resolve_icon(resolve_compat_icon_ref(asset_directory, node.icon_ref)
                     .value_or(asset_directory / "icons/icon_category_settings.png"));
                 try {
-                    loader.loadTexture(texture.get(), path);
-                    std::unique_ptr<auroreengine::texture> glass_texture;
+                    auto& shared_tex = icon_by_path[path];
+                    if(!shared_tex) {
+                        shared_tex = std::make_shared<auroreengine::texture>(loader.make_texture());
+                        loader.loadTexture(shared_tex.get(), path);
+                    }
+                    std::shared_ptr<auroreengine::texture> glass_texture;
                     if(const auto normal_map = menu::xmb_web_normal_map_for_icon(path)) {
-                        glass_texture = std::make_unique<auroreengine::texture>(device,allocator,vk::ImageUsageFlagBits::eSampled,vk::Format::eR8G8B8A8Unorm);
-                        loader.loadTexture(glass_texture.get(), *normal_map);
+                        auto& shared_glass = glass_by_path[*normal_map];
+                        if(!shared_glass) {
+                            shared_glass = std::make_shared<auroreengine::texture>(loader.make_texture(auroreengine::texture_encoding::linear));
+                            loader.loadTexture(shared_glass.get(), *normal_map);
+                        }
+                        glass_texture = shared_glass;
                     }
                     settings_icon_textures.push_back({
                         .semantic_id = node.icon_ref,
-                        .texture = std::move(texture),
+                        .texture = shared_tex,
                         .glass_texture = std::move(glass_texture),
                     });
                 } catch(const std::exception& error) {
@@ -1613,6 +1632,11 @@ void main_menu::select(int index) {
     selected = index;
 
     menus[last_selected]->on_close();
+    if(selected < 0) selected = 0;
+    if(!menus.empty() && static_cast<std::size_t>(selected) >= menus.size()) {
+        selected = static_cast<int>(menus.size() - 1);
+        last_selected = selected;
+    }
     menus[selected]->on_open();
 
     last_selected_menu_item = menus[selected]->get_selected_submenu();
@@ -1717,7 +1741,6 @@ void main_menu::render(auroreengine::gui_renderer& renderer) {
         for(const auto& [id,node]:settings_catalog->nodes)if(node.action_id.starts_with("desktop."))settings_value_labels[id]=desktop_settings::display_value(node.action_id.substr(8),xmb);
     }
     render_crossbar(renderer, now);
-    if(!in_submenu_now)render_options_hint(renderer, now);
     if(settings_category_active()) {
         render_settings_scene(renderer, now);
     }
@@ -1727,7 +1750,12 @@ void main_menu::render(auroreengine::gui_renderer& renderer) {
     menus[selected]->get_button_actions(buttons);
     if((in_submenu_now&&current_submenu)||outgoing_media)render_submenu(renderer,now);
     if(in_submenu_now&&current_submenu)current_submenu->get_button_actions(buttons);
-    if(in_submenu_now) {
+    const bool has_submenu_options = in_submenu_now && std::ranges::any_of(buttons, [](const auto& b) { return b.first == action::options; });
+    if(has_submenu_options) {
+        std::erase_if(buttons, [](const auto& b) { return b.first == action::options; });
+    }
+    render_options_hint(renderer, now);
+    if(in_submenu_now && !buttons.empty()) {
         xmb->render_controller_buttons(renderer, 0.5f, 0.962f, buttons);
     }
 }
@@ -1796,8 +1824,24 @@ void main_menu::render_settings_scene(auroreengine::gui_renderer& renderer, time
 // right edge x~1814, y 954..995, a lighter top line and a soft shadow under
 // it; the glyph sits ~22 px in and the label ends ~19 px from the edge.
 void main_menu::render_options_hint(auroreengine::gui_renderer& renderer, time_point now) {
-    const auto* users = dynamic_cast<const menu::users_menu*>(menus[selected].get());
-    if(users == nullptr || !users->is_signed_in_user(users->get_selected_submenu()) || xmb->has_choice_overlay())
+    if(xmb->has_choice_overlay())
+        return;
+    bool show = false;
+    if(in_submenu && current_submenu) {
+        std::vector<std::pair<action, std::string>> sub_buttons{};
+        current_submenu->get_button_actions(sub_buttons);
+        show = std::ranges::any_of(sub_buttons, [](const auto& b) { return b.first == action::options; });
+    } else if(!in_submenu) {
+        const auto* users = dynamic_cast<const menu::users_menu*>(menus[selected].get());
+        if(users != nullptr && users->is_signed_in_user(users->get_selected_submenu())) {
+            show = true;
+        } else if(!settings_category_active()) {
+            std::vector<std::pair<action, std::string>> top_buttons{};
+            menus[selected]->get_button_actions(top_buttons);
+            show = std::ranges::any_of(top_buttons, [](const auto& b) { return b.first == action::options; });
+        }
+    }
+    if(!show)
         return;
     const float alpha = 1.0F - static_cast<float>(options_panel_amount(now));
     if(alpha <= 0.0F)
@@ -2035,7 +2079,7 @@ std::unique_ptr<main_menu::media_scene_state> main_menu::capture_media_scene(men
         node.kind=dynamic_cast<const menu::menu*>(&entry)?openxmb::xmb::NodeKind::menu:openxmb::xmb::NodeKind::media;
         presentation.strings[node.label_key]=entry.get_name();presentation.strings[node.description_key]=entry.get_description();
         root.children.push_back(node.id);const auto id=node.id;presentation.nodes.emplace(id,std::move(node));
-        const auto& stored=presentation.nodes.at(id);state->icons.push_back({stored.icon_ref,&entry.get_icon(),entry.get_glass_icon()});
+        const auto& stored=presentation.nodes.at(id);state->icons.push_back({stored.icon_ref,&entry.get_icon(),entry.get_glass_icon(),entry.preserve_icon_colour(),entry.get_badge_icon()});
     }
     presentation.nodes.emplace("category.settings.media",std::move(root));
     const openxmb::xmb::NavigationRoute route{openxmb::xmb::NavigationLayer::nested_menu,"category.settings.media",selected_item-first};

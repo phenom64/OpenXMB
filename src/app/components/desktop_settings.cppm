@@ -6,6 +6,7 @@ module;
 #include "../input_bindings.hpp"
 #include "desktop_settings_catalog.hpp"
 #include "openxmb/music/player.hpp"
+#include "openxmb/desktop/api_secrets.hpp"
 #include "openxmb/desktop/http.hpp"
 #include "openxmb/desktop/library.hpp"
 #include "openxmb/desktop/runners.hpp"
@@ -23,6 +24,7 @@ extern "C" {
 }
 #include <nlohmann/json.hpp>
 #include "openxmb/integrations/desktop.hpp"
+#include "openxmb/integrations/system_controls.hpp"
 #include <SDL2/SDL.h>
 #undef main
 #include <algorithm>
@@ -47,15 +49,17 @@ extern "C" {
 export module openxmb.app:desktop_settings;
 import i18n;
 import auroreengine;
-import vulkan_hpp;
 import openxmb.config;
 import :component;
 import :main;
 import :choice_overlay;
 import :date_time_settings;
+import :info_table_overlay;
 import :message_overlay;
 import :passcode_entry;
+import :system_control_overlays;
 import :text_entry;
+import :wizard_overlay;
 import :xmb_presentation;
 
 namespace app {
@@ -227,9 +231,9 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     }
     if(key=="language") return c.language;
     if(key=="text.scale") return std::to_string(c.textScale).substr(0,3);
-    if(key=="vsync") return c.preferredPresentMode==vk::PresentModeKHR::eFifoRelaxed?"On":"Off";
+    if(key=="vsync") return c.vsync?"On":"Off";
     if(key=="fps") return c.maxFPS>10000?"Unlimited":std::to_string(static_cast<int>(c.maxFPS));
-    if(key=="samples") return std::to_string(static_cast<int>(c.sampleCount));
+    if(key=="samples") return std::to_string(c.sampleCount);
     if(key=="glass") return c.iconGlassRefraction?"On":"Off";
     if(key=="theme.icon.style") return c.iconStyle;
     if(key=="theme.font") return c.fontPath.string();
@@ -298,7 +302,15 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     }
     if(key=="games.launch") return "Minimise";
     if(key=="artwork.steamgriddb.automatic") return "On";
+    if(key=="artwork.steamgriddb.key") {
+        const auto env_name = c.preference("artwork.steamgriddb.key_env", "STEAMGRIDDB_API_KEY");
+        if(openxmb::desktop::is_valid_env_var_name(env_name)) {
+            if(const char* env_val = std::getenv(env_name.c_str()); env_val && *env_val) return "Set via Env";
+        }
+        return openxmb::desktop::load_api_secret("steamgriddb").empty() ? "Not Set" : "Saved";
+    }
     if(key=="artwork.steamgriddb.key_env") return "STEAMGRIDDB_API_KEY";
+    if(key.starts_with("kiosk.show.")) return "On";
     if(key=="social.notifications") return "All";
     if(key=="social.notifications.in_game"||key=="social.discord.presence") return "On";
     if(key=="social.steam.key_env") return "STEAM_WEB_API_KEY";
@@ -334,6 +346,14 @@ export std::string value(const std::string& key,shell* host=nullptr) {
 }
 export std::string display_value(const std::string& key,shell* host=nullptr) {
     const auto raw=value(key,host);
+    if(key=="artwork.steamgriddb.key_env") {
+        const bool resolved = !openxmb::desktop::resolve_api_key("steamgriddb", raw).empty();
+        return raw + (resolved ? " (Set)" : " (Not Set)");
+    }
+    if(key=="social.steam.key_env") {
+        const char* env_val=!raw.empty()?std::getenv(raw.c_str()):nullptr;
+        return raw + (env_val&&*env_val ? " (Set)" : " (Not Set)");
+    }
     return key=="language" ? openxmb::localization::shell_locale::language_label(raw) :
         openxmb::localization::shell_locale::translate(raw);
 }
@@ -382,15 +402,26 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
     }
     if(key=="browser.homepage") {const auto checked=openxmb::integrations::validate_browser_url(selected);if(!checked){show_error(shell,checked.message);return;}}
     if(key=="system.name") SDL_SetWindowTitle(window->win.get(),selected.c_str());
+    if(key=="display.brightness") {
+        try {
+            const float lvl = std::clamp(std::stof(selected) / 1.2F, 0.1F, 1.0F);
+            static_cast<void>(openxmb::integrations::set_display_brightness(lvl));
+        } catch(...) {}
+    }
+    if(key=="audio.master") {
+        try {
+            const float vol = std::clamp(std::stof(selected) / 100.0F, 0.0F, 1.0F);
+            static_cast<void>(openxmb::integrations::set_system_master_volume(vol));
+        } catch(...) {}
+    }
     if(key=="language") {c.setLanguage(selected);c.save_config();return;}
     if(key=="text.scale") {c.textScale=std::stod(selected);shell->reload_fonts();}
     else if(key=="vsync") c.setVSync(selected=="On");
     else if(key=="fps") {c.setMaxFPS(selected=="Unlimited"?0:std::stod(selected));window->config.fpsLimit=selected=="Unlimited"?0:std::stod(selected);}
     else if(key=="samples") {
-        const auto samples=static_cast<vk::SampleCountFlagBits>(std::stoi(selected));
-        const auto supported=window->physicalDevice.getProperties().limits.framebufferColorSampleCounts;
-        if(!(supported&samples)) {show_error(shell,"This sample count is unavailable on the active GPU.");return;}
-        c.setSampleCount(samples);shell->request_swapchain_rebuild(samples);
+        const auto samples=auroreengine::rhi::sample_count_from_int(std::stoi(selected));
+        if(!window->supports_sample_count(samples)) {show_error(shell,"This sample count is unavailable on the active GPU.");return;}
+        c.setSampleCount(static_cast<int>(samples));shell->request_swapchain_rebuild(samples);
     }
     else if(key=="theme.icon.style") c.setIconStyle(selected);
     else if(key=="theme.icon.color") c.setIconColor(selected);
@@ -440,7 +471,26 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
     }
     if(key=="youtube.executable" && !selected.empty() && !std::filesystem::is_regular_file(std::filesystem::u8path(selected)) && !std::filesystem::is_directory(std::filesystem::u8path(selected))) {show_error(shell,"Choose an installed executable or application bundle, or leave empty for automatic discovery.");return;}
     if(key=="audio.device"&&!shell->set_audio_device(selected=="System Default"?std::string{}:selected)) {show_error(shell,openxmb::music::service().snapshot().error);return;}
+    if(key=="artwork.steamgriddb.key") {
+        if(!openxmb::desktop::save_api_secret("steamgriddb", selected)) {
+            show_error(shell, "Could not save the SteamGridDB API key.");
+            return;
+        }
+        show_error(shell, selected.empty()
+            ? "Saved SteamGridDB API key cleared."
+            : "SteamGridDB API key saved. Automatic and manual artwork lookups are now active.");
+        return;
+    }
+    if(key=="artwork.steamgriddb.key_env" && openxmb::desktop::looks_like_api_key(selected)) {
+        if(!openxmb::desktop::save_api_secret("steamgriddb", selected)) {
+            show_error(shell, "Could not save the SteamGridDB API key.");
+            return;
+        }
+        show_error(shell, "Detected an API key and saved it securely. SteamGridDB artwork lookup is now active.");
+        return;
+    }
     c.preferences[key]=selected;c.save_config();
+    if(key.starts_with("kiosk.show.")) shell->queue_menu_reload();
     if(key=="theme.sounds")shell->reload_theme_sounds();
     if(key=="audio.trophy.mode"||key=="audio.trophy.file")shell->reload_trophy_sound();
     if(key=="audio.soundscape")shell->reload_theme_sounds();
@@ -471,6 +521,7 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
             options.rpcs3_executable=std::filesystem::u8path(config::CONFIG.preference("runner.rpcs3.path"));
             options.pcsx2_executable=std::filesystem::u8path(config::CONFIG.preference("runner.pcsx2.path"));
             options.duckstation_executable=std::filesystem::u8path(config::CONFIG.preference("runner.duckstation.path"));
+            options.ppsspp_executable=std::filesystem::u8path(config::CONFIG.preference("runner.ppsspp.path"));
             const auto count=library.scan_games(options);
             shell->queue_menu_reload();
             show_error(shell,"Added "+std::to_string(count)+" games to the library.");
@@ -496,6 +547,13 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
     }
     if(key=="games.emulation") {shell->open_panel("emulation");return;}
     if(key=="games.runners") {shell->open_panel("runners");return;}
+    if(key=="artwork.steamgriddb.key") {
+        shell->emplace_overlay<text_entry_overlay>("SteamGridDB API Key (leave blank to clear)", "", [shell](std::string text){
+            try { apply(shell, "artwork.steamgriddb.key", text); }
+            catch(const std::exception& e) { show_error(shell, e.what()); }
+        });
+        return;
+    }
     if(key=="system.custom_sections") {shell->open_panel("custom");return;}
     if(key=="games.guide.takeover") {
         const auto st = openxmb::integrations::inspect_guide_takeover();
@@ -537,11 +595,108 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
         return;
     }
     if(key=="accessory.bluetooth") {
-#ifdef _WIN32
-        ShellExecuteW(nullptr, L"open", L"ms-settings:bluetooth", nullptr, nullptr, SW_SHOWNORMAL);
-#else
-        show_error(shell, "Open your operating system's Bluetooth settings to pair wireless controllers.");
-#endif
+        shell->emplace_overlay<bluetooth_devices_overlay>();
+        return;
+    }
+    if(key=="accessory.audio_device") {
+        shell->emplace_overlay<audio_device_overlay>();
+        return;
+    }
+    if(key=="audio.output_wizard") {
+        std::vector<wizard_overlay::Step> steps;
+        {
+            wizard_overlay::Step s;
+            s.kind = wizard_overlay::StepKind::choice;
+            s.prompt = "Select the connector on the TV or AV amplifier (receiver).";
+            s.bottom_hint = "Turn on the power of the connected device.";
+            s.choices = {
+                {"HDMI", "Turn on the power of the connected HDMI display or receiver.", "hdmi"},
+                {"Optical Digital", "Use digital optical S/PDIF output to an AV receiver.", "optical"},
+                {"Audio Input Connector / SCART / AV MULTI", "Use standard analog stereo speakers or headphones.", "analog"},
+            };
+            steps.push_back(std::move(s));
+        }
+        {
+            wizard_overlay::Step s;
+            s.kind = wizard_overlay::StepKind::choice;
+            s.prompt = "Select the method for setting the output format.";
+            s.choices = {
+                {"Automatic", "Automatically match the channels supported by the selected output device."},
+                {"Manual", "Manually select supported PCM and surround audio formats."},
+            };
+            s.on_advance = [](std::size_t, wizard_overlay::Step& self, std::vector<wizard_overlay::Step>& all) {
+                const bool automatic = (self.selected == 0);
+                if(all.size() >= 4) {
+                    const std::string conn = all[0].selected == 0 ? "HDMI"
+                                           : all[0].selected == 1 ? "Optical Digital" : "Analog Stereo";
+                    all[3].summary_rows.clear();
+                    all[3].summary_rows.push_back({"Connector Type", conn});
+                    if(automatic) {
+                        all[3].summary_rows.push_back({"Output Format", "Automatic (System Default)"});
+                        all[3].summary_rows.push_back({"", "Linear PCM 2 Ch. 44.1 kHz"});
+                        all[3].summary_rows.push_back({"", "Linear PCM 2 Ch. 48 kHz"});
+                    }
+                }
+                return true;
+            };
+            steps.push_back(std::move(s));
+        }
+        {
+            wizard_overlay::Step s;
+            s.kind = wizard_overlay::StepKind::checklist;
+            s.prompt = "Select an output format supported by the TV or AV amplifier (receiver) in use.";
+            s.checks = {
+                {"Dolby Digital 5.1 Ch.", false, false},
+                {"Dolby Digital Plus", false, false},
+                {"Dolby TrueHD", false, false},
+                {"DTS 5.1 Ch.", false, false},
+                {"Linear PCM 2 Ch. 44.1 kHz", true, true},
+                {"Linear PCM 2 Ch. 48 kHz", true, true},
+                {"Linear PCM 2 Ch. 96 kHz", true, false},
+                {"Linear PCM 5.1 Ch. 48 kHz", false, false},
+                {"Linear PCM 5.1 Ch. 96 kHz", false, false},
+                {"Linear PCM 7.1 Ch. 48 kHz", false, false},
+                {"Linear PCM 7.1 Ch. 96 kHz", false, false},
+            };
+            s.on_advance = [](std::size_t, wizard_overlay::Step& self, std::vector<wizard_overlay::Step>& all) {
+                if(all.size() >= 4) {
+                    const std::string conn = all[0].selected == 0 ? "HDMI"
+                                           : all[0].selected == 1 ? "Optical Digital" : "Analog Stereo";
+                    all[3].summary_rows.clear();
+                    all[3].summary_rows.push_back({"Connector Type", conn});
+                    bool first = true;
+                    for(const auto& item : self.checks) {
+                        if(!item.checked) continue;
+                        all[3].summary_rows.push_back({first ? "Output Format" : "", item.label});
+                        first = false;
+                    }
+                }
+                return true;
+            };
+            steps.push_back(std::move(s));
+        }
+        {
+            wizard_overlay::Step s;
+            s.kind = wizard_overlay::StepKind::summary;
+            s.prompt = "Press the Enter button to save settings.";
+            steps.push_back(std::move(s));
+        }
+        shell->emplace_overlay<wizard_overlay>("Audio Output Settings", std::move(steps),
+            [shell](const std::vector<wizard_overlay::Step>& done) {
+                if(done.size() < 3) return;
+                const bool automatic = (done[1].selected == 0);
+                std::string channels = "Automatic";
+                if(!automatic) {
+                    bool has_71 = false, has_51 = false;
+                    for(const auto& c : done[2].checks) {
+                        if(!c.checked) continue;
+                        if(c.label.find("7.1") != std::string::npos) has_71 = true;
+                        if(c.label.find("5.1") != std::string::npos) has_51 = true;
+                    }
+                    channels = has_71 ? "7.1 Surround" : has_51 ? "5.1 Surround" : "Stereo";
+                }
+                apply(shell, "audio.channels", channels);
+            }, "bar_sound");
         return;
     }
     if(key=="printer.default") {
@@ -708,29 +863,50 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
         return;
     }
     if(key=="network.status") {
-        std::string host_name = "Unknown";
-#ifdef _WIN32
-        wchar_t buf[256]{}; DWORD len = 256;
-        if(GetComputerNameW(buf, &len)) host_name = narrow_wide(buf);
-#endif
-        const std::string text = "Computer Name: " + host_name +
-                                 "\nBrowser Homepage: " + value("browser.homepage", shell) +
-                                 "\nSearch Engine: " + value("browser.search", shell) +
-                                 "\nUse Internet Connection Test to verify live connectivity and latency.";
-        shell->emplace_overlay<message_overlay>("Connection Status List", text, std::vector<std::string>{"OK"});
+        auto* tbl = shell->emplace_overlay<info_table_overlay>("Settings and Connection Status List", std::vector<info_table_overlay::Row>{}, "bar_network");
+        tbl->start_async("Reading network settings...", [](auto publish) {
+            const auto st = openxmb::integrations::query_network_status();
+            std::vector<info_table_overlay::Row> rows{
+                {"Internet Connection", st.connected ? "Enabled" : "Disabled"},
+                {"Connection Method", st.connection_method},
+            };
+            if(st.is_wireless) {
+                rows.push_back({"SSID", st.ssid.empty() ? "-" : st.ssid});
+                rows.push_back({"Signal Strength", st.signal_percent >= 0 ? (std::to_string(st.signal_percent) + "%") : "-"});
+            }
+            if(!st.interface_name.empty()) rows.push_back({"Adapter", st.interface_name});
+            rows.push_back({"Speed and Duplex", st.speed_duplex});
+            rows.push_back({"Address Settings", st.address_mode});
+            rows.push_back({"IP Address", st.ip_address});
+            rows.push_back({"Subnet Mask", st.subnet_mask});
+            rows.push_back({"Default Router", st.default_router});
+            rows.push_back({"Primary DNS", st.primary_dns});
+            rows.push_back({"Secondary DNS", st.secondary_dns});
+            rows.push_back({"MAC Address", st.mac_address});
+            rows.push_back({"MTU", st.mtu});
+            rows.push_back({"Proxy Server", st.proxy_server});
+            publish(std::move(rows), true);
+        });
+        return;
+    }
+    if(key=="network.wifi") {
+        shell->emplace_overlay<wifi_setup_overlay>();
         return;
     }
     if(key=="network.test") {
-        const auto t0 = std::chrono::steady_clock::now();
-        openxmb::desktop::HttpRequest req;
-        req.url = "https://www.msftconnecttest.com/connecttest.txt";
-        req.timeout_seconds = 5;
-        const auto resp = openxmb::desktop::http_get(req);
-        const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
-        const std::string text = resp.success
-            ? ("Obtain IP Address: Succeeded\nInternet Connection: Succeeded\nResponse Latency: " + std::to_string(ms) + " ms")
-            : ("Obtain IP Address: Checked\nInternet Connection: Failed\nDetail: " + (resp.error.empty() ? "No response" : resp.error));
-        shell->emplace_overlay<message_overlay>("Internet Connection Test", text, std::vector<std::string>{"OK"});
+        auto* tbl = shell->emplace_overlay<info_table_overlay>("Internet Connection Test", std::vector<info_table_overlay::Row>{}, "bar_network");
+        tbl->start_async("Please wait...", [](auto publish) {
+            const auto final_res = openxmb::integrations::run_internet_connection_test(
+                [&publish](const openxmb::integrations::ConnectionTestResult& partial) {
+                    std::vector<info_table_overlay::Row> rows;
+                    for(const auto& s : partial.rows) rows.push_back({s.label, s.value});
+                    publish(std::move(rows), false);
+                });
+            std::vector<info_table_overlay::Row> rows;
+            for(const auto& s : final_res.rows) rows.push_back({s.label, s.value});
+            if(!final_res.error_detail.empty()) rows.push_back({"Detail", final_res.error_detail});
+            publish(std::move(rows), true);
+        });
         return;
     }
     if(key=="cache.clear") {shell->emplace_overlay<message_overlay>("Clear Thumbnail Cache?","Generated thumbnails will be recreated when needed. Original media is preserved.",std::vector<std::string>{"No","Yes"},[shell](unsigned i){if(i) {const auto root=openxmb::integrations::user_data_directory()/"thumbnails";std::error_code error;std::filesystem::remove_all(root,error);if(error)show_error(shell,error.message());}});return;}

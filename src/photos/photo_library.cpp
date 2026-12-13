@@ -325,6 +325,12 @@ Metadata metadata(const std::filesystem::path& path) {
     auto image=loaded_surface(path);
     return image_metadata(path,image->w,image->h);
 }
+std::optional<Bitmap> decode_scaled(std::span<const std::uint8_t> bytes, int maximum_edge) {
+    auto scaled = detail::decode_scaled(bytes, maximum_edge, pixel_limit());
+    if(scaled.too_large) return std::nullopt;
+    return std::move(scaled.image);
+}
+
 LoadedPhoto load_photo(const std::filesystem::path& path,int maximum_edge) {
     {
         const auto bytes = read_source(path);

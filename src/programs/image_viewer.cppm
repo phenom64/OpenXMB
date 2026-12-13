@@ -43,7 +43,6 @@ export module openxmb.app:image_viewer;
 import auroreengine;
 import glm;
 import sdl2;
-import vulkan_hpp;
 import openxmb.config;
 import openxmb.utils;
 import :component;
@@ -113,7 +112,7 @@ public:
                         selected_index = found == images.end() ? 0 : static_cast<std::size_t>(found-images.begin());
                     }
                     auto pixels = std::make_shared<photo::Bitmap>(std::move(loaded.image));
-                    incoming = std::make_shared<auroreengine::texture>(loader->getDevice(), loader->getAllocator(), pixels->width, pixels->height);
+                    incoming = std::make_shared<auroreengine::texture>(loader->make_texture(pixels->width, pixels->height));
                     upload_generation=generation;
                     upload = loader->loadTexture(incoming.get(), auroreengine::LoaderFunction{
                         [pixels](std::uint8_t* destination, std::size_t capacity) {

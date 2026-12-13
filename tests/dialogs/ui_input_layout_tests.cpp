@@ -69,8 +69,18 @@ void keyboard_interaction_regressions() {
     check(typing.caps,"physical Caps Lock toggles only on the first keydown");
     typing.event(input::Command::none,{},57);typing.event(input::Command::none,6);
     check(typing.value=="aBC","physical Caps Lock applies to letter input");
+    typing.event(input::Command::none,{},6);
     typing.event(input::Command::none,224);typing.event(input::Command::none,7);
     check(typing.value=="aBC","Ctrl shortcuts do not insert printable characters");
+    check(typing.event(input::Command::none,6)==input::Outcome::copy && typing.value=="aBC","Ctrl+C triggers copy without inserting c");
+    check(typing.event(input::Command::none,6)==input::Outcome::handled,"held Ctrl+C does not repeat copy");
+    typing.event(input::Command::none,{},6);
+    check(typing.event(input::Command::none,25)==input::Outcome::paste && typing.value=="aBC","Ctrl+V triggers paste without inserting v");
+    check(typing.event(input::Command::none,25)==input::Outcome::handled,"held Ctrl+V does not repeat paste");
+    typing.event(input::Command::none,{},25);typing.event(input::Command::none,{},224);
+    typing.event(input::Command::none,227);
+    check(typing.event(input::Command::none,25)==input::Outcome::paste && typing.value=="aBC","Cmd+V triggers paste without inserting v");
+    typing.event(input::Command::none,{},25);typing.event(input::Command::none,{},227);
     typing.cancel_holds();
     check(!typing.left_shift && !typing.right_shift && !typing.pressed(2,0),"blur cancels modifiers and feedback");
 

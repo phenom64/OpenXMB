@@ -50,7 +50,7 @@
 #endif
 
 #ifndef OPENXMB_VERSION_STRING
-#define OPENXMB_VERSION_STRING "0.4.1-beta.4.1"
+#define OPENXMB_VERSION_STRING "0.4.2-beta.4.2"
 #endif
 
 namespace openxmb::desktop::updater {

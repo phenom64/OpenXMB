@@ -38,71 +38,50 @@ export module openxmb.render:procedural_wave_renderer;
 import auroreengine;
 import :shaders;
 import glm;
-import vulkan_hpp;
-import vma;
 
 namespace render {
 
 export class procedural_wave_renderer {
 public:
-    procedural_wave_renderer(vk::Device device, vma::Allocator allocator, vk::Extent2D extent)
-        : device_(device), allocator_(allocator), extent_(extent) {}
+    explicit procedural_wave_renderer(auroreengine::rhi::Device& device) : device_(&device) {}
 
-    void preload(const std::vector<vk::RenderPass>& renderPasses,
-                 vk::SampleCountFlagBits sampleCount, vk::PipelineCache cache={}) {
-        const vk::DescriptorSetLayoutBinding binding(0,vk::DescriptorType::eStorageBuffer,1,
-            vk::ShaderStageFlagBits::eVertex|vk::ShaderStageFlagBits::eFragment);
-        descriptorLayout_=device_.createDescriptorSetLayoutUnique(vk::DescriptorSetLayoutCreateInfo({},binding));
-        const vk::PushConstantRange range(vk::ShaderStageFlagBits::eVertex|vk::ShaderStageFlagBits::eFragment,0,sizeof(Push));
-        pipelineLayout_=device_.createPipelineLayoutUnique(vk::PipelineLayoutCreateInfo({},descriptorLayout_.get(),range));
+    void preload(std::span<const auroreengine::rhi::PassRef> passes) {
+        namespace rhi=auroreengine::rhi;
+        if(!wavePipeline_) {
+            rhi::PipelineDesc desc{
+                .vertex=shaders::procedural_wave::vert(),
+                .fragment=shaders::procedural_wave::frag(),
+                .bindings={{.binding=0,.type=rhi::BindingType::UniformBuffer}},
+                .push_constant_size=sizeof(Push),
+                .blend=rhi::BlendState::alpha(),
+                .debug_name="Procedural Ribbon",
+            };
+            wavePipeline_=device_->create_pipeline(desc);
+            desc.depth_test=true;desc.depth_write=true;desc.depth_compare=rhi::CompareOp::Less;
+            desc.debug_name="Flow Surface";
+            flowPipeline_=device_->create_pipeline(desc);
+            desc.depth_test=false;desc.depth_write=false;
+            desc.blend.src_color=rhi::BlendFactor::One;desc.blend.dst_color=rhi::BlendFactor::One;
+            desc.debug_name="Procedural Sparkles";
+            particlePipeline_=device_->create_pipeline(std::move(desc));
 
-        auto vertex=shaders::procedural_wave::vert(device_);
-        auto fragment=shaders::procedural_wave::frag(device_);
-        std::array<vk::PipelineShaderStageCreateInfo,2> stages{
-            vk::PipelineShaderStageCreateInfo({},vk::ShaderStageFlagBits::eVertex,vertex.get(),"main"),
-            vk::PipelineShaderStageCreateInfo({},vk::ShaderStageFlagBits::eFragment,fragment.get(),"main")};
-        vk::PipelineVertexInputStateCreateInfo input{};
-        vk::PipelineInputAssemblyStateCreateInfo assembly({},vk::PrimitiveTopology::eTriangleList);
-        vk::Viewport viewport{}; vk::Rect2D scissor{};
-        vk::PipelineViewportStateCreateInfo viewportState({},viewport,scissor);
-        vk::PipelineRasterizationStateCreateInfo raster({},false,false,vk::PolygonMode::eFill,
-            vk::CullModeFlagBits::eNone,vk::FrontFace::eCounterClockwise,false,0,0,0,1);
-        vk::PipelineMultisampleStateCreateInfo samples({},sampleCount);
-        vk::PipelineDepthStencilStateCreateInfo depth({},false,false);
-        vk::PipelineColorBlendAttachmentState blend(true,vk::BlendFactor::eSrcAlpha,
-            vk::BlendFactor::eOneMinusSrcAlpha,vk::BlendOp::eAdd,vk::BlendFactor::eOne,
-            vk::BlendFactor::eOneMinusSrcAlpha,vk::BlendOp::eAdd);
-        blend.colorWriteMask=vk::ColorComponentFlagBits::eR|vk::ColorComponentFlagBits::eG|
-            vk::ColorComponentFlagBits::eB|vk::ColorComponentFlagBits::eA;
-        vk::PipelineColorBlendStateCreateInfo color({},false,vk::LogicOp::eClear,blend);
-        const std::array<vk::DynamicState,2> states{vk::DynamicState::eViewport,vk::DynamicState::eScissor};
-        vk::PipelineDynamicStateCreateInfo dynamic({},states);
-        vk::GraphicsPipelineCreateInfo pipeline({},stages,&input,&assembly,nullptr,&viewportState,
-            &raster,&samples,&depth,&color,&dynamic,pipelineLayout_.get());
-        wavePipelines_=auroreengine::createPipelines(device_,cache,pipeline,renderPasses,"Procedural Ribbon");
-        depth.depthTestEnable=true;depth.depthWriteEnable=true;depth.depthCompareOp=vk::CompareOp::eLess;
-        flowPipelines_=auroreengine::createPipelines(device_,cache,pipeline,renderPasses,"Flow Surface");
-        depth.depthTestEnable=false;depth.depthWriteEnable=false;
-        blend.srcColorBlendFactor=vk::BlendFactor::eOne;
-        blend.dstColorBlendFactor=vk::BlendFactor::eOne;
-        color.setAttachments(blend);
-        particlePipelines_=auroreengine::createPipelines(device_,cache,pipeline,renderPasses,"Procedural Sparkles");
-
-        constexpr auto columns=openxmb::xmb::kProceduralWaveMeshColumns,rows=openxmb::xmb::kProceduralWaveMeshRows;
-        static_assert(columns*rows<=65536);
-        std::vector<std::uint16_t> indices;
-        indices.reserve((columns-1)*(rows-1)*6);
-        for(std::uint32_t row=0;row+1<rows;++row) for(std::uint32_t col=0;col+1<columns;++col) {
-            const auto a=static_cast<std::uint16_t>(row*columns+col);
-            const auto b=static_cast<std::uint16_t>(a+1),c=static_cast<std::uint16_t>(a+columns),d=static_cast<std::uint16_t>(c+1);
-            indices.insert(indices.end(),{a,b,d,a,d,c});
+            constexpr auto columns=openxmb::xmb::kProceduralWaveMeshColumns,rows=openxmb::xmb::kProceduralWaveMeshRows;
+            static_assert(columns*rows<=65536);
+            std::vector<std::uint16_t> indices;
+            indices.reserve((columns-1)*(rows-1)*6);
+            for(std::uint32_t row=0;row+1<rows;++row) for(std::uint32_t col=0;col+1<columns;++col) {
+                const auto a=static_cast<std::uint16_t>(row*columns+col);
+                const auto b=static_cast<std::uint16_t>(a+1),c=static_cast<std::uint16_t>(a+columns),d=static_cast<std::uint16_t>(c+1);
+                indices.insert(indices.end(),{a,b,d,a,d,c});
+            }
+            indexCount_=static_cast<std::uint32_t>(indices.size());
+            indexBuffer_=device_->create_buffer(indices.size()*sizeof(indices[0]),rhi::BufferUsage::Index,
+                rhi::MemoryHint::CpuToGpuMapped,"Procedural Ribbon Indices");
+            indexBuffer_.write(0,indices.data(),indices.size()*sizeof(indices[0]));
         }
-        indexCount_=static_cast<std::uint32_t>(indices.size());
-        std::tie(indexBuffer_,indexAllocation_)=allocator_.createBufferUnique(
-            vk::BufferCreateInfo({},indices.size()*sizeof(indices[0]),vk::BufferUsageFlagBits::eIndexBuffer),
-            vma::AllocationCreateInfo({},vma::MemoryUsage::eCpuToGpu));
-        allocator_.copyMemoryToAllocation(indices.data(),indexAllocation_.get(),0,indices.size()*sizeof(indices[0]));
-        allocator_.flushAllocation(indexAllocation_.get(),0,indices.size()*sizeof(indices[0]));
+        wavePipeline_.prepare(passes);
+        flowPipeline_.prepare(passes);
+        particlePipeline_.prepare(passes);
     }
 
     // The 6 MiB Flow surface grid is only built once the Flow visualiser is
@@ -117,31 +96,9 @@ public:
             flow_indices.insert(flow_indices.end(),{a,b,d,a,d,c});
         }
         flowIndexCount_=static_cast<std::uint32_t>(flow_indices.size());
-        std::tie(flowIndexBuffer_,flowIndexAllocation_)=allocator_.createBufferUnique(vk::BufferCreateInfo({},flow_indices.size()*sizeof(flow_indices[0]),vk::BufferUsageFlagBits::eIndexBuffer),vma::AllocationCreateInfo({},vma::MemoryUsage::eCpuToGpu));
-        allocator_.copyMemoryToAllocation(flow_indices.data(),flowIndexAllocation_.get(),0,flow_indices.size()*sizeof(flow_indices[0]));
-        allocator_.flushAllocation(flowIndexAllocation_.get(),0,flow_indices.size()*sizeof(flow_indices[0]));
-    }
-
-    void prepare(int imageCount) {
-        frames_.clear();
-        descriptorPool_.reset();
-        if(imageCount<=0 || !descriptorLayout_) return;
-        const auto count=static_cast<std::uint32_t>(imageCount);
-        const vk::DescriptorPoolSize size(vk::DescriptorType::eStorageBuffer,count);
-        descriptorPool_=device_.createDescriptorPoolUnique(vk::DescriptorPoolCreateInfo({},count,size));
-        const std::vector<vk::DescriptorSetLayout> layouts(count,descriptorLayout_.get());
-        const auto sets=device_.allocateDescriptorSets(vk::DescriptorSetAllocateInfo(descriptorPool_.get(),layouts));
-        frames_.resize(count);
-        for(std::size_t i=0;i<count;++i) {
-            auto& frame=frames_[i];
-            frame.set=sets[i];
-            std::tie(frame.buffer,frame.allocation)=allocator_.createBufferUnique(
-                vk::BufferCreateInfo({},sizeof(openxmb::xmb::ProceduralWaveFrame),vk::BufferUsageFlagBits::eStorageBuffer),
-                vma::AllocationCreateInfo({},vma::MemoryUsage::eCpuToGpu));
-            const vk::DescriptorBufferInfo info(frame.buffer.get(),0,sizeof(openxmb::xmb::ProceduralWaveFrame));
-            const vk::WriteDescriptorSet write(frame.set,0,0,vk::DescriptorType::eStorageBuffer,{},info);
-            device_.updateDescriptorSets(write,{});
-        }
+        flowIndexBuffer_=device_->create_buffer(flow_indices.size()*sizeof(flow_indices[0]),
+            auroreengine::rhi::BufferUsage::Index,auroreengine::rhi::MemoryHint::CpuToGpuMapped,"Flow Surface Indices");
+        flowIndexBuffer_.write(0,flow_indices.data(),flow_indices.size()*sizeof(flow_indices[0]));
     }
 
     void finish(int) noexcept {}
@@ -196,12 +153,9 @@ public:
     float music_vertical{-0.02F};
     float visualizer_time{-1};
 
-    void render(vk::CommandBuffer command,int frameIndex,vk::RenderPass renderPass,
-                glm::vec3 tint,float brightness,float seconds) {
-        if(frames_.empty() || frameIndex<0 || extent_.width==0 || extent_.height==0) return;
-        const auto waveIt=wavePipelines_.find(renderPass),particleIt=particlePipelines_.find(renderPass),flowIt=flowPipelines_.find(renderPass);
-        if(waveIt==wavePipelines_.end() || particleIt==particlePipelines_.end() || flowIt==flowPipelines_.end()) return;
-        auto& frame=frames_[static_cast<std::size_t>(frameIndex)%frames_.size()];
+    void render(auroreengine::rhi::CommandList& command,glm::vec3 tint,float brightness,float seconds) {
+        const auto extent_=command.extent();
+        if(!wavePipeline_ || extent_.width==0 || extent_.height==0) return;
         const float blend=music_mix();
         auto settings=waveSettings_;auto particles=particleSettings_;
         const auto toward=[blend](float value,float music){return value+(music-value)*blend;};
@@ -216,12 +170,8 @@ public:
             response_.beat*0.9F+swell_*0.35F;
         sampler_.update(static_cast<double>(seconds)+36.0,settings,particles);
         const auto& data=sampler_.frame();
-        allocator_.copyMemoryToAllocation(&data,frame.allocation.get(),0,sizeof(data));
-        allocator_.flushAllocation(frame.allocation.get(),0,sizeof(data));
-        const vk::Viewport viewport(0,0,static_cast<float>(extent_.width),static_cast<float>(extent_.height),0,1);
-        const vk::Rect2D scissor({0,0},extent_);
-        command.setViewport(0,viewport); command.setScissor(0,scissor);
-        command.bindDescriptorSets(vk::PipelineBindPoint::eGraphics,pipelineLayout_.get(),0,frame.set,{});
+        command.set_viewport_scissor(extent_);
+        command.bind_uniform_data(0,data.settings);
         Push push{glm::vec4(tint,1),glm::vec4(extent_.width,extent_.height,seconds+100.0F,std::max(0.0F,brightness)),
                   glm::vec4(glm::mix(particle_color,glm::vec3(1.0F,238.0F/255,252.0F/255),blend),1),glm::vec4(flow_mode?2.0F:0.0F,motion.x,motion.y,waves_enabled?1.0F:0.0F),glm::vec4(blend,response_.energy,flow_mode?1.0F:0.0F,swell_),glm::vec4(response_.bass,response_.mid,response_.treble,response_.beat),
                   // Outside Flow, the flow slot carries the visualiser's flare.
@@ -234,46 +184,38 @@ public:
             push.camera_motion=glm::vec4(camera.yaw,camera.pitch,camera.roll,camera.heave);
             push.resolution_time_gain.z=100.0F+static_cast<float>(travel);
         }
-        constexpr auto stages=vk::ShaderStageFlagBits::eVertex|vk::ShaderStageFlagBits::eFragment;
+        using auroreengine::rhi::IndexType;
         if(waves_enabled) {
             if(flow_mode) ensure_flow_indices();
-            command.bindPipeline(vk::PipelineBindPoint::eGraphics,waveIt->second.get());
-            command.pushConstants(pipelineLayout_.get(),stages,0,sizeof(push),&push);
+            command.bind_pipeline(wavePipeline_);
+            command.push_constants(push);
             if(flow_mode) {
-                push.mode_motion.x=3;command.pushConstants(pipelineLayout_.get(),stages,0,sizeof(push),&push);command.draw(3,1,0,0);
-                push.mode_motion.x=2;command.pushConstants(pipelineLayout_.get(),stages,0,sizeof(push),&push);
-                command.bindPipeline(vk::PipelineBindPoint::eGraphics,flowIt->second.get());
+                push.mode_motion.x=3;command.push_constants(push);command.draw(3);
+                push.mode_motion.x=2;command.push_constants(push);
+                command.bind_pipeline(flowPipeline_);
             }
-            command.bindIndexBuffer(flow_mode?flowIndexBuffer_.get():indexBuffer_.get(),0,flow_mode?vk::IndexType::eUint32:vk::IndexType::eUint16);
-            command.drawIndexed(flow_mode?flowIndexCount_:indexCount_,1,0,0,0);
+            command.bind_index_buffer(flow_mode?flowIndexBuffer_:indexBuffer_,flow_mode?IndexType::UInt32:IndexType::UInt16);
+            command.draw_indexed(flow_mode?flowIndexCount_:indexCount_);
         }
         if((flow_mode||particles_enabled) && particleSettings_.count>0) {
             push.mode_motion.x=1;
             if(flow_mode)push.mode_motion.w=0;
-            command.bindPipeline(vk::PipelineBindPoint::eGraphics,particleIt->second.get());
-            command.pushConstants(pipelineLayout_.get(),stages,0,sizeof(push),&push);
+            command.bind_pipeline(particlePipeline_);
+            command.push_constants(push);
             // In music mode one extra instance draws the left-end glow.
             const auto glow=!flow_mode&&blend>0.001F?1u:0u;
-            command.draw(6,flow_mode?std::min(particles.count,96u):std::min(particles.count,4096u)+glow,0,0);
+            command.draw(6,flow_mode?std::min(particles.count,96u):std::min(particles.count,4096u)+glow);
         }
     }
 
 private:
     struct Push { glm::vec4 tint,resolution_time_gain,particle_tint,mode_motion,effect,audio,flow,camera_motion; };
     static_assert(sizeof(Push)==128);
-    struct Frame { vma::UniqueBuffer buffer; vma::UniqueAllocation allocation; vk::DescriptorSet set; };
-    vk::Device device_;
-    vma::Allocator allocator_;
-    vk::Extent2D extent_;
-    vk::UniqueDescriptorSetLayout descriptorLayout_;
-    vk::UniquePipelineLayout pipelineLayout_;
-    vk::UniqueDescriptorPool descriptorPool_;
-    auroreengine::UniquePipelineMap wavePipelines_,particlePipelines_,flowPipelines_;
-    std::vector<Frame> frames_;
-    vma::UniqueBuffer indexBuffer_;
-    vma::UniqueAllocation indexAllocation_;
+    auroreengine::rhi::Device* device_;
+    auroreengine::rhi::Pipeline wavePipeline_,particlePipeline_,flowPipeline_;
+    auroreengine::rhi::Buffer indexBuffer_;
     std::uint32_t indexCount_{};
-    vma::UniqueBuffer flowIndexBuffer_;vma::UniqueAllocation flowIndexAllocation_;
+    auroreengine::rhi::Buffer flowIndexBuffer_;
     std::uint32_t flowIndexCount_{};
     openxmb::render_detail::MusicResponse response_;
     std::chrono::steady_clock::time_point response_updated_=std::chrono::steady_clock::now();

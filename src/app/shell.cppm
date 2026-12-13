@@ -36,6 +36,7 @@ module;
 #include <future>
 #include <memory>
 #include <optional>
+#include <initializer_list>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -53,7 +54,6 @@ export module openxmb.app:main;
 
 import openxmb.render;
 import openxmb.utils;
-import openxmb.xmb.captured_wave_renderer;
 import openxmb.xmb.canyon_visualizer;
 import openxmb.xmb.firmware_glass_icon_renderer;
 import openxmb.xmb.firmware_dialog_blur;
@@ -64,7 +64,6 @@ import openxmb.xmb.status_bar_renderer;
 import auroreengine;
 import glm;
 import sdl2;
-import vulkan_hpp;
 
 import :component;
 import :choice_overlay;
@@ -92,8 +91,8 @@ namespace app
             shell(window* window);
             ~shell();
             void preload() override;
-            void prepare(std::vector<vk::Image> swapchainImages, std::vector<vk::ImageView> swapchainViews) override;
-            void render(int frame, vk::Semaphore imageAvailable, vk::Semaphore renderFinished, vk::Fence fence) override;
+            void prepare_frames(std::uint32_t image_count) override;
+            void render_frame(auroreengine::rhi::CommandList& cmd, std::uint32_t frame) override;
             void tick();
             void after_events() override;
             openxmb::xmb::BootSample startup_sample();
@@ -117,7 +116,7 @@ namespace app
             // from anywhere, including tick() and overlays: the change is
             // handed to the engine after this frame's submit, and it rebuilds
             // before acquiring the next image. Headless runs rebuild at once.
-            void request_swapchain_rebuild(std::optional<vk::SampleCountFlagBits> samples = std::nullopt);
+            void request_swapchain_rebuild(std::optional<auroreengine::rhi::SampleCount> samples = std::nullopt);
             // Shows the real Earth behind the interface, turned to `place`
             // and lit as it is at OpenXMB's current time: the background fades
             // to black, then the Earth fades in. nullopt fades back again.
@@ -144,6 +143,7 @@ namespace app
             void show_youtube_information();
             void start_system_update();
             void request_quit();
+            void open_power_overlay();
             void offer_libretro_cores(std::vector<std::string> names,std::string reason);
             void update_libretro_cores();
             void show_game_information(const openxmb::desktop::Game& game);
@@ -207,6 +207,7 @@ namespace app
             }
             std::string get_button_label(action value) const { return button_labels[std::to_underlying(value)]; }
             void render_keycap_fallback(gui_renderer& renderer,float left,float centre,float width,float height,std::string_view label,float font,float alpha);
+            void render_inline_button(gui_renderer& renderer, prompt_button btn, float left_logical, float baseline_logical, float size_logical, float alpha);
             void render_input_instruction(gui_renderer& renderer,std::string_view pattern,float x,float baseline,float size,float alpha);
             void render_controller_buttons(gui_renderer& renderer, float x, float y, std::ranges::range auto buttons) {
                 const float fw=static_cast<float>(renderer.frame_size.width),fh=static_cast<float>(renderer.frame_size.height);
@@ -306,10 +307,7 @@ namespace app
                 // Auto-enable background blur for modal message overlays + play question sound
                 if(const auto* message = dynamic_cast<app::message_overlay*>(ptr); message != nullptr) {
                     set_blur_background(true);
-                    auto* notice = message->is_error() && error_sound ? error_sound.get() : question_sound.get();
-                    if(notice && sdl::mix::PlayChannel(-1, notice, 0) == -1) {
-                        spdlog::debug("PlayChannel(question): {}", sdl::mix::GetError());
-                    }
+                    play_ui_sound(message->is_error() && ui_sounds.has_cue(cue(ui_cue::error)) ? ui_cue::error : ui_cue::question);
                 }
                 return ptr;
             }
@@ -330,10 +328,7 @@ namespace app
 
                 if(const auto* message = dynamic_cast<app::message_overlay*>(ptr); message != nullptr) {
                     set_blur_background(true);
-                    auto* notice = message->is_error() && error_sound ? error_sound.get() : question_sound.get();
-                    if(notice && sdl::mix::PlayChannel(-1, notice, 0) == -1) {
-                        spdlog::debug("PlayChannel(question): {}", sdl::mix::GetError());
-                    }
+                    play_ui_sound(message->is_error() && ui_sounds.has_cue(cue(ui_cue::error)) ? ui_cue::error : ui_cue::question);
                 }
                 return ptr;
             }
@@ -354,11 +349,11 @@ namespace app
                 if(index == overlays.size()-1 && overlays[index]->do_fade_out()) {
                     overlay_fade_direction = transition_direction::out;
                     overlay_fade_time = std::chrono::steady_clock::now();
-                    if(old_overlay) win->waitIdle();
+                    if(old_overlay) win->retire_after_flight(std::move(old_overlay));
                     old_overlay = std::move(overlays[index]);
                 } else {
                     overlay_fade_time = std::chrono::steady_clock::now() - overlay_transition_duration;
-                    win->waitIdle();
+                    win->retire_after_flight(std::move(overlays[index]));
                 }
                 overlays.erase(overlays.begin()+index);
 
@@ -398,8 +393,7 @@ namespace app
                 float mix = 0.0F; // 0 background .. 1 Earth, through black
                 std::chrono::steady_clock::time_point stepped{};
             } globe;
-            std::optional<vk::SampleCountFlagBits> pending_sample_count;
-            friend class blur_layer;
+            std::optional<auroreengine::rhi::SampleCount> pending_sample_count;
 
             // Monotonic timing for input and fades
             using time_point = std::chrono::time_point<std::chrono::steady_clock>;
@@ -409,7 +403,6 @@ namespace app
             bool firmware_background_drawn_ = false;
             std::unique_ptr<image_renderer> image_render;
             std::unique_ptr<simple_renderer> simple_render;
-            std::unique_ptr<render::wave_renderer> wave_render;
             std::unique_ptr<render::procedural_wave_renderer> procedural_wave_render;
             std::unique_ptr<openxmb::xmb::FirmwareGlassIconRenderer> firmware_glass_icon_render;
             std::unique_ptr<openxmb::xmb::FirmwareWaveRenderer> firmware_wave_render;
@@ -419,58 +412,40 @@ namespace app
             openxmb::xmb::FirmwareIconParams glass_scene_icons{};
             std::unique_ptr<openxmb::xmb::MonthlyBackgroundRenderer> monthly_background_render;
             openxmb::xmb::StatusBarRenderer status_bar_render;
+            time_point guide_hold_started_{};
+            bool guide_hold_active_{false};
+            bool guide_hold_triggered_{false};
+            time_point guide_pill_until_{};
+            int guide_pill_port_{1};
+            int guide_pill_bars_{-1};
+            bool guide_pill_charging_{false};
+            time_point power_polled_at_{};
+            bool cached_has_battery_{false};
+            int cached_battery_percent_{-1};
+            bool cached_battery_charging_{false};
             bool monthly_background_failed{};
+            bool monthly_background_ready{};
+            bool procedural_wave_ready{};
             bool firmware_wave_failed{};
             bool gaia_visualizer_failed{};
             bool canyon_visualizer_failed{};
+            bool canyon_visualizer_ready{};
             int visualizer_preset_offset{0};
             float gaia_orbit_yaw{0.0F};
             float gaia_orbit_pitch{0.0F};
+            std::chrono::steady_clock::time_point gaia_last_used_{};
             float music_bass_smooth{0.0F};
             float music_mid_smooth{0.0F};
             float music_treble_smooth{0.0F};
 
-            vk::UniqueRenderPass backgroundRenderPass, shellRenderPass;
-            vk::SampleCountFlagBits renderPassSamples{};
-            vk::Format renderPassFormat{};
-            vk::ImageLayout renderPassFinalLayout{};
+            // The scene (background, plus depth for 3D theme draws) renders
+            // offscreen; the blurs and the shell pass sample it. The shell pass
+            // draws into the presentation images and shares the scene's MSAA
+            // image.
+            auroreengine::rhi::RenderTarget background_target;
+            auroreengine::rhi::PresentTarget present_target;
 
-            // Per-frame resolve target for background (offscreen, avoids reusing swapchain mid-frame)
-            std::vector<std::unique_ptr<texture>> backgroundResolve;
-            std::vector<vk::UniqueImageView> backgroundAttachmentViews,backgroundMsaaViews;
-            std::vector<std::unique_ptr<texture>> backgroundDepth;
-            std::vector<vk::UniqueFramebuffer> backgroundFramebuffers;
-
-            vk::UniqueDescriptorSetLayout blurDescriptorSetLayout;
-            vk::UniquePipelineLayout blurPipelineLayout;
-            vk::UniquePipeline blurPipeline;
-            vk::UniquePipeline downsamplePipeline;
-            vk::UniquePipeline upsamplePipeline;
-
-            struct blur_frame_resources {
-                std::unique_ptr<texture> fullSrc;
-                std::unique_ptr<texture> fullDst;
-                std::unique_ptr<texture> halfSrc;
-                std::unique_ptr<texture> halfDst;
-                std::unique_ptr<texture> quarterSrc;
-                std::unique_ptr<texture> quarterDst;
-
-                vk::DescriptorSet downsampleSet{};
-                vk::DescriptorSet halfBlurSet{};
-                vk::DescriptorSet upsampleSet{};
-                vk::DescriptorSet downsample2Set{};
-                vk::DescriptorSet quarterBlurSet{};
-                vk::DescriptorSet upsample2Set{};
-            };
-
-            std::vector<vk::Image> swapchainImages;
-            std::vector<std::unique_ptr<texture>> renderImages;
-            std::vector<blur_frame_resources> blurFrames;
-            std::vector<vk::UniqueFramebuffer> framebuffers;
-            vk::UniqueDescriptorPool blurDescriptorPool;
-            std::vector<vk::DescriptorSet> blurDescriptorSets;
-            // Extra descriptor pool for downsample/upsample chain
-            vk::UniqueDescriptorPool blurExtraDescriptorPool;
+            std::unique_ptr<auroreengine::backdrop_blur> backdrop_blur;
 
             std::unique_ptr<texture> backgroundTexture;
 #if OPENXMB_ENABLE_VIDEO_PLAYER
@@ -492,6 +467,8 @@ namespace app
             news_display news{this};
             std::array<std::unique_ptr<texture>, std::to_underlying(action::_length)> buttonTextures;
             std::array<std::string,std::to_underlying(action::_length)> button_labels;
+            std::array<std::unique_ptr<texture>, 4> extraButtonTextures; // l1, r1, start, select
+            std::array<std::string, 4> extra_button_labels;
             std::unique_ptr<texture> cursorTexture;
             std::unique_ptr<texture> iconGlassAmbientTexture;
             std::unique_ptr<texture> iconGlassEnvironmentTexture;
@@ -500,13 +477,14 @@ namespace app
             std::future<void> ps2GamebootIntroReady;
             std::shared_ptr<texture> ensure_ps3_gameboot_logo(const std::filesystem::path& rpcs3_hint);
 
-            sdl::mix::unique_chunk ok_sound;
-            sdl::mix::unique_chunk question_sound;
-            sdl::mix::unique_chunk error_sound;
-            sdl::mix::unique_chunk options_sound;
-            sdl::mix::unique_chunk confirm_sound;
-            sdl::mix::unique_chunk cancel_sound;
-            sdl::mix::unique_chunk back_sound;
+            // UI navigation sounds, one cue per action.
+            enum class ui_cue : std::uint64_t { ok = 1, question, error, options, confirm, cancel, back };
+            auroreengine::mixer_one_shot_player ui_sounds;
+            static auroreengine::mixer_one_shot_player::cue_id cue(ui_cue id) { return {std::to_underlying(id)}; }
+            // Loads id from the first playable path; keep_previous leaves the
+            // old sound when none plays, otherwise the cue goes silent.
+            void load_ui_sound(ui_cue id, std::initializer_list<std::filesystem::path> paths, bool keep_previous);
+            bool play_ui_sound(ui_cue id);
 
             std::chrono::steady_clock::time_point cursor_active_at{};
             glm::vec2 cursor_position{0.5f, 0.5f};
@@ -519,11 +497,24 @@ namespace app
             bool handle_cursor(const event& event);
 
             bool fixed_components_loaded = false;
-            void create_render_passes();
+            // (Re)creates the scene and presentation targets for the current
+            // swapchain; compatible passes carry over so pipelines stay valid.
+            void create_targets();
+            std::vector<auroreengine::rhi::PassRef> rhi_background_passes() const {
+                return {background_target.color_pass(), background_target.depth_pass()};
+            }
+            std::vector<auroreengine::rhi::PassRef> rhi_shell_passes() const {
+                return {present_target.pass()};
+            }
+            std::vector<auroreengine::rhi::PassRef> rhi_all_passes() const {
+                auto passes = rhi_background_passes();
+                passes.push_back(present_target.pass());
+                return passes;
+            }
             void preload_fixed_components();
 
             void render_gui(gui_renderer& renderer);
-            void ensure_blur();
+            void ensure_background_depth();
 
             // input handling
             constexpr static int controller_axis_input_threshold = 10000;

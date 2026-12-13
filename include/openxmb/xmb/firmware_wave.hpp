@@ -294,10 +294,18 @@ public:
   FirmwareWaveSimulation() noexcept;
 
   // Advances (or deterministically seeks when seconds is pinned or jumps) the
-  // ribbon + FFD + particle simulation and populates vertices & particles.
+  // ribbon + FFD + particle simulation. When evaluate_cpu_mesh is false, only
+  // the 19x19 clip-space control grid (5.6 KiB) is updated for GPU evaluation.
   void update(double seconds, const FirmwareSceneParams &scene,
               float aspect = 16.0F / 9.0F,
-              bool simulate_particles = true) noexcept;
+              bool simulate_particles = true,
+              bool evaluate_cpu_mesh = true) noexcept;
+
+  [[nodiscard]] const std::array<std::array<float, 4>,
+                                 kFirmwareControlGridSize * kFirmwareControlGridSize> &
+  control_grid() const noexcept {
+    return clip_ctrl_;
+  }
 
   [[nodiscard]] const std::vector<FirmwareRibbonVertex> &
   ribbon_vertices() const noexcept {
@@ -330,6 +338,8 @@ private:
 
   void reset_cloth() noexcept;
   void step_cloth(const FirmwareSceneParams &scene, float ffd_time) noexcept;
+  void evaluate_control_points(const FirmwareSceneParams &scene, float ffd_time,
+                               float aspect) noexcept;
   void evaluate_ribbon_mesh(const FirmwareSceneParams &scene, float ffd_time,
                             float aspect) noexcept;
   void reset_particles() noexcept;
@@ -345,6 +355,9 @@ private:
   // World-space deformed 19x19 points (for particle emission along ribbon)
   std::array<std::array<float, 3>, kFirmwareControlGridSize * kFirmwareControlGridSize>
       world_ctrl_{};
+  // Clip-space deformed 19x19 control points (uploaded directly as 5.6 KiB UBO)
+  std::array<std::array<float, 4>, kFirmwareControlGridSize * kFirmwareControlGridSize>
+      clip_ctrl_{};
 
   // Precomputed 128x19 B-spline value & derivative matrices
   std::array<float, kFirmwareRibbonGridSize * kFirmwareControlGridSize> bspline_M_{};

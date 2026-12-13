@@ -456,7 +456,7 @@ def build(stage, output, version):
             subprocess.run(['patchelf', '--set-rpath', '$ORIGIN/' + relative, str(binary)], check=True)
         notices = app / 'share/doc/openxmb'
         notices.mkdir(parents=True, exist_ok=True)
-        for filename in ('LICENSE', 'LICENSE.RetroArch'):
+        for filename in ('LICENSE',):
             shutil.copy2(ROOT / filename, notices / filename)
         shutil.copytree(ROOT / 'LICENSES', notices / 'LICENSES', dirs_exist_ok=True)
         copyright_sources = (sources | {Path(shutil.which(t)).resolve() for t in (*TOOLS, 'readelf')}

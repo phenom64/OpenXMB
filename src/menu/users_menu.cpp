@@ -170,7 +170,7 @@ namespace menu {
         auroreengine::resource_loader& loader,
         std::function<result()> callback
     ) {
-        auroreengine::texture icon_texture(loader.getDevice(), loader.getAllocator());
+        auroreengine::texture icon_texture = loader.make_texture();
         auto entry = std::make_unique<action_menu_entry>(
             label,
             std::move(icon_texture),
@@ -327,7 +327,7 @@ namespace menu {
                 return result::success;
             }));
 
-        auroreengine::texture current_user_icon(loader.getDevice(), loader.getAllocator());
+        auroreengine::texture current_user_icon = loader.make_texture();
         auto current_user = std::make_unique<action_menu_entry>(
             app::user_display_name("*User"_()),
             std::move(current_user_icon),

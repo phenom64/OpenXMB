@@ -320,39 +320,10 @@ std::string read_text(const std::filesystem::path &path) {
 void test_shader_interface() {
   const auto source_root =
       std::filesystem::path(__FILE__).parent_path().parent_path().parent_path();
-  const auto vertex =
-      read_text(source_root / "shaders/captured_wave.vert");
-  const auto fragment =
-      read_text(source_root / "shaders/captured_wave.frag");
-  const auto renderer =
-      read_text(source_root / "src/xmb/renderer/captured_wave_renderer.cppm");
   const auto shell = read_text(source_root / "src/app/shell.cpp");
 
-  require(vertex.contains("layout(location = 0) in vec4 in_clip"),
-          "shader clip attribute matches renderer location 0 / vec4");
-  require(vertex.contains("layout(location = 1) in vec3 in_normal"),
-          "shader normal attribute matches renderer location 1 / vec3");
-  require(vertex.contains("layout(location = 2) in vec2 in_uv"),
-          "shader UV attribute matches renderer location 2 / vec2");
-  require(
-      vertex.contains("layout(push_constant) uniform CapturedWaveParameters"),
-      "vertex shader declares captured-wave push block");
-  require(
-      fragment.contains("layout(push_constant) uniform CapturedWaveParameters"),
-      "fragment shader declares matching push block");
-  require(renderer.contains("sizeof(CapturedWaveRenderer::PushConstants)") &&
-              renderer.contains("sizeof(float) * 16"),
-          "renderer fixes shader push interface at 64 bytes");
   require(shell.contains("background_exposure_top"),
           "startup gradient exposure is wired into the native background pass");
-  require(renderer.contains("line_passes{7}"),
-          "renderer exposes seven reference line passes");
-  require(renderer.contains("line_spread_px{5.4F}"),
-          "renderer exposes 5.4px line spread");
-  require(renderer.contains("CapturedWaveBlendMode::boot_alpha_over"),
-          "renderer exposes boot alpha-over mode");
-  require(renderer.contains("CapturedWaveBlendMode::idle_additive"),
-          "renderer exposes idle additive mode");
   require(shell.contains("xmb_web_native_steady_wave_fill_alpha"),
           "native steady captured wave compensates for xmb-web supersampled composition");
   require(shell.contains("OPENXMB_HEADLESS_STARTUP"),
@@ -397,11 +368,14 @@ void test_ps2_gameboot_logo_and_timeline() {
 
   // PS2 disc-logo timeline: black first, logo from the onset, hard cut 2.80 s later
   using T = openxmb::xmb::GamebootTimeline;
+  const auto t_wave = sample_gameboot(1.2, true, false, true);
+  require(t_wave.menu_visibility == 0.0 && t_wave.black_alpha == 0.0 && t_wave.logo_alpha == 0.0,
+          "PS2 launch plays the Original wave, burst and underglow without a logo before sweeping to black");
   const auto t_pre = sample_gameboot(T::ps2_logo_onset - 0.01, true, false, true);
   require(t_pre.black_alpha >= 0.99 && t_pre.logo_alpha == 0.0, "PS2 disc logo waits on black for its onset");
-  const auto t_mid = sample_gameboot(1.5, true, false, true);
-  require(t_mid.black_alpha >= 0.99, "PS2 disc logo must sit on pure black by 1.5s");
-  require(t_mid.logo_alpha >= 0.99, "PS2 disc logo must be fully visible at 1.5s");
+  const auto t_mid = sample_gameboot(T::ps2_logo_onset + 0.5, true, false, true);
+  require(t_mid.black_alpha >= 0.99, "PS2 disc logo must sit on pure black");
+  require(t_mid.logo_alpha >= 0.99, "PS2 disc logo must be fully visible after its onset");
   require(!sample_gameboot(T::ps2_logo_cut - 0.01, true, false, true).finished,
           "PS2 disc logo must hold until its cut");
   const auto t_end = sample_gameboot(T::ps2_logo_cut, true, false, true);

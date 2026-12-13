@@ -23,7 +23,9 @@ export namespace openxmb::xmb {
 class StatusBarRenderer {
 public:
   void render(auroreengine::gui_renderer &renderer, const StatusBarTime &time,
-              float opacity = 1.0F, std::string_view label = {}, bool transparent_frame = false) const;
+              float opacity = 1.0F, std::string_view label = {},
+              bool transparent_frame = false,
+              const StatusBarCompanion &companion = {}) const;
 
   // Convenience path for production. Deterministic tests and captures should
   // resolve their fixed civil time once and use the overload above.
@@ -92,53 +94,164 @@ void draw_logical_rect(auroreengine::gui_renderer &renderer,
                      parameters);
 }
 
-void draw_u_frame(auroreengine::gui_renderer &renderer,
-                  const ContainedLayout &layout, float opacity) {
-  constexpr std::array glow_alpha{0.13F, 0.095F, 0.065F, 0.035F, 0.02F};
-  for (std::size_t index = 0; index < glow_alpha.size(); ++index) {
-    const auto inset = static_cast<float>(index + 1);
-    const auto alpha = glow_alpha[index] * opacity;
-    const auto x = StatusBarMetrics::frame_x + inset;
-    const auto y = StatusBarMetrics::frame_y + inset;
-    const auto width = StatusBarMetrics::frame_width + 4.0F - inset -
-                       StatusBarMetrics::frame_corner_radius + layout.right_bleed;
-    const auto height = StatusBarMetrics::frame_height - inset * 2.0F;
-    draw_logical_rect(renderer, layout,
-                      x + StatusBarMetrics::frame_corner_radius, y, width,
-                      1.0F, {1.0F, 1.0F, 1.0F, alpha});
-    draw_logical_rect(renderer, layout, x, y + StatusBarMetrics::frame_corner_radius,
-                      1.0F,
-                      height - StatusBarMetrics::frame_corner_radius * 2.0F,
-                      {1.0F, 1.0F, 1.0F, alpha});
-    draw_logical_rect(renderer, layout,
-                      x + StatusBarMetrics::frame_corner_radius,
-                      y + height - 1.0F, width, 1.0F,
-                      {1.0F, 1.0F, 1.0F, alpha});
+void draw_unified_glass_box(auroreengine::gui_renderer &renderer,
+                            const ContainedLayout &layout, float x, float y,
+                            float width, float height, float opacity,
+                            bool open_right) {
+  if (opacity <= 0.001F) return;
+  const float draw_w = open_right ? (width + 28.0F) : width;
+  const float radius_px =
+      std::max(1.0F, 4.0F * (height / 58.0F) * layout.scale);
+  const float px_w = draw_w * layout.scale;
+  const float px_h = height * layout.scale;
+
+  // Translucent dark glass backing (keeps white clock & icons crisp over games
+  // and wallpapers without drawing an opaque black slab on transparent overlays).
+  {
+    auroreengine::simple_params fill{};
+    fill.size_px = {px_w, px_h};
+    fill.radius_px = radius_px;
+    fill.edge_falloff_px = 0.0F;
+    fill.edge_fill = 1.0F;
+    draw_logical_rect(renderer, layout, x, y, draw_w, height,
+                      {0.0F, 0.0F, 0.0F, 0.28F * opacity}, fill);
+  }
+  // Soft inward glass glow matching image_renderer.glass.frag frame().
+  {
+    auroreengine::simple_params glow{};
+    glow.size_px = {px_w, px_h};
+    glow.radius_px = radius_px;
+    glow.edge_falloff_px = std::max(1.0F, 2.2F * (height / 58.0F) * layout.scale);
+    glow.edge_fill = 0.0F;
+    draw_logical_rect(renderer, layout, x, y, draw_w, height,
+                      {1.0F, 1.0F, 1.0F, 0.16F * opacity}, glow);
+  }
+  // Crisp 1 px rounded rim with continuous top-left and bottom-left corners.
+  {
+    auroreengine::simple_params rim{};
+    rim.size_px = {px_w, px_h};
+    rim.radius_px = radius_px;
+    rim.edge_falloff_px = std::max(0.65F, 0.85F * layout.scale);
+    rim.edge_fill = 0.0F;
+    draw_logical_rect(renderer, layout, x, y, draw_w, height,
+                      {1.0F, 1.0F, 1.0F, 0.34F * opacity}, rim);
+  }
+}
+
+void draw_battery_icon(auroreengine::gui_renderer &renderer,
+                       const ContainedLayout &layout, float x, float y,
+                       int percent, bool charging, float opacity) {
+  // Authentic PSP/PS3-style 3-segment battery silhouette (28 x 16 logical px + 3 px nub).
+  constexpr float bw = 28.0F;
+  constexpr float bh = 16.0F;
+  const glm::vec4 body_col =
+      (percent >= 0 && percent <= 15 && !charging)
+          ? glm::vec4{0.96F, 0.28F, 0.22F, 0.95F * opacity}
+          : glm::vec4{1.0F, 1.0F, 1.0F, 0.94F * opacity};
+  const glm::vec4 shadow_col{0.0F, 0.0F, 0.0F, 0.45F * opacity};
+
+  // Drop shadow
+  draw_logical_rect(renderer, layout, x, y + 1.5F, bw, bh, shadow_col);
+  // Outer casing border (2 px stroke)
+  draw_logical_rect(renderer, layout, x, y, bw, 2.0F, body_col);
+  draw_logical_rect(renderer, layout, x, y + bh - 2.0F, bw, 2.0F, body_col);
+  draw_logical_rect(renderer, layout, x, y, 2.0F, bh, body_col);
+  draw_logical_rect(renderer, layout, x + bw - 2.0F, y, 2.0F, bh, body_col);
+  // Positive terminal nub on right
+  draw_logical_rect(renderer, layout, x + bw, y + 4.5F, 3.0F, 7.0F, body_col);
+
+  // Three internal charge bars (PSP/PS3 style)
+  const int segments = percent < 0 ? 0 : (percent >= 75 ? 3 : percent >= 40 ? 2 : percent >= 12 ? 1 : 0);
+  const glm::vec4 seg_col = charging
+      ? glm::vec4{0.46F, 0.96F, 0.56F, 0.96F * opacity}
+      : body_col;
+  for (int i = 0; i < 3; ++i) {
+    const float sx = x + 4.0F + static_cast<float>(i) * 7.0F;
+    const glm::vec4 col = (i < segments) ? seg_col : glm::vec4{1.0F, 1.0F, 1.0F, 0.16F * opacity};
+    draw_logical_rect(renderer, layout, sx, y + 4.0F, 5.2F, bh - 8.0F, col);
+  }
+}
+
+void draw_gamepad_glyph(auroreengine::gui_renderer &renderer,
+                        const ContainedLayout &layout, float x, float y,
+                        float opacity) {
+  // Compact crisp PS3 controller silhouette matching the top-right Guide pill (26 x 16 logical px).
+  const glm::vec4 col{1.0F, 1.0F, 1.0F, 0.92F * opacity};
+  const glm::vec4 dark{0.0F, 0.0F, 0.0F, 0.45F * opacity};
+  auroreengine::simple_params pill{};
+  pill.size_px = {26.0F * layout.scale, 11.0F * layout.scale};
+  pill.radius_px = 5.0F * layout.scale;
+  pill.edge_fill = 1.0F;
+  draw_logical_rect(renderer, layout, x, y + 1.5F, 26.0F, 11.0F, dark, pill);
+  draw_logical_rect(renderer, layout, x, y, 26.0F, 11.0F, col, pill);
+  // Left & right grips
+  auroreengine::simple_params grip{};
+  grip.size_px = {7.0F * layout.scale, 10.0F * layout.scale};
+  grip.radius_px = 3.0F * layout.scale;
+  grip.edge_fill = 1.0F;
+  draw_logical_rect(renderer, layout, x + 1.0F, y + 7.0F, 7.0F, 10.0F, col, grip);
+  draw_logical_rect(renderer, layout, x + 18.0F, y + 7.0F, 7.0F, 10.0F, col, grip);
+  // Small dark analog/dpad detail cutouts
+  draw_logical_rect(renderer, layout, x + 5.0F, y + 4.0F, 4.0F, 2.0F, dark);
+  draw_logical_rect(renderer, layout, x + 6.0F, y + 3.0F, 2.0F, 4.0F, dark);
+  draw_logical_rect(renderer, layout, x + 17.5F, y + 4.0F, 3.0F, 3.0F, dark);
+}
+
+void draw_companion_pills(auroreengine::gui_renderer &renderer,
+                          const ContainedLayout &layout, float opacity,
+                          const StatusBarCompanion &companion) {
+  float right_cursor = StatusBarMetrics::frame_x - StatusBarMetrics::companion_gap;
+  const float frame_y = StatusBarMetrics::frame_y;
+  const float frame_h = StatusBarMetrics::frame_height;
+  const auto text_scale = layout.height(22.0F * 2.5F);
+
+  if (companion.show_battery && companion.battery_percent >= 0) {
+    const std::string pct_text =
+        std::to_string(std::clamp(companion.battery_percent, 0, 100)) + "%";
+    const auto measured = renderer.measure_text(pct_text, text_scale * 0.5F);
+    const float pct_w = measured.x * layout.framebuffer_width / layout.scale;
+    const float pill_w = 18.0F + 31.0F + 10.0F + pct_w + 18.0F;
+    const float pill_x = right_cursor - pill_w;
+    draw_unified_glass_box(renderer, layout, pill_x, frame_y, pill_w, frame_h, opacity, false);
+    draw_battery_icon(renderer, layout, pill_x + 18.0F, frame_y + (frame_h - 16.0F) * 0.5F,
+                      companion.battery_percent, companion.battery_charging, opacity);
+    const float tx = layout.x(pill_x + 18.0F + 31.0F + 10.0F);
+    const float ty = layout.y(frame_y + 16.0F);
+    renderer.draw_text(pct_text, tx, ty + layout.height(1.0F), text_scale,
+                       {0.0F, 0.0F, 0.0F, 0.5F * opacity});
+    renderer.draw_text(pct_text, tx, ty, text_scale,
+                       {1.0F, 1.0F, 1.0F, 0.92F * opacity});
+    right_cursor = pill_x - StatusBarMetrics::companion_gap;
   }
 
-  constexpr auto border_alpha = 0.175F;
-  const auto horizontal_rule_width =
-      StatusBarMetrics::frame_width + 4.0F -
-      StatusBarMetrics::frame_corner_radius + layout.right_bleed;
-  draw_logical_rect(renderer, layout,
-                    StatusBarMetrics::frame_x +
-                        StatusBarMetrics::frame_corner_radius,
-                    StatusBarMetrics::frame_y, horizontal_rule_width, 1.0F,
-                    {1.0F, 1.0F, 1.0F, border_alpha * opacity});
-  draw_logical_rect(renderer, layout, StatusBarMetrics::frame_x,
-                    StatusBarMetrics::frame_y +
-                        StatusBarMetrics::frame_corner_radius,
-                    1.0F,
-                    StatusBarMetrics::frame_height -
-                        StatusBarMetrics::frame_corner_radius * 2.0F,
-                    {1.0F, 1.0F, 1.0F, border_alpha * opacity});
-  draw_logical_rect(renderer, layout,
-                    StatusBarMetrics::frame_x +
-                        StatusBarMetrics::frame_corner_radius,
-                    StatusBarMetrics::frame_y +
-                        StatusBarMetrics::frame_height - 1.0F,
-                    horizontal_rule_width, 1.0F,
-                    {1.0F, 1.0F, 1.0F, border_alpha * opacity});
+  if (companion.show_controller && companion.controller_opacity > 0.001F) {
+    const float cop = opacity * std::clamp(companion.controller_opacity, 0.0F, 1.0F);
+    // Matches PS3 Guide-tap pill (Image 13): [gamepad icon] [port #] [charge bars or "-"]
+    const float pill_w = 138.0F;
+    const float pill_x = right_cursor - pill_w;
+    draw_unified_glass_box(renderer, layout, pill_x, frame_y, pill_w, frame_h, cop, false);
+    draw_gamepad_glyph(renderer, layout, pill_x + 18.0F, frame_y + (frame_h - 17.0F) * 0.5F, cop);
+
+    const std::string port_str = std::to_string(std::clamp(companion.controller_port, 1, 4));
+    const float port_x = layout.x(pill_x + 52.0F);
+    const float text_y = layout.y(frame_y + 15.0F);
+    renderer.draw_text(port_str, port_x, text_y + layout.height(1.0F), text_scale,
+                       {0.0F, 0.0F, 0.0F, 0.5F * cop});
+    renderer.draw_text(port_str, port_x, text_y, text_scale,
+                       {1.0F, 1.0F, 1.0F, 0.95F * cop});
+
+    if (companion.controller_bars >= 0) {
+      const int pct = companion.controller_bars >= 3 ? 100
+                    : companion.controller_bars == 2 ? 66
+                    : companion.controller_bars == 1 ? 33 : 5;
+      draw_battery_icon(renderer, layout, pill_x + 84.0F, frame_y + (frame_h - 16.0F) * 0.5F,
+                        pct, companion.controller_charging, cop);
+    } else {
+      // Wired / unknown charge level shows crisp "-" bar matching real PS3 XMB capture.
+      draw_logical_rect(renderer, layout, pill_x + 92.0F, frame_y + frame_h * 0.5F - 1.0F,
+                        14.0F, 2.5F, {1.0F, 1.0F, 1.0F, 0.85F * cop});
+    }
+  }
 }
 
 constexpr std::size_t kRingSegments = 32;
@@ -235,7 +348,9 @@ void draw_clock_face(auroreengine::gui_renderer &renderer,
 
 void StatusBarRenderer::render(auroreengine::gui_renderer &renderer,
                                const StatusBarTime &time,
-                               float opacity, std::string_view label, bool transparent_frame) const {
+                               float opacity, std::string_view label,
+                               bool transparent_frame,
+                               const StatusBarCompanion &companion) const {
   opacity = std::clamp(opacity, 0.0F, 1.0F);
   if (opacity <= 0.001F || !valid_status_bar_time(time)) {
     return;
@@ -262,9 +377,20 @@ void StatusBarRenderer::render(auroreengine::gui_renderer &renderer,
   const std::string_view time_text=label.empty()?std::string_view(text_buffer.data(), text_size):label;
   const auto layout = make_layout(renderer);
 
-  if(transparent_frame)draw_u_frame(renderer,layout,opacity);
-  else renderer.draw_glass_frame(layout.x(StatusBarMetrics::frame_x),layout.y(StatusBarMetrics::frame_y),
-      layout.height(StatusBarMetrics::frame_width+4.0F+layout.right_bleed),layout.height(StatusBarMetrics::frame_height),opacity);
+  if (companion.show_battery || companion.show_controller) {
+    draw_companion_pills(renderer, layout, opacity, companion);
+  }
+  if (transparent_frame) {
+    draw_unified_glass_box(renderer, layout, StatusBarMetrics::frame_x,
+                           StatusBarMetrics::frame_y,
+                           StatusBarMetrics::frame_width + 4.0F + layout.right_bleed,
+                           StatusBarMetrics::frame_height, opacity, true);
+  } else {
+    renderer.draw_glass_frame(
+        layout.x(StatusBarMetrics::frame_x), layout.y(StatusBarMetrics::frame_y),
+        layout.height(StatusBarMetrics::frame_width + 4.0F + layout.right_bleed),
+        layout.height(StatusBarMetrics::frame_height), opacity);
+  }
 
   const auto text_scale =
       layout.height(StatusBarMetrics::text_size * 2.5F);

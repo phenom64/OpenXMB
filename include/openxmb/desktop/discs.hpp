@@ -14,6 +14,14 @@ namespace openxmb::desktop {
 // reads only file-system metadata (PARAM.SFO, SYSTEM.CNF); nothing is executed
 // and no emulator configuration is touched.
 enum class DiscSystem { ps1, ps2, ps3, psp };
+enum class UmdMediaKind { none, video, music };
+
+struct UmdMediaIdentity {
+  UmdMediaKind kind{UmdMediaKind::none};
+  std::string title;
+  std::string title_id;
+  std::string label;
+};
 
 struct DiscIdentity {
   DiscSystem system{DiscSystem::ps2};
@@ -29,9 +37,12 @@ struct DiscIdentity {
 // Identify a mounted disc/folder. Child names are matched case-insensitively
 // because Linux maps ISO9660 names to lower case.
 [[nodiscard]] std::optional<DiscIdentity> identify_disc_volume(const std::filesystem::path& root);
-// Identify an ISO9660 image (.iso, or the first data track named by a .cue).
-// Cooked 2048-byte and raw 2352-byte sectors are supported.
+// Identify an ISO9660/CSO/PBP image (.iso, .cso, .pbp, or the first data track
+// named by a .cue). Cooked 2048-byte, raw 2352-byte, CISO compressed blocks,
+// and PBP containers (disambiguating PS1 POPS vs PSP native EBOOTs) are supported.
 [[nodiscard]] std::optional<DiscIdentity> identify_disc_image(const std::filesystem::path& image);
+// Detects UMD Video and UMD Music discs (ISO/CSO/mounted folder) without game PARAM.SFO.
+[[nodiscard]] std::optional<UmdMediaIdentity> identify_umd_media(const std::filesystem::path& path);
 
 // A library entry for an image found by a scan. PS3 images also extract their
 // ICON0/PIC1/ICON1/SND0 media into `media_directory` (skipped when empty).
