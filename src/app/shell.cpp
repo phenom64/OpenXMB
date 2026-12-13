@@ -355,6 +355,9 @@ namespace app
             std::vector<std::string> argv;
             std::filesystem::path cwd;
             openxmb::desktop::TrackingQuality tracking{openxmb::desktop::TrackingQuality::unknown};
+            bool minimize{true};
+            bool force_borderless_fullscreen{false};
+            std::shared_ptr<const openxmb::desktop::Game> session_game{};
         };
         std::optional<DeferredAppLaunch> deferred_app_launch;
         bool gameboot_topmost{false};
@@ -2061,9 +2064,7 @@ namespace app
             descriptor.identity=game.id; descriptor.title=game.title;
             descriptor.provider=game.platform.empty()?"native":game.platform;
             const auto launch_target=openxmb::desktop::launch_game_target(game);
-            const bool launch_fullscreen = !win || win->config.fullscreen ||
-                (win->win && (SDL_GetWindowFlags(win->win.get()) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_BORDERLESS)) != 0);
-            const auto plan=openxmb::desktop::plan_game_launch(launch_target,openxmb::desktop::runner_options_from_preferences(config::CONFIG.preferences), launch_fullscreen);
+            const auto plan=openxmb::desktop::plan_game_launch(launch_target,openxmb::desktop::runner_options_from_preferences(config::CONFIG.preferences));
             if(!plan&&!plan.missing_core.empty()) {offer_libretro_cores({plan.missing_core},plan.message);return result::success;}
             if(!plan) throw std::runtime_error(plan.message);
             descriptor.runner=plan.runner;
@@ -2107,6 +2108,33 @@ namespace app
                     spdlog::warn("RPCS3 managed session unavailable; native confirmation remains: {}",prepared.message);
                 } else throw std::runtime_error(prepared.message);
             }
+            const auto brand=openxmb::xmb::resolve_gameboot_brand(plan.runner,game.platform);
+            const bool minimize_on_launch = config::CONFIG.preference("games.launch","Minimise")=="Minimise";
+            // Fast emulators like PPSSPP boot and start audio in <1 s, which
+            // would bleed over the 2.6 s PSP gameboot. Defer spawning until
+            // the gameboot finishes and fades to black, just like YouTube.
+            if(plan.runner=="ppsspp") {
+                games->rpcs3_config.reset();
+                games->rpcs3_session_id.clear();
+                games->trophy_watch.set_session({});games->trophy_origin.reset();
+                games->trophy_sound.stop();games->trophy_notices.clear();
+                games->photo_root=config::CONFIG.pictures_path();
+                games->close_library_pending=true;
+                games->shell_is_session_xmb=false;
+                if(games->presentation) games->presentation->stop();
+                games->highlighted.reset();
+                if(!openxmb::desktop::is_inserted_disc_game(game)) {
+                    try { library.mark_played(game.id); }
+                    catch(const std::exception& error) { spdlog::warn("Game started, but library history could not be saved: {}",error.what()); }
+                }
+                games->launched_minimized=false;
+                games->deferred_app_launch = game_state::DeferredAppLaunch{
+                    std::move(descriptor), std::move(arguments), plan.working_directory,
+                    plan.tracking, minimize_on_launch, true,
+                    std::make_shared<const openxmb::desktop::Game>(game)};
+                start_gameboot(brand,{},game.content);
+                return result::success;
+            }
             const auto launched=games->sessions.launch(std::move(descriptor),arguments,plan.working_directory,environment,inherited_handles);
             if(!launched) throw std::runtime_error(launched.message);
             if(rpcs3_config)static_cast<void>(openxmb::desktop::retain_rpcs3_session(*rpcs3_config));
@@ -2135,9 +2163,8 @@ namespace app
             }
             games->launched_minimized=false;
             games->launch_handoff=game_state::LaunchHandoff{launched.session_id,
-                config::CONFIG.preference("games.launch","Minimise")=="Minimise",false,std::chrono::steady_clock::now(),
-                {},{},{},false,std::nullopt,launch_fullscreen && plan.runner=="ppsspp"};
-            const auto brand=openxmb::xmb::resolve_gameboot_brand(plan.runner,game.platform);
+                minimize_on_launch,false,std::chrono::steady_clock::now(),
+                {},{},{},false,std::nullopt,false};
             std::filesystem::path rpcs3_hint;
             if(games->rpcs3_config) rpcs3_hint=games->rpcs3_config->dev_hdd0.parent_path();
             else if(plan.runner=="rpcs3"&&!arguments.empty()) rpcs3_hint=std::filesystem::u8path(arguments.front()).parent_path();
@@ -3185,20 +3212,23 @@ namespace app
                 if(const auto* boot = dynamic_cast<const app::gameboot_overlay*>(overlay.get()))
                     active_boot = boot;
             }
-            if(games->deferred_app_launch && (!active_boot || active_boot->finished())) {
+            if(games->deferred_app_launch && (!active_boot || active_boot->ready_for_handoff())) {
                 auto pending = std::move(*games->deferred_app_launch);
                 games->deferred_app_launch.reset();
                 try {
                     const bool is_youtube = pending.descriptor.runner == "youtube";
                     const auto launched = games->sessions.launch(std::move(pending.descriptor), pending.argv, pending.cwd);
                     if(!launched) throw std::runtime_error(launched.message);
+                    games->session_game = std::move(pending.session_game);
                     games->known_session_id = launched.session_id;
                     games->tracking = pending.tracking;
                     const auto now_tp = std::chrono::steady_clock::now();
                     // Hold the black cover ~1.3 s for Electron apps (YouTube) so
                     // VacuumTube finishes painting its UI instead of flashing grey.
                     const auto hold_until = is_youtube ? (now_tp + std::chrono::milliseconds(1300)) : now_tp;
-                    games->launch_handoff = game_state::LaunchHandoff{launched.session_id, true, false, now_tp, {}, hold_until};
+                    games->launch_handoff = game_state::LaunchHandoff{
+                        launched.session_id, pending.minimize, false, now_tp, {}, hold_until, {},
+                        false, std::nullopt, pending.force_borderless_fullscreen};
                     queue_menu_reload();
                 } catch(const std::exception& error) {
                     games->pending_notice = std::string("Cannot start application: ") + error.what();
@@ -3217,7 +3247,7 @@ namespace app
                     visible_non_iconic = IsWindowVisible(th) != FALSE && IsIconic(th) == FALSE;
 #endif
                     const bool windowed_fallback = (now_top - h.started) >= std::chrono::seconds(10) && visible_non_iconic;
-                    handoff_ready_to_reveal = (covers && visible_non_iconic) || windowed_fallback;
+                    handoff_ready_to_reveal = (h.placed && covers && visible_non_iconic) || windowed_fallback;
                 }
             }
             // Stay topmost (covering desktop/taskbar/Steam popups with solid black) from
@@ -3285,31 +3315,43 @@ namespace app
                 if(covers && visible_non_iconic && handoff.covered_since.time_since_epoch().count() == 0) {
                     handoff.covered_since = now;
                 }
-                const bool settled_fullscreen = covers && visible_non_iconic &&
+                const bool settled_fullscreen = handoff.placed && covers && visible_non_iconic &&
                     (now - handoff.covered_since) >= std::chrono::milliseconds(200);
                 const bool windowed_fallback = visible_non_iconic && (now - handoff.started) >= std::chrono::seconds(10);
-                if(openxmb::integrations::session_window_focused(target)) {
-                    if(!handoff.focused)spdlog::debug("Launch handoff: '{}' owns foreground; XMB covered startup",active->descriptor.title);
+                if(handoff.placed && openxmb::integrations::session_window_focused(target)) {
+                    if(!handoff.focused)spdlog::info("Launch handoff: '{}' owns foreground on OpenXMB's display",active->descriptor.title);
                     handoff.focused=true;
                     if(!handoff.minimize)games->launch_handoff.reset();
                     else if(settled_fullscreen) {
                         SDL_MinimizeWindow(win->win.get());games->launched_minimized=true;
-                        spdlog::debug("Launch handoff: session covers XMB; shell minimised after focus transfer");
+                        spdlog::info("Launch handoff: session covers XMB; shell minimised after focus transfer");
                         games->launch_handoff.reset();
                     }
                 } else if(handoff.focused) {
                     // After a successful handoff, never take focus back from a
                     // window the user selected while the app was running.
                     games->launch_handoff.reset();
-                } else if((covers && visible_non_iconic) || windowed_fallback) {
-                    // Only transfer focus once the game window is actually visible & fullscreen
-                    // (or after windowed fallback) so desktop/taskbar never flash during startup!
+                } else if((handoff.placed && covers && visible_non_iconic) || windowed_fallback) {
+                    // Drop topmost BEFORE handing off focus so OpenXMB never
+                    // stays painted above the newly focused game window.
+                    if(games->gameboot_topmost) {
+                        if(win && win->win) SDL_SetWindowAlwaysOnTop(win->win.get(), SDL_FALSE);
+#ifdef _WIN32
+                        if(games->shell_handle) {
+                            SetWindowPos(reinterpret_cast<HWND>(games->shell_handle), HWND_NOTOPMOST,
+                                         0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                        }
+#endif
+                        games->gameboot_topmost = false;
+                    }
+                    // Only transfer focus once the game window is placed on
+                    // OpenXMB's display & visible/fullscreen (or after windowed fallback).
                     const auto requested=openxmb::integrations::request_session_window_focus(target);
                     if(openxmb::integrations::session_window_focused(target)) {
                         handoff.focused=true;
-                        spdlog::debug("Launch handoff: '{}' owns foreground after request",active->descriptor.title);
+                        spdlog::info("Launch handoff: '{}' owns foreground after request",active->descriptor.title);
                     }
-                    spdlog::debug("Launch handoff focus request for '{}': {}",active->descriptor.title,requested.message);
+                    spdlog::info("Launch handoff focus request for '{}': {}",active->descriptor.title,requested.message);
                 }
             }
         }

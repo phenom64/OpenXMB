@@ -154,6 +154,8 @@ Result request_session_window_focus(const SessionWindowTarget& target) {
   if (!valid_target(target)) return {false, "The session window is no longer valid."};
   HWND hwnd = reinterpret_cast<HWND>(target.handle);
   if (IsIconic(hwnd)) ShowWindowAsync(hwnd, SW_RESTORE);
+  AllowSetForegroundWindow(static_cast<DWORD>(target.pid));
+  BringWindowToTop(hwnd);
   if (!SetForegroundWindow(hwnd))
     return {false, "Windows did not grant focus to the session window. Select it from the taskbar."};
   return {true,"Session window focus requested."};
