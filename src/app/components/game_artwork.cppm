@@ -1,4 +1,5 @@
 module;
+#include "openxmb/desktop/api_secrets.hpp"
 #include "openxmb/desktop/async_job.hpp"
 #include "openxmb/desktop/library.hpp"
 #include "openxmb/desktop/steamgriddb.hpp"
@@ -338,8 +339,7 @@ private:
     request_apply(selected_==1);
   }
   std::string transient_key()const {
-    if(!artwork_detail::env_name(key_env_))return {};
-    const auto* value=std::getenv(key_env_.c_str());return value?std::string(value):std::string{};
+    return openxmb::desktop::resolve_api_key("steamgriddb", key_env_);
   }
   bool can_request(){if(!guard())return false;if(Clock::now()<retry_after_){message_="SteamGridDB rate limited this request. Wait a minute before retrying.";return false;}return true;}
   template<class Function>void start(artwork_detail::WorkKind kind,Function function) {
@@ -370,12 +370,27 @@ private:
   }
   void prompt_env() {
     const auto weak=std::weak_ptr<std::atomic_bool>(alive_);
-    host_->emplace_overlay<text_entry_overlay>("API key environment variable name",key_env_,[this,weak](std::string text) {
+    host_->emplace_overlay<text_entry_overlay>("SteamGridDB API key (or env var name)",key_env_,[this,weak](std::string text) {
       const auto alive=weak.lock();if(!alive||!alive->load()||!guard())return;
-      if(!artwork_detail::env_name(text)){message_="Enter an environment variable name, not an API key.";return;}
+      if(text.empty()) {
+        openxmb::desktop::save_api_secret("steamgriddb", "");
+        message_="Saved SteamGridDB API key cleared.";
+        return;
+      }
+      if(openxmb::desktop::looks_like_api_key(text)) {
+        if(!openxmb::desktop::save_api_secret("steamgriddb", text)) {
+          message_="Could not save the SteamGridDB API key.";
+          return;
+        }
+        message_="SteamGridDB API key saved. You can now search and browse artwork.";
+        return;
+      }
+      if(!artwork_detail::env_name(text)){message_="Enter a SteamGridDB API key or a valid environment variable name.";return;}
       const auto previous=config::CONFIG.preferences;config::CONFIG.preferences["artwork.steamgriddb.key_env"]=text;
       if(!config::CONFIG.save_config_checked()){config::CONFIG.preferences=previous;message_="Could not save the environment variable name.";return;}
-      key_env_=std::move(text);message_="Variable name saved. Set that process variable to your SteamGridDB API key.";
+      key_env_=std::move(text);
+      const bool ready = !transient_key().empty();
+      message_=ready?"API key is active. You can now search and browse artwork.":"Variable name saved. Set that environment variable or paste your API key directly.";
     });
   }
   void prompt_file() {

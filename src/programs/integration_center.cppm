@@ -105,17 +105,29 @@ public:
         input_updated_ = now;
         if (browser_controlling_) {
             using namespace openxmb::integrations;
-            if (std::abs(pointer_axis_x_) > 0.2 || std::abs(pointer_axis_y_) > 0.2) {
-                pointer_x_ = std::clamp(pointer_x_ + pointer_axis_x_ * elapsed * 0.8, 0.0, 1.0);
-                pointer_y_ = std::clamp(pointer_y_ + pointer_axis_y_ * elapsed * 0.8, 0.0, 1.0);
+            // Radial deadzone with smooth rescaling prevents analog stick drift
+            // from dragging the browser cursor when a stick rests off-centre.
+            constexpr double kPointerDeadzone = 0.28;
+            const double mag = std::hypot(pointer_axis_x_, pointer_axis_y_);
+            if (mag > kPointerDeadzone) {
+                const double scaled = (std::min(mag, 1.0) - kPointerDeadzone) / (1.0 - kPointerDeadzone);
+                const double nx = (pointer_axis_x_ / mag) * scaled;
+                const double ny = (pointer_axis_y_ / mag) * scaled;
+                pointer_x_ = std::clamp(pointer_x_ + nx * elapsed * 0.85, 0.0, 1.0);
+                pointer_y_ = std::clamp(pointer_y_ + ny * elapsed * 0.85, 0.0, 1.0);
                 const auto moved = browser_input(browser_, {BrowserControl::pointer, pointer_x_, pointer_y_, {}});
                 if (!moved) message_ = moved.message;
             }
-            if (std::abs(scroll_axis_) > 0.3 && now - scrolled_ > std::chrono::milliseconds(100)) {
-                const auto scrolled = browser_input(browser_, {BrowserControl::scroll, 0, scroll_axis_, {}});
+            constexpr double kScrollDeadzone = 0.35;
+            if (std::abs(scroll_axis_) > kScrollDeadzone && now - scrolled_ > std::chrono::milliseconds(100)) {
+                const double sign = scroll_axis_ < 0.0 ? -1.0 : 1.0;
+                const double scaled = (std::min(std::abs(scroll_axis_), 1.0) - kScrollDeadzone) / (1.0 - kScrollDeadzone);
+                const auto scrolled = browser_input(browser_, {BrowserControl::scroll, 0, sign * scaled, {}});
                 if (!scrolled) message_ = scrolled.message;
                 scrolled_ = now;
             }
+        } else {
+            pointer_axis_x_ = pointer_axis_y_ = scroll_axis_ = 0.0;
         }
         if (browser_.process_id > 0) {
             if (const auto status = openxmb::integrations::process_exit_status(browser_.process_id); status) {
@@ -137,8 +149,13 @@ public:
         if(section_=="browser"&&event.action==action::options&&!browser_editing_) return on_action(action::options);
         if (browser_controlling_) {
             if (const auto* axis = event.get<app::events::joystick_axis>()) {
-                if (axis->index == app::events::logical_joystick_index::left) { pointer_axis_x_ = axis->x; pointer_axis_y_ = axis->y; }
-                else scroll_axis_ = axis->y;
+                if (axis->index == app::events::logical_joystick_index::left) {
+                    const double mag = std::hypot(axis->x, axis->y);
+                    if (mag <= 0.28) { pointer_axis_x_ = 0.0; pointer_axis_y_ = 0.0; }
+                    else { pointer_axis_x_ = axis->x; pointer_axis_y_ = axis->y; }
+                } else {
+                    scroll_axis_ = std::abs(axis->y) <= 0.35 ? 0.0 : axis->y;
+                }
                 return result::success;
             }
             if (const auto* button = event.get<app::events::controller_button_down>()) {

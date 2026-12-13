@@ -6,6 +6,7 @@ module;
 #include "../input_bindings.hpp"
 #include "desktop_settings_catalog.hpp"
 #include "openxmb/music/player.hpp"
+#include "openxmb/desktop/api_secrets.hpp"
 #include "openxmb/desktop/http.hpp"
 #include "openxmb/desktop/library.hpp"
 #include "openxmb/desktop/runners.hpp"
@@ -301,7 +302,15 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     }
     if(key=="games.launch") return "Minimise";
     if(key=="artwork.steamgriddb.automatic") return "On";
+    if(key=="artwork.steamgriddb.key") {
+        const auto env_name = c.preference("artwork.steamgriddb.key_env", "STEAMGRIDDB_API_KEY");
+        if(openxmb::desktop::is_valid_env_var_name(env_name)) {
+            if(const char* env_val = std::getenv(env_name.c_str()); env_val && *env_val) return "Set via Env";
+        }
+        return openxmb::desktop::load_api_secret("steamgriddb").empty() ? "Not Set" : "Saved";
+    }
     if(key=="artwork.steamgriddb.key_env") return "STEAMGRIDDB_API_KEY";
+    if(key.starts_with("kiosk.show.")) return "On";
     if(key=="social.notifications") return "All";
     if(key=="social.notifications.in_game"||key=="social.discord.presence") return "On";
     if(key=="social.steam.key_env") return "STEAM_WEB_API_KEY";
@@ -337,7 +346,11 @@ export std::string value(const std::string& key,shell* host=nullptr) {
 }
 export std::string display_value(const std::string& key,shell* host=nullptr) {
     const auto raw=value(key,host);
-    if(key=="artwork.steamgriddb.key_env"||key=="social.steam.key_env") {
+    if(key=="artwork.steamgriddb.key_env") {
+        const bool resolved = !openxmb::desktop::resolve_api_key("steamgriddb", raw).empty();
+        return raw + (resolved ? " (Set)" : " (Not Set)");
+    }
+    if(key=="social.steam.key_env") {
         const char* env_val=!raw.empty()?std::getenv(raw.c_str()):nullptr;
         return raw + (env_val&&*env_val ? " (Set)" : " (Not Set)");
     }
@@ -458,7 +471,26 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
     }
     if(key=="youtube.executable" && !selected.empty() && !std::filesystem::is_regular_file(std::filesystem::u8path(selected)) && !std::filesystem::is_directory(std::filesystem::u8path(selected))) {show_error(shell,"Choose an installed executable or application bundle, or leave empty for automatic discovery.");return;}
     if(key=="audio.device"&&!shell->set_audio_device(selected=="System Default"?std::string{}:selected)) {show_error(shell,openxmb::music::service().snapshot().error);return;}
+    if(key=="artwork.steamgriddb.key") {
+        if(!openxmb::desktop::save_api_secret("steamgriddb", selected)) {
+            show_error(shell, "Could not save the SteamGridDB API key.");
+            return;
+        }
+        show_error(shell, selected.empty()
+            ? "Saved SteamGridDB API key cleared."
+            : "SteamGridDB API key saved. Automatic and manual artwork lookups are now active.");
+        return;
+    }
+    if(key=="artwork.steamgriddb.key_env" && openxmb::desktop::looks_like_api_key(selected)) {
+        if(!openxmb::desktop::save_api_secret("steamgriddb", selected)) {
+            show_error(shell, "Could not save the SteamGridDB API key.");
+            return;
+        }
+        show_error(shell, "Detected an API key and saved it securely. SteamGridDB artwork lookup is now active.");
+        return;
+    }
     c.preferences[key]=selected;c.save_config();
+    if(key.starts_with("kiosk.show.")) shell->queue_menu_reload();
     if(key=="theme.sounds")shell->reload_theme_sounds();
     if(key=="audio.trophy.mode"||key=="audio.trophy.file")shell->reload_trophy_sound();
     if(key=="audio.soundscape")shell->reload_theme_sounds();
@@ -515,6 +547,13 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
     }
     if(key=="games.emulation") {shell->open_panel("emulation");return;}
     if(key=="games.runners") {shell->open_panel("runners");return;}
+    if(key=="artwork.steamgriddb.key") {
+        shell->emplace_overlay<text_entry_overlay>("SteamGridDB API Key (leave blank to clear)", "", [shell](std::string text){
+            try { apply(shell, "artwork.steamgriddb.key", text); }
+            catch(const std::exception& e) { show_error(shell, e.what()); }
+        });
+        return;
+    }
     if(key=="system.custom_sections") {shell->open_panel("custom");return;}
     if(key=="games.guide.takeover") {
         const auto st = openxmb::integrations::inspect_guide_takeover();

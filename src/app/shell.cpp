@@ -77,6 +77,7 @@ module;
 #include "components/media_motion.hpp"
 #include "../localization/font_selection.hpp"
 #include "openxmb/integrations/desktop.hpp"
+#include "openxmb/desktop/api_secrets.hpp"
 #include "openxmb/desktop/library.hpp"
 #include "openxmb/desktop/discs.hpp"
 #include "openxmb/desktop/media_discs.hpp"
@@ -4024,15 +4025,14 @@ namespace app
             const auto now=std::chrono::steady_clock::now();
             const auto missing=[](const openxmb::desktop::Game& game) {return game.icon.empty() || game.background.empty() || game.logo.empty();};
             const auto variable=config::CONFIG.preference("artwork.steamgriddb.key_env","STEAMGRIDDB_API_KEY");
-            const bool valid=!variable.empty() && variable.size()<=128 && std::ranges::all_of(variable,[](unsigned char c) {return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_';});
-            const auto* key=valid?std::getenv(variable.c_str()):nullptr;
+            const auto resolved_key=openxmb::desktop::resolve_api_key("steamgriddb", variable);
             const bool backing_off=now<games->artwork_backoff_until;
             // An already attempted highlighted game must not keep the scheduler
             // busy: that reopened the library every frame and starved the sweep.
             const bool highlighted_due=!backing_off && games->highlighted && missing(*games->highlighted) && now-games->highlighted_at>=std::chrono::milliseconds(350) &&
                 (games->artwork_scope.empty() || !games->artwork_attempted.contains(games->artwork_scope+games->highlighted->id));
             const bool sweep_due=!backing_off && !highlighted_due && now>=games->artwork_sweep_at;
-            if(key && *key && (highlighted_due || sweep_due) && games->artwork_attempted.size()<1024) {
+            if(!resolved_key.empty() && (highlighted_due || sweep_due) && games->artwork_attempted.size()<1024) {
                 openxmb::desktop::Library library;
                 const auto profile=library.active_profile().id;
                 const auto root_bytes=library.root().u8string();
@@ -4050,7 +4050,7 @@ namespace app
                 }
                 if(chosen) {
                     games->artwork_attempted.insert(attempt_key(*chosen));
-                    const auto game=std::move(*chosen);const auto root=library.root();const std::string secret(key);
+                    const auto game=std::move(*chosen);const auto root=library.root();const std::string secret=resolved_key;
                     std::uint32_t steam_id{};
                     if(game.runner=="steam") {
                         const auto text=game.content.generic_string();

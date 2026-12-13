@@ -769,18 +769,24 @@ void main_menu::preload(auroreengine::resource_loader& loader) {
     }
     menus.push_back(make_simple<menu::settings_menu>("Settings"_(),
         preferred_icon(asset_directory, "xmb_icon_001.png", "icon_category_settings.png"), loader, xmb, loader));
-    auto photo_menu=make_simple<menu::files_menu>("Photo"_(),
-        preferred_icon(asset_directory, "xmb_icon_002.png", "icon_category_photo.png"), loader, xmb,
-        config::CONFIG.pictures_path(), loader, menu::files_menu_profile::photo);
-    session_menu(0,std::move(photo_menu),"Save Screenshot",asset_directory/"icons/actions/screenshot.png",
-        [host=xmb] {host->save_session_screenshot();return result::success;});
-    menus.push_back(make_simple<menu::files_menu>("Music"_(),
-        preferred_icon(asset_directory, "xmb_icon_003.png", "icon_category_music.png"), loader, xmb,
-        config::CONFIG.music_path(), loader, menu::files_menu_profile::music));
-    menus.push_back(make_simple<menu::files_menu>("Video"_(),
-        preferred_icon(asset_directory, "xmb_icon_004.png", "icon_category_video.png"), loader, xmb,
-        config::CONFIG.videos_path(), loader, menu::files_menu_profile::video));
-    {
+    if(config::CONFIG.enabled("kiosk.show.photo", true)) {
+        auto photo_menu=make_simple<menu::files_menu>("Photo"_(),
+            preferred_icon(asset_directory, "xmb_icon_002.png", "icon_category_photo.png"), loader, xmb,
+            config::CONFIG.pictures_path(), loader, menu::files_menu_profile::photo);
+        session_menu(0,std::move(photo_menu),"Save Screenshot",asset_directory/"icons/actions/screenshot.png",
+            [host=xmb] {host->save_session_screenshot();return result::success;});
+    }
+    if(config::CONFIG.enabled("kiosk.show.music", true)) {
+        menus.push_back(make_simple<menu::files_menu>("Music"_(),
+            preferred_icon(asset_directory, "xmb_icon_003.png", "icon_category_music.png"), loader, xmb,
+            config::CONFIG.music_path(), loader, menu::files_menu_profile::music));
+    }
+    if(config::CONFIG.enabled("kiosk.show.video", true)) {
+        menus.push_back(make_simple<menu::files_menu>("Video"_(),
+            preferred_icon(asset_directory, "xmb_icon_004.png", "icon_category_video.png"), loader, xmb,
+            config::CONFIG.videos_path(), loader, menu::files_menu_profile::video));
+    }
+    if(config::CONFIG.enabled("kiosk.show.tv", true)) {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
         rows.push_back(make_simple<menu::action_menu_entry>("YouTube",asset_directory/"icons/services/youtube.png",loader,std::function<result()>{},
             [host=xmb](action input) {
@@ -795,7 +801,7 @@ void main_menu::preload(auroreengine::resource_loader& loader) {
             "Quit App",asset_directory/"icons/actions/quit_session.png",
             [host=xmb] {host->quit_session();return result::success;});
     }
-    {
+    if(config::CONFIG.enabled("kiosk.show.game", true)) {
         // PS3 Game column: inserted disc(s) at top, then Trophy Collection,
         // one clean Game Data Utility folder (library, cores, discs, apps),
         // followed directly by the user's games (Square cycles sort mode).
@@ -819,7 +825,7 @@ void main_menu::preload(auroreengine::resource_loader& loader) {
         session_menu(2,std::move(games_menu),"Quit Game",asset_directory/"icons/actions/quit_session.png",
             [host=xmb] {host->quit_session();return result::success;});
     }
-    {
+    if(config::CONFIG.enabled("kiosk.show.network", true)) {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
         rows.push_back(make_simple<menu::action_menu_entry>("Remote Play",
             preferred_icon(asset_directory, "theme/icon_remoteplay.png", "icon_category_network.png"), loader,
@@ -829,7 +835,7 @@ void main_menu::preload(auroreengine::resource_loader& loader) {
             [xmb = this->xmb] { xmb->open_panel("browser"); return result::success; }));
         menus.push_back(panel_menu("Network",preferred_icon(asset_directory,"xmb_icon_006.png","icon_category_network.png"),std::move(rows)));
     }
-    {
+    if(config::CONFIG.enabled("kiosk.show.friends", true)) {
         std::vector<std::unique_ptr<menu::menu_entry>> rows;
         rows.push_back(tool_entry("Local Account", "account", "xmb_icon_psn.png", &menu::tools::account));
         menus.push_back(make_simple<menu::friends_menu>("Friends",preferred_icon(asset_directory,"xmb_icon_007.png","icon_category_friends.png"),loader,xmb,loader,std::move(rows)));
@@ -869,6 +875,11 @@ void main_menu::preload(auroreengine::resource_loader& loader) {
         names.reserve(count);
         for(unsigned row=0;row<count;++row) names.push_back(column.get_submenu(row).get_name());
         column.select_submenu(static_cast<unsigned>(app::restore_column_focus(previous_focus[column_index],names)));
+    }
+    if(selected < 0) selected = 0;
+    if(!menus.empty() && static_cast<std::size_t>(selected) >= menus.size()) {
+        selected = static_cast<int>(menus.size() - 1);
+        last_selected = selected;
     }
     menus[selected]->on_open();
 
@@ -1621,6 +1632,11 @@ void main_menu::select(int index) {
     selected = index;
 
     menus[last_selected]->on_close();
+    if(selected < 0) selected = 0;
+    if(!menus.empty() && static_cast<std::size_t>(selected) >= menus.size()) {
+        selected = static_cast<int>(menus.size() - 1);
+        last_selected = selected;
+    }
     menus[selected]->on_open();
 
     last_selected_menu_item = menus[selected]->get_selected_submenu();
