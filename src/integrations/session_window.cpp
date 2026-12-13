@@ -175,7 +175,7 @@ bool session_window_covers(const SessionWindowTarget& target,std::uintptr_t own_
      !client_geometry(reinterpret_cast<HWND>(target.handle),client,width,height))return false;
   return client.left<=source.left&&client.top<=source.top&&client.right>=source.right&&client.bottom>=source.bottom;
 }
-bool place_session_window_with(const SessionWindowTarget& target,std::uintptr_t own_window,std::optional<bool>& fills) {
+bool place_session_window_with(const SessionWindowTarget& target,std::uintptr_t own_window,std::optional<bool>& fills,bool force_borderless_fullscreen) {
   PhysicalCoordinates coordinates;
   const HWND own=reinterpret_cast<HWND>(own_window),hwnd=reinterpret_cast<HWND>(target.handle);
   if(!valid_target(target)||!own||!IsWindow(own)||!IsWindowVisible(hwnd)||IsIconic(hwnd))return false;
@@ -184,6 +184,25 @@ bool place_session_window_with(const SessionWindowTarget& target,std::uintptr_t 
   RECT window{};
   if(!GetMonitorInfoW(home,&to)||!GetMonitorInfoW(current,&from)||!GetWindowRect(hwnd,&window))return false;
   const auto covers=[&](const RECT& r){return window.left<=r.left&&window.top<=r.top&&window.right>=r.right&&window.bottom>=r.bottom;};
+  if(force_borderless_fullscreen) {
+    fills = true;
+    const LONG_PTR style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+    const LONG_PTR ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    constexpr LONG_PTR kChromeStyles = WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU;
+    constexpr LONG_PTR kChromeExStyles = WS_EX_DLGMODALFRAME | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE;
+    const bool has_chrome = (style & kChromeStyles) != 0 || (ex_style & kChromeExStyles) != 0;
+    const bool has_menu = GetMenu(hwnd) != nullptr;
+    if(home == current && !has_chrome && !has_menu && covers(to.rcMonitor)) return true;
+    if(has_chrome) {
+      SetWindowLongPtrW(hwnd, GWL_STYLE, (style & ~kChromeStyles) | WS_POPUP);
+      SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style & ~kChromeExStyles);
+    }
+    if(has_menu) SetMenu(hwnd, nullptr);
+    const RECT& dst = to.rcMonitor;
+    SetWindowPos(hwnd, nullptr, dst.left, dst.top, dst.right - dst.left, dst.bottom - dst.top,
+                 SWP_FRAMECHANGED | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    return false;
+  }
   if(home==current) {
     // Already here: done, unless it was moved filling its display and has
     // since been rescaled short of filling this one.
@@ -427,7 +446,7 @@ bool session_window_covers(const SessionWindowTarget& target,std::uintptr_t own_
   return source&&client&&client->x<=source->x&&client->y<=source->y&&
     client->x+client->width>=source->x+source->width&&client->y+client->height>=source->y+source->height;
 }
-bool place_session_window_with(const SessionWindowTarget&,std::uintptr_t,std::optional<bool>&) {return false;}
+bool place_session_window_with(const SessionWindowTarget&,std::uintptr_t,std::optional<bool>&,bool) {return false;}
 SessionCaptureResult capture_session_window(const SessionWindowTarget& target,const std::filesystem::path& destination,std::uintptr_t excluded_shell_handle,std::stop_token cancellation) {
   if(cancellation.stop_requested())return {CaptureState::unavailable,"Screenshot capture cancelled."};
   Connection x;if(!x||!valid_target(x,target))return {CaptureState::unavailable,"A native local X11 session window is required for capture."};
@@ -464,7 +483,7 @@ Result focus_session_window(const SessionWindowTarget&) { return {false, "Sessio
 Result request_session_window_focus(const SessionWindowTarget&) {return {false,"Session window switching is unavailable on this platform."};}
 bool session_window_focused(const SessionWindowTarget&) {return false;}
 bool session_window_covers(const SessionWindowTarget&,std::uintptr_t) {return false;}
-bool place_session_window_with(const SessionWindowTarget&,std::uintptr_t,std::optional<bool>&) {return false;}
+bool place_session_window_with(const SessionWindowTarget&,std::uintptr_t,std::optional<bool>&,bool) {return false;}
 SessionCaptureResult capture_session_window(const SessionWindowTarget&, const std::filesystem::path&, std::uintptr_t,std::stop_token cancellation) { return {CaptureState::unavailable,cancellation.stop_requested()?"Screenshot capture cancelled.":"Session window capture is unavailable on this platform."}; }
 } // namespace openxmb::integrations
 #endif

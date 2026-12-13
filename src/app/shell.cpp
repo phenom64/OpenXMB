@@ -346,6 +346,7 @@ namespace app
             std::chrono::steady_clock::time_point started,next_attempt{},hold_until{},covered_since{};
             bool placed{};  // on OpenXMB's display
             std::optional<bool> fills;  // it filled the display it opened on
+            bool force_borderless_fullscreen{};  // strip emulator chrome and fill OpenXMB's display
         };
         std::optional<LaunchHandoff> launch_handoff;
         struct DeferredAppLaunch {
@@ -692,7 +693,6 @@ namespace app
 #if OPENXMB_ENABLE_VIDEO_PLAYER
         video_background_render = std::make_unique<render::video_background>(win->rhi(), win);
 #endif
-        wave_render = std::make_unique<render::wave_renderer>(win->rhi());
         procedural_wave_render = std::make_unique<render::procedural_wave_renderer>(win->rhi());
         firmware_glass_icon_render =
             std::make_unique<openxmb::xmb::FirmwareGlassIconRenderer>(win->rhi());
@@ -973,7 +973,6 @@ namespace app
             if(wordmark_font_render) wordmark_font_render->rebuild_pipelines(rhi_shell_passes());
             image_render->preload(rhi_all_passes());
             simple_render->preload(rhi_all_passes());
-            if(wave_render_ready) wave_render->preload(rhi_background_passes());
             if(monthly_background_ready) {
                 try {
                     monthly_background_render->preload(rhi_background_passes());
@@ -1551,7 +1550,7 @@ namespace app
                     ci.fade_alpha = std::clamp(music_mix, 0.0F, 1.0F);
                     auto& rhi_cmd = cmd;
                     canyon_visualizer->render(rhi_cmd, ci);
-                } else if(!use_firmware_original && (music_scene||music_mix>0.001F||config::CONFIG.backgroundType == config::config::background_type::original)) {
+                } else if(!use_firmware_original && (music_scene||music_mix>0.001F||config::CONFIG.backgroundType == config::config::background_type::original||classic_background)) {
                     if(can_render_monthly_background) {
                         if(!monthly_background_ready) {
                             try {
@@ -1586,25 +1585,15 @@ namespace app
                         procedural_wave_render->preload(rhi_background_passes());
                         procedural_wave_ready = true;
                     }
+                    const bool prev_particles = procedural_wave_render->particles_enabled;
+                    if(classic_background) procedural_wave_render->particles_enabled = false;
                     auto& rhi_cmd = cmd;
                     procedural_wave_render->render(
                         rhi_cmd,
                         original_effect_tint, original_effect_brightness,
                         static_cast<float>(config::CONFIG.enabled("power.reduced.motion",false)?36.0:fixed_wave_seconds_from_environment().value_or(boot.wave_boot_time_seconds)));
+                    procedural_wave_render->particles_enabled = prev_particles;
 
-                }
-                else if(config::CONFIG.backgroundType == config::config::background_type::wave) {
-                    if(!wave_render_ready) {
-                        wave_render->preload(rhi_background_passes());
-                        wave_render_ready = true;
-                    }
-                    wave_render->waveColor = baseThemeColour; // PS3 look: wave uses base, brightness on background only
-                    // Fixed harness time freezes the wave like reduced motion does.
-                    wave_render->paused=config::CONFIG.enabled("power.reduced.motion",false)||fixed_wave_seconds_from_environment().has_value();
-                    if(config::CONFIG.wavesEnabled) {
-                        auto& rhi_cmd = cmd;
-                        wave_render->render(rhi_cmd);
-                    }
                 }
                 else if(config::CONFIG.backgroundType == config::config::background_type::image) {
                     if(backgroundTexture) {
@@ -2071,7 +2060,9 @@ namespace app
             descriptor.identity=game.id; descriptor.title=game.title;
             descriptor.provider=game.platform.empty()?"native":game.platform;
             const auto launch_target=openxmb::desktop::launch_game_target(game);
-            const auto plan=openxmb::desktop::plan_game_launch(launch_target,openxmb::desktop::runner_options_from_preferences(config::CONFIG.preferences));
+            const bool launch_fullscreen = !win || win->config.fullscreen ||
+                (win->win && (SDL_GetWindowFlags(win->win.get()) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP | SDL_WINDOW_BORDERLESS)) != 0);
+            const auto plan=openxmb::desktop::plan_game_launch(launch_target,openxmb::desktop::runner_options_from_preferences(config::CONFIG.preferences), launch_fullscreen);
             if(!plan&&!plan.missing_core.empty()) {offer_libretro_cores({plan.missing_core},plan.message);return result::success;}
             if(!plan) throw std::runtime_error(plan.message);
             descriptor.runner=plan.runner;
@@ -2143,7 +2134,8 @@ namespace app
             }
             games->launched_minimized=false;
             games->launch_handoff=game_state::LaunchHandoff{launched.session_id,
-                config::CONFIG.preference("games.launch","Minimise")=="Minimise",false,std::chrono::steady_clock::now()};
+                config::CONFIG.preference("games.launch","Minimise")=="Minimise",false,std::chrono::steady_clock::now(),
+                {},{},{},false,std::nullopt,launch_fullscreen && plan.runner=="ppsspp"};
             const auto brand=openxmb::xmb::resolve_gameboot_brand(plan.runner,game.platform);
             std::filesystem::path rpcs3_hint;
             if(games->rpcs3_config) rpcs3_hint=games->rpcs3_config->dev_hdd0.parent_path();
@@ -2295,6 +2287,7 @@ namespace app
         std::shared_ptr<std::atomic<bool>> ps2_intro_done;
         std::vector<std::shared_ptr<texture>> psp_video;
         double psp_fps = 29.97;
+        std::optional<std::vector<std::uint8_t>> psp_audio_wav;
         if(brand == openxmb::xmb::GamebootBrand::ps3) {
             logo = ensure_ps3_gameboot_logo(rpcs3_hint);
         } else if(brand == openxmb::xmb::GamebootBrand::psp && loader) {
@@ -2372,6 +2365,127 @@ namespace app
                     }
                     avformat_close_input(&fmt);
                 }
+                // Decode authentic PSP ATRAC3+ audio from gameboot.pmf MPEG-PS private stream 1 (0xBD).
+                {
+                    std::error_code ec;
+                    const auto fsize = std::filesystem::file_size(*pmf, ec);
+                    if(!ec && fsize >= 0x800U && fsize <= 8U * 1024U * 1024U) {
+                        std::ifstream in(*pmf, std::ios::binary);
+                        std::vector<std::uint8_t> raw(static_cast<std::size_t>(fsize));
+                        if(in.read(reinterpret_cast<char*>(raw.data()), static_cast<std::streamsize>(raw.size())) &&
+                           std::memcmp(raw.data(), "PSMF", 4) == 0) {
+                            const std::uint32_t stream_off =
+                                (static_cast<std::uint32_t>(raw[8]) << 24) |
+                                (static_cast<std::uint32_t>(raw[9]) << 16) |
+                                (static_cast<std::uint32_t>(raw[10]) << 8) |
+                                static_cast<std::uint32_t>(raw[11]);
+                            std::vector<std::uint8_t> at3;
+                            for(std::size_t pos = stream_off; pos + 9U < raw.size(); ) {
+                                if(raw[pos] == 0x00U && raw[pos + 1] == 0x00U &&
+                                   raw[pos + 2] == 0x01U && raw[pos + 3] == 0xBDU) {
+                                    const std::uint16_t pes_len =
+                                        static_cast<std::uint16_t>((static_cast<std::uint16_t>(raw[pos + 4]) << 8) | raw[pos + 5]);
+                                    const std::size_t hdr_len = raw[pos + 8];
+                                    const std::size_t payload_start = pos + 9U + hdr_len;
+                                    const std::size_t payload_end = std::min(raw.size(), pos + 6U + pes_len);
+                                    if(payload_start + 4U < payload_end && raw[payload_start] == 0x00U) {
+                                        at3.insert(at3.end(),
+                                                   raw.begin() + static_cast<std::ptrdiff_t>(payload_start + 4U),
+                                                   raw.begin() + static_cast<std::ptrdiff_t>(payload_end));
+                                    }
+                                    pos = payload_end;
+                                } else {
+                                    ++pos;
+                                }
+                            }
+                            if(at3.size() >= 16U && at3[0] == 0x0FU && at3[1] == 0xD0U) {
+                                const int frame_bytes = ((((static_cast<int>(at3[2]) & 0x03) << 8) | static_cast<int>(at3[3])) + 1) * 8;
+                                const AVCodec* acodec = avcodec_find_decoder(AV_CODEC_ID_ATRAC3P);
+                                AVCodecContext* actx = acodec ? avcodec_alloc_context3(acodec) : nullptr;
+                                if(actx && frame_bytes > 0) {
+                                    actx->sample_rate = 44100;
+                                    av_channel_layout_default(&actx->ch_layout, 2);
+                                    actx->block_align = frame_bytes;
+                                    if(avcodec_open2(actx, acodec, nullptr) >= 0) {
+                                        AVPacket* apkt = av_packet_alloc();
+                                        AVFrame* aframe = av_frame_alloc();
+                                        std::vector<std::int16_t> pcm;
+                                        if(apkt && aframe) {
+                                            for(std::size_t off = 0; off + 8U + static_cast<std::size_t>(frame_bytes) <= at3.size(); ) {
+                                                if(at3[off] != 0x0FU || at3[off + 1] != 0xD0U) { ++off; continue; }
+                                                const int fb = ((((static_cast<int>(at3[off + 2]) & 0x03) << 8) | static_cast<int>(at3[off + 3])) + 1) * 8;
+                                                if(fb != frame_bytes || off + 8U + static_cast<std::size_t>(fb) > at3.size()) break;
+                                                apkt->data = at3.data() + off + 8U;
+                                                apkt->size = fb;
+                                                if(avcodec_send_packet(actx, apkt) >= 0) {
+                                                    while(avcodec_receive_frame(actx, aframe) >= 0) {
+                                                        const int ch = std::min(2, aframe->ch_layout.nb_channels);
+                                                        for(int s = 0; s < aframe->nb_samples; ++s) {
+                                                            for(int c = 0; c < 2; ++c) {
+                                                                const int sc = std::min(c, ch - 1);
+                                                                float v = 0.0F;
+                                                                if(aframe->format == AV_SAMPLE_FMT_FLTP)
+                                                                    v = reinterpret_cast<const float*>(aframe->data[sc])[s];
+                                                                else if(aframe->format == AV_SAMPLE_FMT_FLT)
+                                                                    v = reinterpret_cast<const float*>(aframe->data[0])[s * ch + sc];
+                                                                else if(aframe->format == AV_SAMPLE_FMT_S16P)
+                                                                    v = static_cast<float>(reinterpret_cast<const std::int16_t*>(aframe->data[sc])[s]) / 32768.0F;
+                                                                else if(aframe->format == AV_SAMPLE_FMT_S16)
+                                                                    v = static_cast<float>(reinterpret_cast<const std::int16_t*>(aframe->data[0])[s * ch + sc]) / 32768.0F;
+                                                                const float clamped = std::clamp(v, -1.0F, 1.0F);
+                                                                pcm.push_back(static_cast<std::int16_t>(std::lround(clamped * 32767.0F)));
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                off += 8U + static_cast<std::size_t>(fb);
+                                            }
+                                        }
+                                        if(aframe) av_frame_free(&aframe);
+                                        if(apkt) av_packet_free(&apkt);
+                                        if(!pcm.empty()) {
+                                            const std::uint32_t data_bytes = static_cast<std::uint32_t>(pcm.size() * sizeof(std::int16_t));
+                                            const std::uint32_t riff_size = 36U + data_bytes;
+                                            const std::uint32_t sample_rate = static_cast<std::uint32_t>(actx->sample_rate > 0 ? actx->sample_rate : 44100);
+                                            const std::uint16_t channels = 2U;
+                                            const std::uint16_t bits = 16U;
+                                            const std::uint32_t byte_rate = sample_rate * channels * (bits / 8U);
+                                            const std::uint16_t block_align = static_cast<std::uint16_t>(channels * (bits / 8U));
+                                            std::vector<std::uint8_t> wav(44U + data_bytes);
+                                            auto put32 = [&](std::size_t o, std::uint32_t v) {
+                                                wav[o] = static_cast<std::uint8_t>(v & 0xFFU);
+                                                wav[o + 1] = static_cast<std::uint8_t>((v >> 8) & 0xFFU);
+                                                wav[o + 2] = static_cast<std::uint8_t>((v >> 16) & 0xFFU);
+                                                wav[o + 3] = static_cast<std::uint8_t>((v >> 24) & 0xFFU);
+                                            };
+                                            auto put16 = [&](std::size_t o, std::uint16_t v) {
+                                                wav[o] = static_cast<std::uint8_t>(v & 0xFFU);
+                                                wav[o + 1] = static_cast<std::uint8_t>((v >> 8) & 0xFFU);
+                                            };
+                                            std::memcpy(wav.data(), "RIFF", 4);
+                                            put32(4, riff_size);
+                                            std::memcpy(wav.data() + 8, "WAVEfmt ", 8);
+                                            put32(16, 16U);
+                                            put16(20, 1U);
+                                            put16(22, channels);
+                                            put32(24, sample_rate);
+                                            put32(28, byte_rate);
+                                            put16(32, block_align);
+                                            put16(34, bits);
+                                            std::memcpy(wav.data() + 36, "data", 4);
+                                            put32(40, data_bytes);
+                                            std::memcpy(wav.data() + 44, pcm.data(), data_bytes);
+                                            psp_audio_wav = std::move(wav);
+                                            spdlog::info("PSP gameboot decoded ATRAC3+ audio ({} samples @ {} Hz) from {}",
+                                                         pcm.size() / 2U, sample_rate, pmf_path);
+                                        }
+                                    }
+                                }
+                                if(actx) avcodec_free_context(&actx);
+                            }
+                        }
+                    }
+                }
             }
 #endif
         } else if(brand == openxmb::xmb::GamebootBrand::ps2_native && !content_path.empty() && loader) {
@@ -2435,7 +2549,8 @@ namespace app
             }
         }
         emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(intro),
-                                               std::move(ps2_wordmark), std::move(ps2_intro_done), std::move(psp_video), psp_fps);
+                                               std::move(ps2_wordmark), std::move(ps2_intro_done), std::move(psp_video), psp_fps,
+                                               std::move(psp_audio_wav));
     }
 
     std::vector<openxmb::desktop::InsertedDisc> shell::inserted_discs() const {
@@ -3158,7 +3273,7 @@ namespace app
                 const auto& target=*active->window;
                 // A game that opens on another display (an emulator restoring
                 // its last position) follows OpenXMB to the one it is shown on.
-                if(!handoff.placed && openxmb::integrations::place_session_window_with(target, games->shell_handle, handoff.fills))
+                if(!handoff.placed && openxmb::integrations::place_session_window_with(target, games->shell_handle, handoff.fills, handoff.force_borderless_fullscreen))
                     handoff.placed = true;
                 const bool covers = openxmb::integrations::session_window_covers(target, games->shell_handle);
                 bool visible_non_iconic = true;

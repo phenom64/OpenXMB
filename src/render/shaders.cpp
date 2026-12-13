@@ -32,21 +32,6 @@ import auroreengine;
 
 namespace render::shaders {
 
-namespace wave_renderer {
-    #pragma clang diagnostic push
-    #pragma clang diagnostic ignored "-Wc23-extensions"
-    constexpr char vert_array[] = {
-    #embed "shaders/wave.vert.blob"
-    };
-    constexpr char frag_array[] = {
-    #embed "shaders/wave.frag.blob"
-    };
-    #pragma clang diagnostic pop
-
-    auroreengine::rhi::ShaderBlob vert() { return auroreengine::rhi::shader<std::to_array(vert_array)>(); }
-    auroreengine::rhi::ShaderBlob frag() { return auroreengine::rhi::shader<std::to_array(frag_array)>(); }
-}
-
 namespace procedural_wave {
     #pragma clang diagnostic push
     #pragma clang diagnostic ignored "-Wc23-extensions"

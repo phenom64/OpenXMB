@@ -70,10 +70,12 @@ public:
       std::shared_ptr<auroreengine::texture> ps2_wordmark = {},
       std::shared_ptr<const std::atomic<bool>> ps2_intro_done = {},
       std::vector<std::shared_ptr<auroreengine::texture>> psp_video = {},
-      double psp_fps = 29.97)
+      double psp_fps = 29.97,
+      std::optional<std::vector<std::uint8_t>> psp_wav = {})
       : start_(start), brand_(brand), logo_texture_(std::move(logo_texture)), ps2_intro_(std::move(ps2_intro)),
         ps2_wordmark_(std::move(ps2_wordmark)), ps2_intro_done_(std::move(ps2_intro_done)),
-        psp_video_(std::move(psp_video)), psp_fps_(psp_fps), pack_(std::move(pack)) {
+        psp_video_(std::move(psp_video)), psp_fps_(psp_fps), pack_(std::move(pack)),
+        psp_wav_(std::move(psp_wav)) {
     if(has_ps2_disc_logo()) {
       const std::string pcsx2_pref = config::CONFIG.preference("runner.pcsx2.path");
       std::filesystem::path pcsx2(std::u8string(pcsx2_pref.begin(), pcsx2_pref.end()));
@@ -122,6 +124,9 @@ public:
           started_audio_ = true;
           play_ps2_cue();
         }
+      } else if(brand_ == openxmb::xmb::GamebootBrand::psp) {
+        started_audio_ = true;
+        play_psp_cue();
       } else {
         started_audio_ = true;
         if(!openxmb::xmb::gameboot_is_emulator_native(brand_)) play_cue();
@@ -381,6 +386,28 @@ private:
     draw(auroreengine::rhi::texture_ref(*logo_texture_), tw * pose.scale, th * pose.scale, dx, dy, tint);
   }
 
+  void play_psp_cue() {
+    // Authentic PSP gameboot ATRAC3+ audio decoded at runtime from the user's
+    // own PSP firmware gameboot.pmf; an explicit sounds/psp_gameboot.wav overrides it.
+    sdl::mix::Chunk* chunk = nullptr;
+    const auto override_path = config::CONFIG.asset_directory / "sounds/psp_gameboot.wav";
+    if(std::filesystem::is_regular_file(override_path)) chunk = sdl::mix::LoadWAV(override_path.string().c_str());
+    if(!chunk && psp_wav_ && !psp_wav_->empty()) {
+      if(auto* rw = sdl::RWFromConstMem(psp_wav_->data(), static_cast<int>(psp_wav_->size())))
+        chunk = sdl::mix::LoadWAV_RW(rw, 1);
+    }
+    if(!chunk) {
+      play_cue();
+      return;
+    }
+    sound_ = chunk;
+    const double volume = std::clamp(config::CONFIG.number("audio.master", 100) / 100.0, 0.0, 1.0) *
+                          std::clamp(config::CONFIG.number("audio.effects", 100) / 100.0, 0.0, 1.0);
+    sdl::mix::VolumeChunk(chunk, static_cast<int>(112 * volume));
+    channel_ = sdl::mix::PlayChannel(-1, chunk, 0);
+    cue_length_ = chunk_seconds(chunk);
+  }
+
   void play_ps2_cue() {
     // The BIOS's own logo chime, rendered from the user's PS2 BIOS (see
     // ps2_logo_sound.hpp); an explicit sounds/ps2_gameboot.wav overrides it.
@@ -467,6 +494,7 @@ private:
   bool started_audio_{false};
   std::future<std::optional<std::vector<std::uint8_t>>> ps2_sound_;
   std::optional<std::vector<std::uint8_t>> ps2_wav_;
+  std::optional<std::vector<std::uint8_t>> psp_wav_;
 };
 
 }

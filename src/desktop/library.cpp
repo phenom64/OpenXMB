@@ -1080,13 +1080,28 @@ fs::path Library::switch_profile(const std::string &id) {
 std::vector<Game> Library::games() const {
   return games(active_id(root_));
 }
+bool is_known_emulator_executable(const fs::path& path) {
+  if (path.empty()) return false;
+  const std::string stem = lower(path.stem().string());
+  if (stem.empty()) return false;
+  static constexpr std::array<std::string_view, 7> prefixes{
+      "ppsspp", "pcsx2", "duckstation", "rpcs3", "dolphin", "retroarch", "xenia"};
+  for (const auto prefix : prefixes) {
+    if (stem == prefix || stem.starts_with(prefix)) return true;
+  }
+  return false;
+}
+bool is_hidden_emulator_entry(const Game& value) {
+  const bool is_native = value.runner.empty() || value.runner == "native";
+  return is_native && is_known_emulator_executable(value.executable);
+}
 std::vector<Game> Library::games(const std::string &profile_id) const {
   valid_id(profile_id);
   const auto entries=profiles();
   if(std::ranges::none_of(entries,[&](const Profile& value){return value.id==profile_id;}))
     throw std::runtime_error("Profile does not exist");
   auto result=items<Game>(read(profile_directory(profile_id)/"library.json",{{"version",1}}),"games",game);
-  std::erase_if(result,[](const Game& value){return !steam_game_is_playable(value);});
+  std::erase_if(result,[](const Game& value){return !steam_game_is_playable(value) || is_hidden_emulator_entry(value);});
   return result;
 }
 Game Library::save_game(Game value) {
@@ -1259,7 +1274,9 @@ GameDiscovery discover_games(const std::vector<fs::path>& configured_roots, Game
           found = fallback_emulator_disc_game(path, "duckstation", "PlayStation (DuckStation)", "PlayStation");
           refresh_meta = true;
         } else if (path.extension() == ".desktop") found = desktop_file(path);
-        else if (executable_file(*it)) { found.title = path.stem().string(); found.executable = path; found.working_directory = path.parent_path(); }
+        else if (!is_pcsx2_root && !is_duckstation_root && !is_ppsspp_root && executable_file(*it) && !is_known_emulator_executable(path)) {
+          found.title = path.stem().string(); found.executable = path; found.working_directory = path.parent_path();
+        }
         else continue;
       } catch (const std::exception &) { continue; }
       accept(std::move(found), refresh_meta);
@@ -1282,7 +1299,7 @@ std::size_t Library::import_games(const GameDiscovery& discovered) {
   for (std::size_t i = 0; i < existing.size(); ++i) paths.emplace(identity(existing[i]), i);
   std::size_t count = 0;
   const auto accept = [&](Game found, bool manifest = false) {
-    if(!steam_game_is_playable(found))return;
+    if(!steam_game_is_playable(found) || is_hidden_emulator_entry(found))return;
     if (found.title.empty() || (found.executable.empty() && (found.runner.empty() || found.content.empty()))) return;
     const std::array<std::pair<const char*,fs::path Game::*>,6> roles{{{"icon",&Game::icon},{"background",&Game::background},{"preview",&Game::preview},{"music",&Game::music},{"cover",&Game::cover},{"logo",&Game::logo}}};
     for(const auto& [role,member]:roles)found.automatic_artwork[role]=found.*member;

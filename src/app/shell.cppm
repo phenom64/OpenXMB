@@ -403,7 +403,6 @@ namespace app
             bool firmware_background_drawn_ = false;
             std::unique_ptr<image_renderer> image_render;
             std::unique_ptr<simple_renderer> simple_render;
-            std::unique_ptr<render::wave_renderer> wave_render;
             std::unique_ptr<render::procedural_wave_renderer> procedural_wave_render;
             std::unique_ptr<openxmb::xmb::FirmwareGlassIconRenderer> firmware_glass_icon_render;
             std::unique_ptr<openxmb::xmb::FirmwareWaveRenderer> firmware_wave_render;
@@ -426,7 +425,6 @@ namespace app
             bool cached_battery_charging_{false};
             bool monthly_background_failed{};
             bool monthly_background_ready{};
-            bool wave_render_ready{};
             bool procedural_wave_ready{};
             bool firmware_wave_failed{};
             bool gaia_visualizer_failed{};

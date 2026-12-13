@@ -565,7 +565,6 @@ set(XMS_MODULE_SOURCES
   src/programs/text_viewer.cppm
   src/render/module.cppm
   src/render/shaders.cppm
-  src/render/components/wave_renderer.cppm
   src/render/components/procedural_wave_renderer.cppm
   src/xmb/presentation/root_scene.cppm
   src/xmb/renderer/canyon_visualizer.cppm
@@ -609,8 +608,6 @@ endif()
 set(XMS_SHADERS
   shaders/procedural_wave.vert
   shaders/procedural_wave.frag
-  shaders/wave.vert
-  shaders/wave.frag
   shaders/monthly_background.vert
   shaders/monthly_background.frag
   shaders/firmware_fullscreen.vert

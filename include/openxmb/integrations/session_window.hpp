@@ -37,7 +37,7 @@ struct SessionWindowBounds {int x{},y{};unsigned width{},height{};};
 // application may rescale itself for the new display's DPI after the move and
 // need resizing once more. Returns true once the window is placed, false while
 // it is not (not yet visible, still settling, or unsupported platform).
-[[nodiscard]] bool place_session_window_with(const SessionWindowTarget& target,std::uintptr_t own_window,std::optional<bool>& fills);
+[[nodiscard]] bool place_session_window_with(const SessionWindowTarget& target,std::uintptr_t own_window,std::optional<bool>& fills,bool force_borderless_fullscreen=false);
 // PNG capture of the foreground client. Windows Graphics Capture isolates the
 // exact HWND; unsupported systems and X11 require an unobstructed visible client.
 // A valid hidden/minimized

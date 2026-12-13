@@ -164,58 +164,6 @@
       "sha256": "01c64f66fc36603db9cd2bef16607de234ba0df2901305aa9cebb287cc717b1e",
       "source_relative_path": "interfaceFX/AudioServer/NSE.charge.wav",
       "target_pack": "identity"
-    },
-    {
-      "bytes": 2076,
-      "fallback": "clean-static-background",
-      "license": "GPL-3.0-only",
-      "license_record": "LICENSE.RetroArch",
-      "logical_id": "identity.classic.wave-vertex-shader",
-      "provenance_classification": "known-open-license; adapted-from-RetroArch",
-      "required_optional_tier": "required-classic-fallback",
-      "role": "classic-wave-shader",
-      "sha256": "bf2fe9040ffbc3766f1986375fcfcdbbe824ec94b0f28ef3019eeebcefa90b49",
-      "source_relative_path": "shaders/wave.vert",
-      "target_pack": "identity"
-    },
-    {
-      "bytes": 1369,
-      "fallback": "clean-static-background",
-      "license": "GPL-3.0-only",
-      "license_record": "LICENSE.RetroArch",
-      "logical_id": "identity.classic.wave-fragment-shader",
-      "provenance_classification": "known-open-license; adapted-from-RetroArch",
-      "required_optional_tier": "required-classic-fallback",
-      "role": "classic-wave-shader",
-      "sha256": "6ba9149e10fc402c3bdc15eac3c06faaf925adc014f77d42472e00e2ee0895df",
-      "source_relative_path": "shaders/wave.frag",
-      "target_pack": "identity"
-    },
-    {
-      "bytes": 543,
-      "fallback": "none",
-      "license": "GPL-3.0-only",
-      "license_record": "self",
-      "logical_id": "identity.classic.retroarch-license",
-      "provenance_classification": "known-open-license",
-      "required_optional_tier": "required-license",
-      "role": "classic-wave-license",
-      "sha256": "6a155c9af8d6114f059bae61deff079277f1ceb05898c9207b992d41650d487f",
-      "source_relative_path": "LICENSE.RetroArch",
-      "target_pack": "identity"
-    },
-    {
-      "bytes": 356,
-      "fallback": "none",
-      "license": "GPL-3.0-only",
-      "license_record": "LICENSE.RetroArch",
-      "logical_id": "identity.classic.retroarch-source-header",
-      "provenance_classification": "known-open-license",
-      "required_optional_tier": "required-attribution",
-      "role": "classic-wave-source-attribution",
-      "sha256": "5f7a85d5473d4c5037f213796484876c09a87419ece982f3e593deed5b9354e2",
-      "source_relative_path": "tools/licensing/headers/header_retroarch_wave_shader.txt",
-      "target_pack": "identity"
     }
   ],
   "compatibility_fallback": {

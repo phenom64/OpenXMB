@@ -24,11 +24,6 @@ import auroreengine;
 
 export namespace render::shaders {
 
-namespace wave_renderer {
-    auroreengine::rhi::ShaderBlob vert();
-    auroreengine::rhi::ShaderBlob frag();
-}
-
 namespace procedural_wave {
     auroreengine::rhi::ShaderBlob vert();
     auroreengine::rhi::ShaderBlob frag();

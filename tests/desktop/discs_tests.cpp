@@ -246,6 +246,18 @@ void scan(const fs::path& root) {
   const auto disc = std::ranges::find_if(listed, [&](const auto& entry) { return entry.game.content == elsewhere / "Registered Disc.iso"; });
   require(disc != listed.end() && disc->game.runner == "rpcs3" && disc->game.title == "Test Disc Game" && disc->game.title_id == "BLUS30001",
           "a PS3 ISO registered in RPCS3's games.yml must be listed");
+
+  // Emulator executables (such as PPSSPPWindows.exe / PPSSPPWindows64.exe)
+  // placed inside a scanned folder must never be imported as native games.
+  const auto emu_dir = root / "emu_scan";
+  fs::create_directories(emu_dir);
+  write_file(emu_dir / "PPSSPPWindows.exe", bytes_of("MZ"));
+  write_file(emu_dir / "PPSSPPWindows64.exe", bytes_of("MZ"));
+  const auto emu_listed = discover_games({emu_dir}, registered);
+  for (const auto& entry : emu_listed) {
+    require(entry.game.title != "PPSSPPWindows" && entry.game.title != "PPSSPPWindows64",
+            "PPSSPP emulator executables must never appear as games in the Games column");
+  }
 }
 }
 
