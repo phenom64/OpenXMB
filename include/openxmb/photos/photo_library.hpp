@@ -56,6 +56,8 @@ bool supported_image(const std::filesystem::path& path);
 std::vector<std::filesystem::path> gallery(const std::filesystem::path& selected);
 Metadata metadata(const std::filesystem::path& path);
 Bitmap load_bitmap(const std::filesystem::path& path, int maximum_edge = 2048);
+// A logo with its transparency. SVGs are drawn at 1920 wide so they stay sharp.
+Bitmap load_logo(const std::filesystem::path& path);
 // Decodes encoded JPEG, PNG or WebP bytes at no more than maximum_edge pixels
 // on the longer side without holding the full-size image; nothing when the
 // format has no scaled decoder or the image exceeds the pixel limit.

@@ -92,7 +92,7 @@ namespace {
 
 } // namespace
 
-BootSample sample_boot_timeline(double elapsed_seconds) noexcept {
+BootSample sample_boot_timeline(double elapsed_seconds, bool prototype_090) noexcept {
   using M = BootMilestones;
   const auto time =
       std::isfinite(elapsed_seconds) ? std::max(0.0, elapsed_seconds) : 0.0;
@@ -100,6 +100,7 @@ BootSample sample_boot_timeline(double elapsed_seconds) noexcept {
   BootSample sample{};
   sample.elapsed_seconds = time;
   sample.wave_boot_time_seconds = startup_wave_time(time);
+  sample.shape_seconds = time;
   sample.wave_gain = smooth(ramp(time, M::wave_emerge_seconds, 2.6));
   sample.wave_geometry_progress = ramp(time, 1.3, 4.2);
   sample.background_active = time < M::complete_seconds;
@@ -114,10 +115,18 @@ BootSample sample_boot_timeline(double elapsed_seconds) noexcept {
       identity_sweep_curve(time, 1.62, 2.62, 4.38, 5.15),
       identity_sweep_curve(time, 1.98, 2.98, 4.70, 5.45),
   };
+  if (prototype_090) {
+    // Read off the 0.90 coldboot frame by frame.
+    sample.identity_gradient = {
+        identity_sweep_curve(time, 0.95, 1.50, 3.25, 3.65),
+        identity_sweep_curve(time, 1.20, 1.70, 3.40, 3.80),
+        identity_sweep_curve(time, 1.40, 1.90, 3.50, 3.95),
+    };
+  }
   sample.identity_opacity=*std::max_element(sample.identity_gradient.begin(),sample.identity_gradient.end());
   // Fully written at 2.98 s (the last sweep's peak); the glow is gone by
   // 3.9 s, ahead of the fade-out that starts at 4.05 s.
-  sample.identity_glow = sample.identity_opacity > 0.0 ? 1.0 - smooth(ramp(time, 2.98, 3.9)) : 0.0;
+  sample.identity_glow = sample.identity_opacity > 0.0 ? 1.0 - smooth(prototype_090 ? ramp(time, 1.9, 3.1) : ramp(time, 2.98, 3.9)) : 0.0;
   sample.identity_scale=1.0;
   sample.identity_blur_px=0.0;
 
@@ -147,14 +156,20 @@ BootSample sample_boot_timeline(double elapsed_seconds) noexcept {
 
 BootSample BootTimeline::sample(double elapsed_seconds) noexcept {
   if (skipped_) {
-    auto result = sample_boot_timeline(BootMilestones::customised_seconds);
+    auto result = sample_boot_timeline(BootMilestones::customised_seconds, prototype_090_);
     result.elapsed_seconds = std::max(0.0, elapsed_seconds);
     result.skipped = true;
     return result;
   }
 
-  auto result = sample_boot_timeline(elapsed_seconds + warning_skip_seconds_);
+  auto result = sample_boot_timeline(elapsed_seconds + warning_skip_seconds_, prototype_090_);
   result.wave_boot_time_seconds = startup_wave_time(elapsed_seconds);
+  result.shape_seconds = elapsed_seconds;
+  if (dismissed_at_ >= 0.0) {
+    const double since = elapsed_seconds - dismissed_at_;
+    result.warning_opacity = 1.0 - smooth(ramp(since, 0.0, BootMilestones::warning_dismiss_fade));
+    result.warning_backdrop_blur_px = dismissed_blur_px_ * (1.0 - smooth(ramp(since, 0.0, 0.5)));
+  }
   if (!startup_cue_emitted_ && !result.complete) {
     result.effect = BootEffect::play_startup_cue;
     startup_cue_emitted_ = true;
@@ -163,17 +178,19 @@ BootSample BootTimeline::sample(double elapsed_seconds) noexcept {
 }
 
 bool BootTimeline::dismiss_warning(double elapsed_seconds) noexcept {
-  const auto current = sample_boot_timeline(elapsed_seconds + warning_skip_seconds_);
+  const auto current = sample_boot_timeline(elapsed_seconds + warning_skip_seconds_, prototype_090_);
   if (skipped_ || current.warning_opacity <= 0.0) {
     return false;
   }
-  warning_skip_seconds_ += BootMilestones::ui_in_seconds - current.elapsed_seconds;
+  dismissed_at_ = elapsed_seconds;
+  dismissed_blur_px_ = current.warning_backdrop_blur_px;
+  warning_skip_seconds_ += BootMilestones::ui_in_seconds - BootMilestones::warning_dismiss_fade - current.elapsed_seconds;
   return true;
 }
 
 BootSample BootTimeline::skip(double elapsed_seconds) noexcept {
   skipped_ = true;
-  auto result = sample_boot_timeline(BootMilestones::customised_seconds);
+  auto result = sample_boot_timeline(BootMilestones::customised_seconds, prototype_090_);
   result.elapsed_seconds = std::max(0.0, elapsed_seconds);
   result.skipped = true;
   return result;
@@ -181,6 +198,7 @@ BootSample BootTimeline::skip(double elapsed_seconds) noexcept {
 
 void BootTimeline::reset() noexcept {
   warning_skip_seconds_ = 0.0;
+  dismissed_at_ = -1.0;
   skipped_ = false;
   startup_cue_emitted_ = false;
 }

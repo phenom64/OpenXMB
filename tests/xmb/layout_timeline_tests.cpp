@@ -124,6 +124,13 @@ void test_boot_timeline() {
 
   require_near(sample_boot_timeline(BootMilestones::identity_in_seconds).identity_opacity, 0.0, 1e-12,
                "identity starts at identity_in_seconds");
+  const auto prototype_in = sample_boot_timeline(1.35, true).identity_gradient;
+  const auto prototype_out = sample_boot_timeline(3.6, true).identity_gradient;
+  require(prototype_in[0] > prototype_in[1] && prototype_in[1] > prototype_in[2] &&
+              prototype_out[0] < prototype_out[1] && prototype_out[1] < prototype_out[2],
+          "the 0.90 identity sweeps on and off left to right");
+  require_near(sample_boot_timeline(2.5, true).identity_opacity, 1.0, 1e-12, "the 0.90 identity is written by 2.5s");
+  require_near(sample_boot_timeline(4.0, true).identity_opacity, 0.0, 1e-12, "the 0.90 identity is gone by 4s");
   const auto partial_identity = sample_boot_timeline(2.05);
   require(partial_identity.identity_gradient[0] > partial_identity.identity_gradient[1] + 0.15 &&
               partial_identity.identity_gradient[1] > partial_identity.identity_gradient[2] + 0.15,
@@ -189,17 +196,21 @@ void test_boot_timeline() {
   const auto warning_before = warning.sample(8.0);
   require(warning.dismiss_warning(8.0), "visible warning accepts dismissal");
   const auto dismissed = warning.sample(8.0);
-  require_near(dismissed.warning_opacity, 0.0, 1e-12, "dismissal hides warning");
-  require_near(dismissed.warning_backdrop_blur_px, 0.0, 1e-12,
-               "dismissal releases the warning backdrop");
+  require_near(dismissed.warning_opacity, 1.0, 1e-12, "dismissal fades the warning, not cuts it");
+  require_near(dismissed.warning_backdrop_blur_px, warning_before.warning_backdrop_blur_px, 1e-12,
+               "dismissal eases the backdrop back into focus");
+  require_near(warning.sample(8.25).warning_opacity, 0.0, 1e-12, "the dismissed warning has faded out");
+  require_near(warning.sample(8.5).warning_backdrop_blur_px, 0.0, 1e-12, "the backdrop is sharp again");
   require_near(dismissed.ui_reveal, 0.0, 1e-12,
                "dismissal starts, rather than bypasses, UI reveal");
   require_near(dismissed.wave_boot_time_seconds, warning_before.wave_boot_time_seconds,
                1e-12, "warning dismissal never jumps wave motion");
+  require_near(dismissed.shape_seconds, warning_before.shape_seconds, 1e-12,
+               "warning dismissal never jumps the wave's shape");
   require(!warning.dismiss_warning(8.1), "repeated confirm cannot restart UI reveal");
-  require_near(warning.sample(8.5).ui_reveal, 0.5, 1e-12,
+  require_near(warning.sample(8.75).ui_reveal, 0.5, 1e-12,
                "dismissed warning reveals UI over one second");
-  require(warning.sample(9.0).complete, "dismissal completes early");
+  require(warning.sample(9.26).complete, "dismissal completes early");
   require(!warning.dismiss_warning(20.0), "completed boot ignores warning dismissal");
   warning.reset();
   require_near(warning.sample(8.0).warning_opacity, 1.0, 1e-12,

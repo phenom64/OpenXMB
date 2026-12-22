@@ -45,6 +45,7 @@ namespace openxmb::themes { class ThemeLibrary; struct AppliedTheme; }
 namespace openxmb::desktop { struct Game; enum class TrackingQuality; }
 
 #include <glm/vec2.hpp>
+#include "openxmb/xmb/boot_pack.hpp"
 #include "openxmb/xmb/boot_timeline.hpp"
 #include "openxmb/xmb/earth_geometry.hpp"
 #include "openxmb/xmb/firmware_wave.hpp"
@@ -96,6 +97,11 @@ namespace app
             void tick();
             void after_events() override;
             openxmb::xmb::BootSample startup_sample();
+            // The chosen intro pack with any text or logo from Settings or the theme.
+            [[nodiscard]] openxmb::xmb::BootPack boot_pack(openxmb::xmb::BootPackKind kind) const;
+            [[nodiscard]] const openxmb::xmb::BootPack& coldboot_pack();
+            // Null, with a warning logged, when the file cannot be decoded.
+            [[nodiscard]] std::shared_ptr<texture> load_boot_logo(const std::filesystem::path& path);
             void dismiss_startup_warning(const event& input);
 
             void key_up(sdl::Keysym key) override;
@@ -427,6 +433,7 @@ namespace app
             bool monthly_background_ready{};
             bool procedural_wave_ready{};
             bool firmware_wave_failed{};
+            double coldboot_wave_seconds{-1.0}; // last coldboot time drawn
             bool gaia_visualizer_failed{};
             bool canyon_visualizer_failed{};
             bool canyon_visualizer_ready{};
@@ -434,6 +441,7 @@ namespace app
             float gaia_orbit_yaw{0.0F};
             float gaia_orbit_pitch{0.0F};
             std::chrono::steady_clock::time_point gaia_last_used_{};
+            double music_smooth_seconds{0.0};
             float music_bass_smooth{0.0F};
             float music_mid_smooth{0.0F};
             float music_treble_smooth{0.0F};
@@ -561,6 +569,8 @@ namespace app
             // Monotonic start time for shader time uniforms (avoid epoch-based float precision loss)
             time_point shader_time_zero { std::chrono::steady_clock::now() };
             openxmb::xmb::BootTimeline startup_timeline;
+            openxmb::xmb::BootPack coldboot_pack_;
+            std::string coldboot_pack_key_;
             std::optional<events::logical_controller_button> startup_dismiss_button;
             std::optional<unsigned int> startup_dismiss_key;
             double startup_elapsed_seconds() const;

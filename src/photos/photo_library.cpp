@@ -369,6 +369,25 @@ LoadedPhoto load_photo(const std::filesystem::path& path,int maximum_edge) {
 Bitmap load_bitmap(const std::filesystem::path& path,int maximum_edge) {
     return load_photo(path,maximum_edge).image;
 }
+Bitmap load_logo(const std::filesystem::path& path) {
+    auto extension = path.extension().string();
+    std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if(extension != ".svg") return load_bitmap(path, 2048);
+    const auto bytes = read_source(path);
+    auto* stream = SDL_RWFromConstMem(bytes.data(), static_cast<int>(bytes.size()));
+    if(!stream) throw std::runtime_error(SDL_GetError());
+    Surface drawn{IMG_LoadSizedSVG_RW(stream, 1920, 0), SDL_FreeSurface};
+    SDL_RWclose(stream);
+    if(!drawn) throw std::runtime_error(IMG_GetError());
+    if(drawn->h > 4096) throw std::runtime_error("The logo is too tall.");
+    Surface rgba{SDL_ConvertSurfaceFormat(drawn.get(), SDL_PIXELFORMAT_RGBA32, 0), SDL_FreeSurface};
+    if(!rgba) throw std::runtime_error(SDL_GetError());
+    const auto row = static_cast<std::size_t>(rgba->w) * 4;
+    Bitmap result{rgba->w, rgba->h, std::vector<std::uint8_t>(row * rgba->h)};
+    for(int y = 0; y < rgba->h; ++y)
+        std::memcpy(result.rgba.data() + y * row, static_cast<unsigned char*>(rgba->pixels) + static_cast<std::size_t>(y) * rgba->pitch, row);
+    return result;
+}
 Bitmap rotate(Bitmap image, int quarter_turns) {
     const int turns = (quarter_turns % 4 + 4) % 4;
     if(turns == 0) return image;

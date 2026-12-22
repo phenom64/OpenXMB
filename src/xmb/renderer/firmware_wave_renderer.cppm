@@ -41,6 +41,7 @@ struct FirmwareWaveRenderInput {
   int day_of_month{15};    // 1..31
   float local_hour{12.0F}; // 0..24
   double wave_seconds{0.0};
+  bool restart_wave{false}; // first frame of a coldboot
   bool waves_enabled{true};
   bool particles_enabled{true};
   bool use_custom_colour{false};
@@ -57,8 +58,7 @@ struct FirmwareWaveRenderInput {
   bool sheet_shading{false};
   // Continuous [0..1] blend into back_colours1 (negative = derive from scene.colour_shader)
   float bg1_blend{-1.0F};
-  // Optional radial corner underglow/flare (used by retail gameboot bottom-right
-  // XMB colour underglow and Prototype 0.90 gameboot crimson flare).
+  // Optional radial corner underglow, for the retail gameboot's bottom-right.
   std::array<float, 4> corner_glow{0.0F, 0.0F, 0.0F, 0.0F};
   std::array<float, 4> corner_geom{0.82F, 0.95F, 1.35F, 1.85F};
 };
@@ -522,6 +522,9 @@ void FirmwareWaveRenderer::prerender(auroreengine::rhi::CommandList &cmd,
 
   // 2. Step deterministic ribbon/FFD + particle simulation (the 5.6 KiB
   // control grid and the particles are bound from the frame ring below).
+  if (input.restart_wave) {
+    sim_.restart();
+  }
   sim_.update(input.wave_seconds, scene, aspect, input.particles_enabled, false);
   if (input.particles_enabled) {
     ParticleUbo ubo{};
@@ -562,13 +565,12 @@ void FirmwareWaveRenderer::prerender(auroreengine::rhi::CommandList &cmd,
         ? std::clamp(input.bg1_blend, 0.0F, 1.0F)
         : (scene.colour_shader > 0 ? 1.0F : 0.0F);
     // Always keep real civil day_time in times.x so back_colours0 NEVER snaps to
-    // midnight mid-crossfade when bg1_blend crosses 0.5; pass music pulse time in custom_color.w.
-    const float music_pulse_time = static_cast<float>(input.wave_seconds) * 0.85F;
+    // midnight mid-crossfade when bg1_blend crosses 0.5.
     const BgPush push{
         .times = {bg_u.day_time, bg_u.night_time, bg_u.month_time, bg_u.night_brightness},
         .blends = {bg_u.night_day_blend, bg_u.alpha, input.use_custom_colour ? 1.0F : 0.0F,
                    bg1_blend},
-        .custom_color = {input.custom_colour[0], input.custom_colour[1], input.custom_colour[2], music_pulse_time},
+        .custom_color = {input.custom_colour[0], input.custom_colour[1], input.custom_colour[2], 0.0F},
     };
     cmd.push_constants(push);
     cmd.draw(3);
@@ -621,7 +623,7 @@ void FirmwareWaveRenderer::prerender(auroreengine::rhi::CommandList &cmd,
     // 4a. GlareSourcePre (1920x1080 -> 128x540)
     fullscreen(glare_pre_rt_, pipe_glare_pre_);
     cmd.bind_texture(0, composite_rt_.color(), linear_clamp_sampler_);
-    const GlarePrePush gpre{.hdr = {scene.exposure, white_sqr_rcp, 0.0F, 0.0F}};
+    const GlarePrePush gpre{.hdr = {scene.exposure, white_sqr_rcp, 0.0F, 0.25F / 128.0F}};
     cmd.push_constants(gpre);
     cmd.draw(3);
     cmd.end_pass();
@@ -631,7 +633,8 @@ void FirmwareWaveRenderer::prerender(auroreengine::rhi::CommandList &cmd,
       fullscreen(glare_mip_rt_[m], pipe_glare_blur_);
       cmd.bind_texture(0, m == 0 ? glare_pre_rt_.color() : glare_mip_rt_[m - 1].color(), linear_clamp_sampler_);
       GlareBlurPush copy_push{};
-      copy_push.offset_lod = {0.0F, 0.0F, 0.0F, 0.0F}; // mode=0 copy
+      // 540 rows into 64: average them, or the glow blinks as a line crosses.
+      if (m == 0) copy_push.offset_lod = {0.0F, 1.0F / (8.0F * static_cast<float>(kGlareMipExtents[0].height)), 0.0F, -1.0F};
       cmd.push_constants(copy_push);
       cmd.draw(3);
       cmd.end_pass();

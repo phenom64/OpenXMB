@@ -141,9 +141,10 @@ namespace {
     }
   }
 
-  // Drop-in logo convention for gameboot packs (PNG/WebP/JPG or PS3 custom_render_plugin.rco).
-  if(kind == BootPackKind::gameboot && pack.logo_path.empty()) {
-    for(const char* name : {"logo.png", "logo.webp", "logo.jpg", "custom_render_plugin.rco"}) {
+  // Drop-in logo convention; only gameboots can read a PS3 custom_render_plugin.rco.
+  if(pack.logo_path.empty()) {
+    for(const std::string_view name : {"logo.svg", "logo.png", "logo.webp", "logo.jpg", "logo.jpeg", "custom_render_plugin.rco"}) {
+      if(kind == BootPackKind::coldboot && name.ends_with(".rco")) continue;
       if(const auto resolved = resolve_contained_file(dir, name)) {
         pack.logo_path = *resolved;
         break;
@@ -221,6 +222,20 @@ std::vector<std::string> boot_pack_labels(
     labels.push_back(pack.label);
   }
   return labels;
+}
+
+void apply_boot_branding(BootPack& pack, BootPackKind kind,
+                         std::span<const BootBranding> sources) {
+  for(const auto& source : sources) {
+    std::error_code ec;
+    const bool has_logo = !source.logo.empty() && fs::is_regular_file(source.logo, ec) && !ec;
+    if(!has_logo && source.text.empty()) continue;
+    pack.logo_path = has_logo ? source.logo : fs::path{};
+    if(!source.text.empty())
+      (kind == BootPackKind::coldboot ? pack.identity_text : pack.wordmark) = source.text;
+    pack.branded = true;
+    return;
+  }
 }
 
 } // namespace openxmb::xmb

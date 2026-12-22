@@ -20,6 +20,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace openxmb::xmb {
@@ -98,6 +99,14 @@ struct FirmwareIconParams {
   std::array<float, 2> lit2_deg{282.47F, 289.969F};  // LIT2 ANG Z, LIT2 ANG X
 };
 
+// How much of each FFD lattice shapes the ribbon. The crossfade is linear, so
+// scenes blend by blending weights.
+struct FirmwareFfdMix {
+  float retail{1.0F};
+  float prototype_surge{0.0F}; // 0.90 FFD SHADER 2, the red swell
+  float prototype_twist{0.0F}; // 0.90 FFD SHADER 1, turns over across the width
+};
+
 // Parameters interpolated across the four time-of-day scenes (night, dawn/yoake,
 // day, dusk/higure) from LINE1.mnu, BACKGROUND.mnu, and HDR.mnu.
 struct FirmwareSceneParams {
@@ -119,7 +128,10 @@ struct FirmwareSceneParams {
   std::array<float, 3> end_amp{3.0F, 0.4F, 0.2F};
   std::array<float, 3> ffd_scale1{5.67726F, 1.00077F, 1.0F};
   std::array<float, 3> ffd_scale2{3.2F, 1.27579F, 2.88782F};
-  std::array<float, 3> ffd_offset{0.0F, -0.469999F, 0.0F};
+  // FFD PARAM 1: the sheet stays gathered to the right-hand edge's side of this
+  // x and opens out past it, so sliding it folds or unfolds the ribbon.
+  float ffd_pinch_x{-1.33509F};
+  FirmwareFfdMix ffd_mix{};
 
   // Background gradient multipliers & day/night curves (BACKGROUND.mnu)
   int colour_shader{0};    // 0 = back_colours0 (monthly/TOD), 1 = back_colours1 (music/welcome)
@@ -216,13 +228,15 @@ blend_firmware_scenes(const FirmwareSceneParams &a,
 resolve_firmware_coldboot_scene(double boot_elapsed_seconds,
                                 float local_hour) noexcept;
 
-// Prototype 0.90 coldboot (matched 1:1 to nx2mSJm-ZOs & XMB0.89 lines.qrc):
-// intense crimson-red glowing wave surges in from the right on pure black,
-// billows across the screen during identity reveal, then cools & morphs
-// seamlessly into the active XMB month/day/hour palette.
+// Prototype 0.90 coldboot: the XMB 0.89 mod's own scenes and script. The red
+// swell grows from the right, crosses the screen, then drains to the user's sky.
+// `shape_seconds` keeps the shape on its own clock when the warning is skipped;
+// it reaches the home wave at kPrototypeSettledSeconds.
+inline constexpr double kPrototypeSettledSeconds = 15.5;
 [[nodiscard]] FirmwareSceneParams
 resolve_firmware_coldboot_scene_prototype_090(double boot_elapsed_seconds,
-                                              float local_hour) noexcept;
+                                              float local_hour,
+                                              std::optional<double> shape_seconds = {}) noexcept;
 
 // The wave coming back from a game: coldboot1's black sky exposing into the
 // time of day's as `sky` goes 0 -> 1 (sample_session_return).
@@ -235,9 +249,8 @@ resolve_firmware_return_scene(double sky, float local_hour) noexcept;
 resolve_firmware_gameboot_scene(double gameboot_elapsed_seconds,
                                 const FirmwareSceneParams &base_scene) noexcept;
 
-// Prototype 0.90 gameboot (matched 1:1 to nx2mSJm-ZOs): keeps the live silk
-// ribbon gently drifting behind the centered logo on black, then flares bright
-// crimson-red on the right edge before fading to pure black.
+// Prototype 0.90 gameboot: the silver wave holds behind the logo for two
+// seconds, then collapses into the red burst.
 [[nodiscard]] FirmwareSceneParams
 resolve_firmware_gameboot_scene_prototype_090(
     double gameboot_elapsed_seconds,
@@ -260,6 +273,11 @@ void evaluate_firmware_palette_64x32(
 // Output layout: flat index = iw * 32 + iv * 8 + iu, 4 floats (x, y, 0, 0).
 void evaluate_firmware_ffd_lattice(
     float ffd_time, std::array<std::array<float, 4>, 128> &out_lattice) noexcept;
+
+// Same layout, with the retail and 0.90 shapes blended by `mix`.
+void evaluate_firmware_ffd_lattice(
+    float ffd_time, const FirmwareFfdMix &mix,
+    std::array<std::array<float, 4>, 128> &out_lattice) noexcept;
 
 // Builds the exact 35,306-index strip buffer (8 column tiles, 0xFFFFFFFF restart).
 [[nodiscard]] std::vector<std::uint32_t> build_firmware_ribbon_indices();
@@ -327,6 +345,9 @@ public:
 
   void reset() noexcept;
 
+  // Opens on the same folds every time, however long loading took.
+  void restart() noexcept;
+
 private:
   struct ParticleState {
     std::array<float, 3> pos{};
@@ -336,8 +357,9 @@ private:
     std::array<float, 4> rot{0.0F, 0.0F, 0.0F, 1.0F};
   };
 
-  void reset_cloth() noexcept;
-  void step_cloth(const FirmwareSceneParams &scene, float ffd_time) noexcept;
+  void settle_cloth() noexcept;
+  void step_cloth(const FirmwareSceneParams &scene) noexcept;
+  void advance_lattice_clock(float step) noexcept;
   void evaluate_control_points(const FirmwareSceneParams &scene, float ffd_time,
                                float aspect) noexcept;
   void evaluate_ribbon_mesh(const FirmwareSceneParams &scene, float ffd_time,
@@ -352,6 +374,11 @@ private:
       cloth_pos_{};
   std::array<std::array<float, 3>, kFirmwareControlGridSize * kFirmwareControlGridSize>
       cloth_vel_{};
+  // Where the sheet was one tick ago, so any refresh rate draws between ticks
+  std::array<std::array<float, 3>, kFirmwareControlGridSize * kFirmwareControlGridSize>
+      cloth_prev_{};
+  std::uint32_t cloth_noise_{0};
+  float edge_phase_{0.0F};
   // World-space deformed 19x19 points (for particle emission along ribbon)
   std::array<std::array<float, 3>, kFirmwareControlGridSize * kFirmwareControlGridSize>
       world_ctrl_{};
@@ -376,8 +403,13 @@ private:
   float ui_wind_brownian_{0.0F};
 
   double last_seconds_{-1.0};
+  double origin_seconds_{0.0};
+  bool restarting_{false};
   double sim_accum_{0.0};
   float sim_ffd_time_{0.0F};
+  // The lattice clock restarts at 100 and fades over from its old shape
+  float old_ffd_time_{0.0F};
+  float old_ffd_fade_{0.0F};
   bool initialized_{false};
 };
 

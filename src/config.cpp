@@ -1455,7 +1455,7 @@ std::optional<std::filesystem::path> config::soundscape_sound(std::string_view r
 }
 
 std::string config::shell_snapshot() const {
-    return nlohmann::json{
+    auto snapshot = nlohmann::json{
         {"background-type", backgroundType == background_type::image ? "image" :
           backgroundType == background_type::video ? "video" : backgroundType == background_type::wave ? "wave" :
           backgroundType == background_type::color ? "color" : "original"},
@@ -1470,7 +1470,13 @@ std::string config::shell_snapshot() const {
         {"icon-style", iconStyle}, {"icon-glass-refraction", iconGlassRefraction},
         {"theme-waves-enabled", wavesEnabled}, {"theme-particles-enabled", particlesEnabled},
         {"wave-parameters", waveParameters}
-    }.dump();
+    };
+    // Saved themes carry the intro text and logos picked in Settings.
+    for(const std::string which : {"coldboot", "gameboot"})
+        for(const std::string field : {"text", "logo"})
+            if(auto chosen = preference("startup." + which + "." + field); !chosen.empty())
+                snapshot[which + "-" + field] = std::move(chosen);
+    return snapshot.dump();
 }
 
 const std::filesystem::path& config::media_path(std::size_t category,const std::filesystem::path& configured) const {

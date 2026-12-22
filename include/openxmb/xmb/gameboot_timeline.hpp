@@ -48,6 +48,14 @@ struct GamebootTimeline {
   static constexpr double black_begin = 2.800;
   static constexpr double black_end = 3.200;
   static constexpr double cue = 4.47;             // NSE.startup.GameBoot.wav
+  // Prototype 0.90, from the XMB 0.89 mod: BG2 and the logo at 0, BG3 at
+  // 2000 ms, logo out 1300 ms later over 150 ms, then Finished.
+  static constexpr double prototype_logo_fade = 0.150;
+  static constexpr double prototype_bg3 = 2.000;
+  static constexpr double prototype_logo_out = 3.300;
+  static constexpr double prototype_leave_begin = 2.950; // the wave runs off to the right
+  static constexpr double prototype_leave_end = 3.400;
+  static constexpr double prototype_finished = 3.450;
   // Fast logo-less handoff for emulator-native PS1/PS2 games: crossbar fades,
   // wave + sparkles + bottom-right underglow sweep smoothly to black, then
   // PCSX2 / DuckStation plays the authentic BIOS disc logo immediately.
@@ -106,17 +114,17 @@ struct GamebootSample {
     return s;
   }
   if(prototype_090) {
-    // Prototype 0.90 gameboot (nx2mSJm-ZOs 16.7s..20.1s): logo arrives cleanly
-    // over the calm silk wave (0.30s..0.95s), holds across the ribbon, star
-    // ignition & crimson orb expansion, then smoothly zooms & fades out using
-    // our anim_gameboot curve (2.75s..3.10s) right as the orb dissolves to black!
-    const double in = unit(t, 0.30, 0.95);
-    const double out = ease_in(unit(t, 2.75, 3.10));
+    // The XMB 0.89 mod's anim_gameboot: the logo arrives with the wave, holds
+    // through the burst, then punches out as the screen cuts to black.
+    const double in = unit(t, 0.0, T::prototype_logo_fade);
+    const double out = ease_in(unit(t, T::prototype_logo_out, T::prototype_finished));
+    const double fade = std::clamp(t / T::prototype_logo_fade, 0.0, 1.0);
+    s.menu_visibility = (1.0 - fade) * (1.0 - fade);
     s.logo_alpha = ease_in_out(in) * (1.0 - out);
     s.logo_scale = T::logo_initial_scale + (1.0 - T::logo_initial_scale) * ease_out(in) +
                    (T::logo_exit_scale - 1.0) * out;
-    s.black_alpha = ease_in_out(unit(t, 3.05, 3.40));
-    s.finished = t >= 3.25;
+    s.black_alpha = unit(t, T::prototype_logo_out + 0.05, T::prototype_finished);
+    s.finished = t >= T::prototype_finished;
     return s;
   }
   const double in = unit(t, T::logo_in_begin, T::logo_in_end);

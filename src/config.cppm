@@ -187,6 +187,8 @@ export namespace config
 
             std::map<std::string, std::filesystem::path> themeIcons;
             std::map<std::string, std::filesystem::path> themeSounds;
+            std::map<std::string, std::string> themeIntroText;
+            std::map<std::string, std::filesystem::path> themeIntroLogos;
             std::map<std::string, std::string> preferences;
             std::filesystem::path profileConfigPath;
             bool initialSetupRequired = true;

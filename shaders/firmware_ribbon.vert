@@ -8,7 +8,7 @@ layout(std140, set = 0, binding = 0) uniform RibbonControlGrid {
 
 layout(push_constant) uniform Push {
     vec4 line_params; // x=mipmap_bias, y=brightness, z=fresnel, w=thinness
-    vec4 extra;       // x=spacing, y=gain, z=falloff, w=1 for lines2 sheet shading
+    vec4 extra;       // x=spacing, y=gain, z=falloff (lines2 only), w=1 for lines2 sheet shading
 } pc;
 
 layout(location = 0) out vec2 v_tc0;

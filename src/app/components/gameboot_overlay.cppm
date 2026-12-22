@@ -105,8 +105,10 @@ public:
   // True once anim_gameboot_Finished has fired and the screen is fully black,
   // so launch_handoff can safely focus the game window and minimise the shell.
   [[nodiscard]] bool ready_for_handoff() const {
-    const auto s = sample();
-    return s.finished && s.black_alpha >= 1.0;
+    if(black_since_ < 0.0) return false;
+    // Launching can stall the shell, which would freeze whatever frame came
+    // last. Let black reach the screen first, unless nothing is being drawn.
+    return black_frames_ >= 4 || elapsed() - black_since_ > 0.5;
   }
 
   // Opaque once the crossbar has faded, so the menus stop drawing beneath.
@@ -134,6 +136,7 @@ public:
     }
     const auto s = sample();
     if(!s.finished || s.black_alpha < 1.0) return result::success;
+    if(black_since_ < 0.0) black_since_ = elapsed();
     // After anim_gameboot_Finished: hold black while the launched game is
     // still bringing up its window (the shell drops the hand-off once the
     // game covers it, fails or times out) and while the cue still plays.
@@ -148,6 +151,7 @@ public:
 
   void render(auroreengine::gui_renderer& renderer, shell* host) override {
     const auto s = sample();
+    if(s.finished && s.black_alpha >= 1.0) ++black_frames_;
     const float w = static_cast<float>(renderer.frame_size.width);
     const float h = static_cast<float>(renderer.frame_size.height);
     const bool ps2_logo_on_black = has_ps2_disc_logo();
@@ -225,8 +229,11 @@ public:
       const float alpha = static_cast<float>(s.logo_alpha);
       if(logo_texture_ && logo_texture_->loaded.load(std::memory_order_acquire) &&
          logo_texture_->width > 0 && logo_texture_->height > 0) {
-        const float lw = static_cast<float>(logo_texture_->width) * unit * scale;
-        const float lh = static_cast<float>(logo_texture_->height) * unit * scale;
+        // Drawn at 1080p size, shrunk if it would crowd the screen.
+        const float fit = std::min({1.0F, w * 0.68F / (static_cast<float>(logo_texture_->width) * unit),
+                                    h * 0.40F / (static_cast<float>(logo_texture_->height) * unit)});
+        const float lw = static_cast<float>(logo_texture_->width) * unit * scale * fit;
+        const float lh = static_cast<float>(logo_texture_->height) * unit * scale * fit;
         renderer.draw_image(auroreengine::rhi::texture_ref(*logo_texture_),
                             ((w - lw) * 0.5F) / w, ((h - lh) * 0.5F) / h, lw / h, lh / h,
                             {1.0F, 1.0F, 1.0F, alpha});
@@ -234,7 +241,7 @@ public:
         // Fallback wordmark (commanding OpenXMB title for PC/Steam/apps, matching
         // the PlayStation 3 / System Information screen visual scale; PLAYSTATION 3
         // if PS3 firmware custom_render_plugin.rco is unavailable).
-        const std::string fallback_owned = !pack_.wordmark.empty() && brand_ == openxmb::xmb::GamebootBrand::openxmb
+        const std::string fallback_owned = !pack_.wordmark.empty() && (pack_.branded || brand_ == openxmb::xmb::GamebootBrand::openxmb)
             ? pack_.wordmark
             : std::string(openxmb::xmb::gameboot_fallback_wordmark(brand_));
         const std::string_view wordmark = fallback_owned;
@@ -277,6 +284,8 @@ public:
 
 private:
   static constexpr double kMaxBlackHold = 15.0;
+  double black_since_ = -1.0; // elapsed() when the screen went fully black
+  int black_frames_ = 0;      // fully black frames drawn since
   // The loaded gameboot cue's length; the black hold waits for it to end.
   double cue_length_ = 0.0;
   [[nodiscard]] bool has_ps2_disc_logo() const noexcept {
@@ -445,6 +454,8 @@ private:
   void play_cue() {
     std::vector<std::filesystem::path> candidates;
     if(!pack_.audio_path.empty()) candidates.push_back(pack_.audio_path);
+    if(const auto themed = config::CONFIG.themeSounds.find("gameboot"); themed != config::CONFIG.themeSounds.end())
+      candidates.push_back(themed->second);
     if(const auto original = config::CONFIG.soundscape_sound("gameboot")) candidates.push_back(*original);
     candidates.push_back(config::CONFIG.asset_directory / "sounds/NSE.startup.GameBoot.wav");
     candidates.push_back(config::CONFIG.asset_directory / "sounds/gameboot.wav");

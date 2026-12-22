@@ -129,6 +129,14 @@ int main() {
     require(!captured.background.empty() && captured.background.string().starts_with(captured.directory.string()), "custom theme capture copies background into portable resources");
     library.export_theme(captured.id, root / "captured.zip");
     require(recipient.import_theme(root / "captured.zip").settings.at("icon-color") == "#fedcba", "captured appearance survives portable ZIP sharing");
+    put(root / "my logo.svg", "<svg/>");
+    const auto intro = library.create_custom_theme("Intro", {{"icon-color", "#ffffff"}, {"coldboot-text", "Hello"}, {"gameboot-logo", (root / "my logo.svg").string()}});
+    require(intro.intro_text.at("coldboot") == "Hello" && !intro.settings.contains("gameboot-logo"), "custom themes keep intro text without machine paths");
+    library.export_theme(intro.id, root / "intro.zip");
+    const auto shared_intro = recipient.import_theme(root / "intro.zip");
+    require(shared_intro.intro_logos.at("gameboot").string().starts_with(shared_intro.directory.string()), "intro logos travel inside the theme");
+    ComponentOptions no_intro; no_intro.intro = false;
+    require(recipient.apply(shared_intro.id).intro_text.size() == 1 && recipient.apply(shared_intro.id, no_intro).intro_logos.empty(), "the intro can be switched off");
     put(root / "playlist" / "a.png", image); put(root / "playlist" / "b.png", image);
     put(root / "playlist" / "theme.json", json{{"name", "Playlist Theme"}, {"settings", {{"bgShuffle", "pl:Pictures"}, {"bgInterval", 2},
       {"bgPlaylists", {{{"name", "Pictures"}, {"items", {"file:a.png", "file:b.png"}}}}}}}}.dump());
@@ -147,6 +155,8 @@ int main() {
     rejected([&] { library.import_theme(root / "bad-path"); }, "manifest resource traversal rejected");
     put(root / "invalid" / "theme.json", "invalid JSON");
     rejected([&] { library.import_theme(root / "invalid"); }, "invalid JSON rejected");
+    put(root / "bad-intro" / "theme.json", R"({"name":"Escape","intro":{"coldboot-logo":"../../outside.png"}})");
+    rejected([&] { library.import_theme(root / "bad-intro"); }, "intro logo path escape");
     put(root / "missing" / "theme.json", R"({"name":"Missing","background":"gone.png"})");
     rejected([&] { library.import_theme(root / "missing"); }, "missing background rejects import before apply");
     auto huge = image; word(huge, 16, 16384); put(root / "huge-image" / "giant.png", huge);
@@ -174,7 +184,7 @@ int main() {
     rejected([&] { library.import_theme(root / "cycle.p3t"); }, "cyclic P3TF tree rejected");
     auto truncated = p3t(); truncated.resize(70); put(root / "truncated.p3t", truncated);
     rejected([&] { library.import_theme(root / "truncated.p3t"); }, "truncated P3TF rejected");
-    require(library.discover().size() == 5, "failed imports leave existing library intact");
+    require(library.discover().size() == 6, "failed imports leave existing library intact");
     const auto scripted_source = fs::path(__FILE__).parent_path() / "fixtures/native-scripted.p3t";
     const auto scripted = library.import_theme(scripted_source);
     require(scripted.dynamic && scripted.warnings.empty(), "scripted P3TF fixture imports real RAF resources without fallback");

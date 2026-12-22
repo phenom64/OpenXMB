@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -50,6 +51,14 @@ struct BootPack {
   std::filesystem::path logo_path;
   std::filesystem::path directory;
   bool builtin{false};
+  // The text or logo came from Settings or a theme rather than the pack.
+  bool branded{false};
+};
+
+// Replacement text and/or logo for an intro. The logo wins when both are set.
+struct BootBranding {
+  std::string text;
+  std::filesystem::path logo;
 };
 
 [[nodiscard]] std::vector<BootPack> discover_boot_packs(
@@ -61,5 +70,9 @@ struct BootPack {
 
 [[nodiscard]] std::vector<std::string> boot_pack_labels(
     BootPackKind kind, const std::vector<std::filesystem::path>& roots);
+
+// Applies the first source that sets anything; a missing logo file counts as unset.
+void apply_boot_branding(BootPack& pack, BootPackKind kind,
+                         std::span<const BootBranding> sources);
 
 } // namespace openxmb::xmb

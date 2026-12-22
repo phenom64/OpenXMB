@@ -6,7 +6,7 @@ layout(location = 0) out vec4 out_color;
 
 layout(push_constant) uniform Push {
     vec4 line_params; // x=mipmap_bias, y=brightness, z=fresnel, w=thinness
-    vec4 extra;       // x=spacing, y=gain, z=falloff, w=1 for lines2 sheet shading
+    vec4 extra;       // x=spacing, y=gain, z=falloff (lines2 only), w=1 for lines2 sheet shading
 } pc;
 
 // Analytic erf approximation (max err < 1.2e-4)
@@ -43,11 +43,7 @@ void main() {
         return;
     }
     float stripe = stripes_col0(v_tc0.y);
-    float fres_base = freslut1_R(v_tc1.z);
-    // Exact Sony LINE1.mnu FALLOFF sharpening (0.169 at capA -> exponent 1.0; 1.003 daytime -> crisper silk rim)
-    float falloff_exp = 1.0 + 1.5 * max(pc.extra.z - 0.169, 0.0);
-    float fresX = pow(max(fres_base, 1e-6), falloff_exp);
-    float lum = (v_tc1.y * stripe + v_tc1.x * fresX) * v_tc1.w * pc.extra.y;
+    float lum = (v_tc1.y * stripe + v_tc1.x * freslut1_R(v_tc1.z)) * v_tc1.w * pc.extra.y;
     // Output directly to R16F with additive blending (capped at 0.5 matching _Encode LUT)
     out_color = vec4(min(max(lum, 0.0), 0.5), 0.0, 0.0, 0.0);
 }

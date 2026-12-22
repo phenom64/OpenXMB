@@ -1243,7 +1243,10 @@ namespace app
                 raw_mid /= 9.0F;
                 raw_treble /= 9.0F;
             }
-            const float smooth_k = preview_vis.has_value() ? 1.0F : 0.22F;
+            // About 65 ms to follow the song, at any frame rate.
+            const double music_dt = std::clamp(launch_seconds - music_smooth_seconds, 0.0, 0.1);
+            music_smooth_seconds = launch_seconds;
+            const float smooth_k = static_cast<float>(1.0 - std::exp(-music_dt * 15.0));
             music_bass_smooth += (raw_bass - music_bass_smooth) * smooth_k;
             music_mid_smooth += (raw_mid - music_mid_smooth) * smooth_k;
             music_treble_smooth += (raw_treble - music_treble_smooth) * smooth_k;
@@ -1352,6 +1355,19 @@ namespace app
                     if(const auto* back = dynamic_cast<const app::session_return_overlay*>(overlay.get()))
                         session_return = back->sample();
 
+                // After a skipped warning the menu is up before the wave has
+                // settled, so whatever comes next starts from where it is.
+                const bool music_wave = (music_scene && !music_vis_off && !gaia_scene && !canyon_scene) ||
+                                        (!gaia_scene && !canyon_scene && music_mix > 0.001F);
+                const bool prototype_coldboot = coldboot_pack().style == openxmb::xmb::BootStyle::prototype_090;
+                const bool settling = prototype_coldboot && coldboot_wave_seconds >= 0.0 &&
+                                      boot.shape_seconds < openxmb::xmb::kPrototypeSettledSeconds;
+                const auto home_scene = [&] {
+                    return settling ? openxmb::xmb::resolve_firmware_coldboot_scene_prototype_090(
+                                          boot.elapsed_seconds, day_night_hour, boot.shape_seconds)
+                                    : openxmb::xmb::resolve_firmware_scene(day_night_hour);
+                };
+
                 if(const auto env_preset = firmware_scene_preset_from_environment()) {
                     fw_input.use_scene_override = true;
                     fw_input.scene_override = openxmb::xmb::resolve_firmware_preset(*env_preset, day_night_hour);
@@ -1369,7 +1385,7 @@ namespace app
                     }
                 } else if(gameboot_elapsed) {
                     fw_input.use_scene_override = true;
-                    const auto base_tod = openxmb::xmb::resolve_firmware_scene(day_night_hour);
+                    const auto base_tod = home_scene();
                     fw_input.boot_active = false;
                     fw_input.ribbon_gain = 1.0F;
                     fw_input.particle_gain = 1.0F;
@@ -1377,28 +1393,6 @@ namespace app
                     if(gameboot_style == openxmb::xmb::BootStyle::prototype_090) {
                         fw_input.scene_override = openxmb::xmb::resolve_firmware_gameboot_scene_prototype_090(
                             gt, base_tod);
-                        // Prototype 0.90 gameboot (nx2mSJm-ZOs 19.15s..19.95s):
-                        // Phase A (2.08s..2.45s): razor-sharp horizontal anamorphic pink-white
-                        // star streak ignites right on the crimson silk knot (19.35s).
-                        // Phase B (2.45s..3.20s): morphs into the crisp crimson-red glowing orb
-                        // + soft ambient ruby aura behind the right end of the logo (19.6s..19.95s).
-                        if(gt >= 2.08 && gt <= 3.22) {
-                            const double in_u = std::clamp((gt - 2.08) / 0.28, 0.0, 1.0);
-                            const double orb_u = std::clamp((gt - 2.38) / 0.48, 0.0, 1.0);
-                            const double out_u = std::clamp((gt - 2.92) / 0.30, 0.0, 1.0);
-                            const float env = static_cast<float>((in_u * in_u * (3.0 - 2.0 * in_u)) *
-                                                                 (1.0 - out_u * out_u * (3.0 - 2.0 * out_u)));
-                            const float ex = static_cast<float>(orb_u * orb_u * (3.0 - 2.0 * orb_u));
-                            // Horizontal star streak (9.5 x 22.0) -> crisp circular crimson orb (8.8 x 5.2 in 16:9!)
-                            const float inv_rx = 9.5F + (7.8F - 9.5F) * ex;
-                            const float inv_ry = 22.0F + (4.5F - 22.0F) * ex;
-                            const float col_r = 1.0F;
-                            const float col_g = 0.16F * (1.0F - ex) + 0.025F * ex;
-                            const float col_b = 0.42F * (1.0F - ex) + 0.035F * ex;
-                            // >0.65 activates the two-layer star+orb branch in firmware_present.frag
-                            fw_input.corner_glow = {col_r, col_g, col_b, 0.65F + env * 0.85F};
-                            fw_input.corner_geom = {0.865F + 0.015F * ex, 0.515F + 0.035F * ex, inv_rx, inv_ry};
-                        }
                     } else {
                         fw_input.scene_override = openxmb::xmb::resolve_firmware_gameboot_scene(
                             gt, base_tod);
@@ -1435,24 +1429,12 @@ namespace app
                     fw_input.use_custom_colour = false;
                     fw_input.ribbon_gain = 1.0F;
                     fw_input.particle_gain = 1.0F;
-                } else if(boot.background_active || boot.customise < 0.999) {
+                } else if(boot.background_active || boot.customise < 0.999 || (settling && !music_wave)) {
+                    fw_input.restart_wave = coldboot_wave_seconds < 0.0 || boot.elapsed_seconds < coldboot_wave_seconds;
+                    coldboot_wave_seconds = boot.elapsed_seconds;
                     fw_input.use_scene_override = true;
-                    const std::string coldboot_pref = [] {
-                        if(const char* env_cb = std::getenv("OPENXMB_COLDBOOT_STYLE"); env_cb && *env_cb) return std::string(env_cb);
-                        return config::CONFIG.preference("startup.coldboot.style", "Standard");
-                    }();
-                    static std::string cached_cb_pref;
-                    static openxmb::xmb::BootStyle cached_cb_style = openxmb::xmb::BootStyle::standard;
-                    static bool cached_cb_valid = false;
-                    if(!cached_cb_valid || cached_cb_pref != coldboot_pref) {
-                        cached_cb_pref = coldboot_pref;
-                        cached_cb_style = openxmb::xmb::resolve_boot_pack(
-                            openxmb::xmb::BootPackKind::coldboot, coldboot_pref,
-                            {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()}).style;
-                        cached_cb_valid = true;
-                    }
-                    fw_input.scene_override = cached_cb_style == openxmb::xmb::BootStyle::prototype_090
-                        ? openxmb::xmb::resolve_firmware_coldboot_scene_prototype_090(boot.elapsed_seconds, day_night_hour)
+                    fw_input.scene_override = prototype_coldboot
+                        ? openxmb::xmb::resolve_firmware_coldboot_scene_prototype_090(boot.elapsed_seconds, day_night_hour, boot.shape_seconds)
                         : openxmb::xmb::resolve_firmware_coldboot_scene(boot.elapsed_seconds, day_night_hour);
                     fw_input.boot_active = false;
                     // resolve_firmware_coldboot_scene already drives ribbon_colour3/4 from 0..1;
@@ -1462,10 +1444,9 @@ namespace app
                     if(boot.customise < 0.5) {
                         fw_input.use_custom_colour = false;
                     }
-                } else if((music_scene && !music_vis_off && !gaia_scene && !canyon_scene) ||
-                          (!gaia_scene && !canyon_scene && music_mix > 0.001F)) {
+                } else if(music_wave) {
                     fw_input.use_scene_override = true;
-                    const auto tod_scene = openxmb::xmb::resolve_firmware_scene(day_night_hour);
+                    const auto tod_scene = home_scene();
                     auto music_scene_params = openxmb::xmb::resolve_firmware_preset(
                         openxmb::xmb::FirmwareScenePreset::music_1, day_night_hour);
                     const float mix_t = std::clamp(music_mix, 0.0F, 1.0F);
@@ -1474,11 +1455,9 @@ namespace app
                         const float b = music_bass_smooth * mix_t;
                         const float m = music_mid_smooth * mix_t;
                         const float tr = music_treble_smooth * mix_t;
-                        music_scene_params.ffd_scale2[1] *= (1.0F + 0.45F * b + 0.20F * m);
-                        music_scene_params.perturbation += 0.18F * b + 0.10F * m;
+                        // Light only: moving the shape on a beat makes the whole ribbon jump.
                         music_scene_params.brightness *= (1.0F + 0.28F * m + 0.18F * tr);
-                        music_scene_params.timestep *= (1.0F + 0.22F * b + 0.12F * m);
-                        music_scene_params.glare_level *= (1.0F + 0.45F * b + 0.28F * tr);
+                        music_scene_params.glare_level *= (1.0F + 0.22F * b + 0.14F * tr);
                         music_scene_params.particles.glare *= (1.0F + 0.65F * tr);
                     }
                     fw_input.scene_override = openxmb::xmb::blend_firmware_scenes(
@@ -2301,14 +2280,9 @@ namespace app
         // Original gameboot's wave, sparkles and underglow before the console's
         // own logo, so they always use the Standard pack whatever is chosen
         // for other launches.
-        const std::string pack_pref = [brand] {
-            if(openxmb::xmb::gameboot_is_emulator_native(brand)) return std::string("Standard");
-            if(const char* env_gb = std::getenv("OPENXMB_GAMEBOOT_STYLE"); env_gb && *env_gb) return std::string(env_gb);
-            return config::CONFIG.preference("startup.gameboot.style", "Standard");
-        }();
-        const auto pack = openxmb::xmb::resolve_boot_pack(
-            openxmb::xmb::BootPackKind::gameboot, pack_pref,
-            {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()});
+        const auto pack = openxmb::xmb::gameboot_is_emulator_native(brand)
+            ? openxmb::xmb::resolve_boot_pack(openxmb::xmb::BootPackKind::gameboot, "Standard", {})
+            : boot_pack(openxmb::xmb::BootPackKind::gameboot);
         std::shared_ptr<texture> logo;
         std::vector<std::shared_ptr<texture>> intro;
         std::shared_ptr<texture> ps2_wordmark;
@@ -2316,7 +2290,7 @@ namespace app
         std::vector<std::shared_ptr<texture>> psp_video;
         double psp_fps = 29.97;
         std::optional<std::vector<std::uint8_t>> psp_audio_wav;
-        if(brand == openxmb::xmb::GamebootBrand::ps3) {
+        if(brand == openxmb::xmb::GamebootBrand::ps3 && !pack.branded) {
             logo = ensure_ps3_gameboot_logo(rpcs3_hint);
         } else if(brand == openxmb::xmb::GamebootBrand::psp && loader) {
             std::vector<std::filesystem::path> psp_roots;
@@ -2557,24 +2531,7 @@ namespace app
                 spdlog::warn("PS2 disc logo load failed ({}): {}", content_path.string(), error.what());
             }
         } else if(!openxmb::xmb::gameboot_is_emulator_native(brand) && !pack.logo_path.empty() && loader) {
-            try {
-                if(pack.logo_path.extension() == ".rco") {
-                    if(auto decoded = openxmb::xmb::load_ps3_gameboot_logo_from_rco_file(pack.logo_path)) {
-                        auto tex = std::make_shared<texture>(loader->make_texture(decoded->width, decoded->height));
-                        auto rgba = std::make_shared<std::vector<std::uint8_t>>(std::move(decoded->rgba));
-                        ps3GamebootLogoReady = loader->loadTexture(tex.get(), [rgba](std::uint8_t* dst, std::size_t cap) {
-                            std::memcpy(dst, rgba->data(), std::min(cap, rgba->size()));
-                        });
-                        logo = std::move(tex);
-                    }
-                } else {
-                    auto tex = std::make_shared<texture>(loader->make_texture());
-                    loader->loadTexture(tex.get(), pack.logo_path);
-                    logo = std::move(tex);
-                }
-            } catch(const std::exception& error) {
-                spdlog::warn("Custom gameboot logo load failed ({}): {}", pack.logo_path.string(), error.what());
-            }
+            logo = load_boot_logo(pack.logo_path);
         }
         emplace_overlay<app::gameboot_overlay>(std::chrono::steady_clock::now(), brand, std::move(logo), pack, std::move(intro),
                                                std::move(ps2_wordmark), std::move(ps2_intro_done), std::move(psp_video), psp_fps,
@@ -4597,6 +4554,7 @@ namespace app
         refresh_desktop_preferences();
         theme->library.reset(); theme->active.reset(); theme->textures.clear();
         config::CONFIG.themeIcons.clear(); config::CONFIG.themeSounds.clear();
+        config::CONFIG.themeIntroText.clear(); config::CONFIG.themeIntroLogos.clear();
         if(auto saved = theme_library()->active()) apply_theme(*saved);
         else { reload_background(); reload_fonts(); reload_menu(); }
         reload_button_icons();reload_theme_sounds();
@@ -4648,6 +4606,9 @@ namespace app
         this->theme->textures.clear();
         config::CONFIG.themeIcons = theme.icons;
         config::CONFIG.themeSounds = theme.sounds;
+        config::CONFIG.themeIntroText = theme.intro_text;
+        config::CONFIG.themeIntroLogos = theme.intro_logos;
+        coldboot_pack_key_.clear();
         const auto text = [&](const char* key, auto&& setter) {
             if(value.contains(key) && value[key].is_string()) setter(value[key].get<std::string>());
         };
@@ -5173,10 +5134,73 @@ namespace app
             ? openxmb::xmb::BootMilestones::customised_seconds : 0.0);
     }
 
+    openxmb::xmb::BootPack shell::boot_pack(openxmb::xmb::BootPackKind kind) const {
+        const bool coldboot = kind == openxmb::xmb::BootPackKind::coldboot;
+        const std::string which = coldboot ? "coldboot" : "gameboot";
+        auto& c = config::CONFIG;
+        const char* style = std::getenv(coldboot ? "OPENXMB_COLDBOOT_STYLE" : "OPENXMB_GAMEBOOT_STYLE");
+        auto pack = openxmb::xmb::resolve_boot_pack(kind,
+            style && *style ? std::string(style) : c.preference("startup." + which + ".style", "Standard"),
+            {c.asset_directory, openxmb::integrations::user_data_directory()});
+        const auto text = c.themeIntroText.find(which);
+        const auto logo = c.themeIntroLogos.find(which);
+        const std::array<openxmb::xmb::BootBranding, 2> sources{{
+            {c.preference("startup." + which + ".text"), std::filesystem::u8path(c.preference("startup." + which + ".logo"))},
+            {text == c.themeIntroText.end() ? std::string{} : text->second,
+             logo == c.themeIntroLogos.end() ? std::filesystem::path{} : logo->second},
+        }};
+        openxmb::xmb::apply_boot_branding(pack, kind, sources);
+        return pack;
+    }
+
+    const openxmb::xmb::BootPack& shell::coldboot_pack() {
+        auto& c = config::CONFIG;
+        const auto theme_id = theme->active ? theme->active->id : std::string{};
+        std::string key = "1";
+        for(const auto& part : {c.preference("startup.coldboot.style"), c.preference("startup.coldboot.text"),
+                                c.preference("startup.coldboot.logo"), theme_id}) (key += '\n') += part;
+        if(key != coldboot_pack_key_) {
+            coldboot_pack_ = boot_pack(openxmb::xmb::BootPackKind::coldboot);
+            coldboot_pack_key_ = std::move(key);
+        }
+        return coldboot_pack_;
+    }
+
+    std::shared_ptr<texture> shell::load_boot_logo(const std::filesystem::path& path) {
+        if(!loader) return {};
+        try {
+            int width{}, height{};
+            std::vector<std::uint8_t> rgba;
+            if(path.extension() == ".rco") {
+                auto decoded = openxmb::xmb::load_ps3_gameboot_logo_from_rco_file(path);
+                if(!decoded) return {};
+                width = static_cast<int>(decoded->width);
+                height = static_cast<int>(decoded->height);
+                rgba = std::move(decoded->rgba);
+            } else {
+                auto decoded = openxmb::photos::load_logo(path);
+                width = decoded.width;
+                height = decoded.height;
+                rgba = std::move(decoded.rgba);
+            }
+            auto pixels = std::make_shared<std::vector<std::uint8_t>>(std::move(rgba));
+            auto logo = std::make_shared<texture>(loader->make_texture(width, height));
+            loader->loadTexture(logo.get(), [pixels](std::uint8_t* dst, std::size_t cap) {
+                std::memcpy(dst, pixels->data(), std::min(cap, pixels->size()));
+            }).wait();
+            return logo;
+        } catch(const std::exception& error) {
+            spdlog::warn("Intro logo load failed ({}): {}", path.string(), error.what());
+            return {};
+        }
+    }
+
     openxmb::xmb::BootSample shell::startup_sample() {
+        startup_timeline.set_prototype_090(coldboot_pack().style == openxmb::xmb::BootStyle::prototype_090);
         const auto elapsed=startup_elapsed_seconds();
         auto sample=startup_timeline.sample(elapsed);
         if(!config::CONFIG.enabled("startup.warning") && sample.warning_opacity>0) {static_cast<void>(startup_timeline.dismiss_warning(elapsed));sample=startup_timeline.sample(elapsed);}
+        if(!config::CONFIG.enabled("startup.warning")) sample.warning_opacity=sample.warning_backdrop_blur_px=0.0;
         return sample;
     }
 

@@ -1,5 +1,6 @@
 module;
 #include "../../localization/ui_literal_text.hpp"
+#include "openxmb/photos/photo_library.hpp"
 #include "openxmb/xmb/boot_pack.hpp"
 #include "openxmb/xmb/catalog.hpp"
 #include "../../localization/shell_locale.hpp"
@@ -271,7 +272,11 @@ export std::string value(const std::string& key,shell* host=nullptr) {
     if(key=="security.pin") return passcode_set() ? "Set" : "Not Set";
     if(key=="music.crossfade") { const auto v = c.preference(key); return v.empty() ? "Off" : v; }
     if(key=="music.frequency") { const auto v = c.preference(key); return v.empty() ? "48 kHz" : v; }
+    if((key=="startup.coldboot.logo"||key=="startup.gameboot.logo")&&!c.preference(key).empty()) {
+        const auto name=std::filesystem::u8path(c.preference(key)).filename().u8string();return {name.begin(),name.end()};
+    }
     const auto saved=c.preference(key);if(!saved.empty()) return saved;
+    if(key=="startup.coldboot.text"||key=="startup.gameboot.text"||key=="startup.coldboot.logo"||key=="startup.gameboot.logo") return "Original";
     if(key=="audio.device") return "System Default";
     if(key=="audio.trophy.mode") return "Off";
     if(key=="browser.homepage") return "https://duckduckgo.com";
@@ -468,6 +473,11 @@ void apply(shell* shell,const std::string& key,const std::string& selected) {
         else std::filesystem::remove(file);
 #endif
         c.autostart=selected=="On";
+    }
+    if((key=="startup.coldboot.text"||key=="startup.gameboot.text")&&selected.size()>128) {show_error(shell,"Use a shorter text.");return;}
+    if((key=="startup.coldboot.logo"||key=="startup.gameboot.logo")&&!selected.empty()) {
+        try {static_cast<void>(openxmb::photos::load_logo(std::filesystem::u8path(selected)));}
+        catch(const std::exception&) {show_error(shell,"This file is not a supported image.");return;}
     }
     if(key=="youtube.executable" && !selected.empty() && !std::filesystem::is_regular_file(std::filesystem::u8path(selected)) && !std::filesystem::is_directory(std::filesystem::u8path(selected))) {show_error(shell,"Choose an installed executable or application bundle, or leave empty for automatic discovery.");return;}
     if(key=="audio.device"&&!shell->set_audio_device(selected=="System Default"?std::string{}:selected)) {show_error(shell,openxmb::music::service().snapshot().error);return;}
@@ -936,6 +946,12 @@ export void activate(shell* shell,const openxmb::xmb::CatalogNode& node) {
     if(key=="audio.device") {values.push_back("System Default");for(int i=0;i<SDL_GetNumAudioDevices(0);++i) if(auto* name=SDL_GetAudioDeviceName(i,0))values.emplace_back(name);}
     if(key=="chat.mic.device") {values.push_back("System Default");for(int i=0;i<SDL_GetNumAudioDevices(1);++i) if(auto* name=SDL_GetAudioDeviceName(i,1))values.emplace_back(name);}
     if(!values.empty()) {const auto current=value(key,shell);const auto it=std::find(values.begin(),values.end(),current);const auto selected=it==values.end()?0:static_cast<unsigned>(it-values.begin());auto labels=values;for(auto& label:labels)label=key=="audio.device"&&label!="System Default"?label:key=="language"?openxmb::localization::shell_locale::language_label(label):openxmb::localization::shell_locale::translate(label);shell->emplace_overlay<choice_overlay>(labels,selected,[shell,key,values](unsigned i){if(i<values.size())try{apply(shell,key,values[i]);}catch(const std::exception& e){show_error(shell,e.what());}});return;}
+    if(key.starts_with("startup.coldboot.")||key.starts_with("startup.gameboot.")) {
+        const auto& all=desktop_settings::entries();
+        const auto entry=std::ranges::find_if(all,[&](const auto& e){return key==e.key;});
+        shell->emplace_overlay<text_entry_overlay>(entry==all.end()?key:std::string(entry->label),config::CONFIG.preference(key),[shell,key](std::string text){try{apply(shell,key,text);}catch(const std::exception& e){show_error(shell,e.what());}});
+        return;
+    }
     shell->emplace_overlay<text_entry_overlay>(key=="audio.trophy.file"?"Trophy Sound File":node.id.substr(node.id.find_last_of('.')+1),key=="audio.trophy.file"?config::CONFIG.preference(key):value(key,shell),[shell,key](std::string text){try{apply(shell,key,text);}catch(const std::exception& e){show_error(shell,e.what());}});
 }
 }
