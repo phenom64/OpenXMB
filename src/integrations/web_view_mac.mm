@@ -7,7 +7,7 @@
 // WebKit and every callback), so no locking is needed.
 //
 // Presentation: a borderless, non-activating NSPanel holding a WKWebView is
-// laid over the shell window at the same 1840x928 viewport the other backends
+// laid over the shell window at the same 1840x968 viewport the other backends
 // use. A separate process cannot add a view to the shell's NSWindow, so the
 // panel tracks the shell window's frame (CGWindowList) and is ordered out
 // whenever the shell is not the frontmost application. The panel never becomes
