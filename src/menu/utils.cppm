@@ -48,7 +48,6 @@ module;
 
 export module openxmb.app:menu_utils;
 import auroreengine;
-import vulkan_hpp;
 import openxmb.config;
 import :menu_base;
 
@@ -243,12 +242,12 @@ std::unique_ptr<Menu> make_simple(std::string name, std::filesystem::path icon_p
     auroreengine::resource_loader& loader,
     Args&&... args)
 {
-    auto menu = std::make_unique<Menu>(std::move(name), auroreengine::texture(loader.getDevice(), loader.getAllocator()), std::forward<Args>(args)...);
+    auto menu = std::make_unique<Menu>(std::move(name), loader.make_texture(), std::forward<Args>(args)...);
     const auto resolved_icon = icon_or_fallback(config::CONFIG.resolve_icon(icon_path));
     loader.loadTexture(&menu->get_icon(), resolved_icon);
     if(const auto normal_map = xmb_web_normal_map_for_icon(resolved_icon)) {
         auto& glass_icon = menu->emplace_glass_icon(
-            auroreengine::texture(loader.getDevice(),loader.getAllocator(),vk::ImageUsageFlagBits::eSampled,vk::Format::eR8G8B8A8Unorm));
+            loader.make_texture(auroreengine::texture_encoding::linear));
         loader.loadTexture(&glass_icon, *normal_map);
     }
     return menu;

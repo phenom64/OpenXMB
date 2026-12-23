@@ -26,15 +26,13 @@ module;
 export module openxmb.app:news_display;
 
 import auroreengine;
-import vulkan_hpp;
-import vma;
 
 namespace app {
 
 class news_display {
     public:
         news_display(class shell* shell);
-        void preload(vk::Device device, vma::Allocator allocator, auroreengine::resource_loader& loader);
+        void preload(auroreengine::resource_loader& loader);
         void tick();
         void render(auroreengine::gui_renderer& renderer);
     private:

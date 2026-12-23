@@ -19,6 +19,7 @@
 module;
 
 #include <chrono>
+#include <memory>
 #include <string>
 
 export module openxmb.app:startup_overlay;
@@ -47,6 +48,7 @@ export class startup_overlay : public component, public event_receiver {
     [[nodiscard]] bool do_fade_out() const override { return false; }
 
   private:
+    std::shared_ptr<auroreengine::texture> identity_logo;
     void* startup_sound { nullptr };
     int startup_channel { -1 };
     bool started_audio { false };

@@ -42,8 +42,6 @@ export module openxmb.app:video_player;
 import auroreengine;
 import glm;
 import spdlog;
-import vulkan_hpp;
-import vma;
 import i18n;
 import openxmb.utils;
 import openxmb.config;
@@ -65,8 +63,7 @@ export class video_player : private base_viewer, public component, public action
 public:
     float typography_scale() const override { return 2.5F; }
 
-    video_player(std::filesystem::path file, auroreengine::resource_loader& loader)
-        : device(loader.getDevice()), allocator(loader.getAllocator()) {
+    video_player(std::filesystem::path file, auroreengine::resource_loader& loader) {
         for(const auto* icon:{"vp/scene_search","vp/screen_mode","vp/audio_options","vp/subtitle_options","system/mp_volume","system/mp_display","system/mp_prev","system/mp_next","vp/instant_replay","system/mp_play","vp/go_to","vp/frf_1_5","vp/frame_reverse","vp/frame_advance","system/mp_repeat","system/mp_addplaylist"}) icons_.load(loader,icon);
         image_width = image_height = 1;
         openxmb::music::service().set_external_duck(true);
@@ -123,15 +120,13 @@ public:
         return result::success;
     }
 
-    void prerender(vk::CommandBuffer cmd, int frame_index, shell* xmb) override {
+    void prerender(auroreengine::rhi::CommandList& commands, int frame_index, shell* xmb) override {
         window = xmb->get_window();
         if(!pending_frame) return;
         auto& frame = *pending_frame;
         try {
-            if(!texture) texture=std::make_unique<render::video_texture>(device,allocator,
-                render::video_texture::supports_native(window->physicalDevice,window->queueFamilyIndices.graphicsFamily.value()),
-                [this] {return render::shaders::yuv420p::decode_comp(device);},[this] {wait_gpu();});
-            if(texture->upload(cmd,frame_index,window->swapchainImageCount,frame)) {
+            if(!texture) texture=std::make_unique<render::video_texture>(window->rhi(),true,[this] {wait_gpu();});
+            if(texture->upload(commands,frame_index,window->swapchainImageCount,frame)) {
                 image_initialized=true;
                 image_height=frame.height;
                 image_width=static_cast<unsigned int>(std::max(1.0,frame.aspect_ratio*frame.height));
@@ -147,22 +142,22 @@ public:
             return;
         }
         if(texture && texture->ready() && image_initialized) {
-            if(screen == screen_mode::stretch) renderer.draw_image(texture->view(), 0, 0, renderer.aspect_ratio, 1);
+            if(screen == screen_mode::stretch) renderer.draw_image(texture->texture(), 0, 0, renderer.aspect_ratio, 1);
             else if(screen==screen_mode::fill) {
                 const float aspect=static_cast<float>(playback->info().aspect_ratio);
                 const float height=std::max(1.0F,static_cast<float>(renderer.aspect_ratio)/std::max(0.01F,aspect));
                 const float width=height*aspect;
-                renderer.draw_image(texture->view(),(1-width/renderer.aspect_ratio)/2,(1-height)/2,width,height);
+                renderer.draw_image(texture->texture(),(1-width/renderer.aspect_ratio)/2,(1-height)/2,width,height);
             }
             else if(screen == screen_mode::original) {
                 float h = std::min(1.0f, static_cast<float>(texture->height()) / std::max(1u, xmb->get_window()->swapchainExtent.height));
                 float w = h * static_cast<float>(playback->info().aspect_ratio);
                 if(w > renderer.aspect_ratio) { h *= renderer.aspect_ratio / w; w = renderer.aspect_ratio; }
-                renderer.draw_image(texture->view(), (1 - w / renderer.aspect_ratio) / 2, (1 - h) / 2, w, h);
+                renderer.draw_image(texture->texture(), (1 - w / renderer.aspect_ratio) / 2, (1 - h) / 2, w, h);
             } else {
                 float saved_zoom = zoom;
                 if(screen == screen_mode::fit) zoom = 1;
-                base_viewer::render(texture->view(), 1.0f, renderer);
+                base_viewer::render(texture->texture(), 1.0f, renderer);
                 zoom = saved_zoom;
             }
         }
@@ -260,8 +255,6 @@ private:
     enum class repeat_mode { off, file, all };
     enum class screen_mode { fit, original, zoom, stretch, fill };
     enum class menu_kind { none, main, audio, subtitles, screen, speed, scenes, files };
-    vk::Device device;
-    vma::Allocator allocator;
     std::filesystem::path path;
     std::vector<std::filesystem::path> playlist;
     std::size_t playlist_index = 0;
@@ -326,7 +319,6 @@ private:
     }
     void wait_gpu() {
         if(window) window->waitIdle();
-        else device.waitIdle();
     }
 
     void set_volume(float value) {

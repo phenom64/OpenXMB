@@ -48,15 +48,29 @@ struct GamebootTimeline {
   static constexpr double black_begin = 2.800;
   static constexpr double black_end = 3.200;
   static constexpr double cue = 4.47;             // NSE.startup.GameBoot.wav
+  // Prototype 0.90, from the XMB 0.89 mod: BG2 and the logo at 0, BG3 at
+  // 2000 ms, logo out 1300 ms later over 150 ms, then Finished.
+  static constexpr double prototype_logo_fade = 0.150;
+  static constexpr double prototype_bg3 = 2.000;
+  static constexpr double prototype_logo_out = 3.300;
+  static constexpr double prototype_leave_begin = 2.950; // the wave runs off to the right
+  static constexpr double prototype_leave_end = 3.400;
+  static constexpr double prototype_finished = 3.450;
   // Fast logo-less handoff for emulator-native PS1/PS2 games: crossbar fades,
   // wave + sparkles + bottom-right underglow sweep smoothly to black, then
   // PCSX2 / DuckStation plays the authentic BIOS disc logo immediately.
   static constexpr double fast_native_black_begin = 0.55;
   static constexpr double fast_native_black_end = 0.95;
   static constexpr double fast_native_finished = 0.95;
-  // PS2 disc logo: appears on black, coalesces for ps2_logo_settle, then the
-  // console holds it until a hard cut 2.80 s after it first appeared.
-  static constexpr double ps2_logo_onset = 0.55;
+  // PS2 disc logo: the Original gameboot without its logo (crossbar fade,
+  // BG2/BG3 wave with the particle burst and the bottom-right underglow), cut
+  // short: once the underglow has gone it sweeps to black as the logo would
+  // have left, and after a brief black gap the PS2 logo appears on black,
+  // coalesces for ps2_logo_settle, and the console holds it until a hard cut
+  // 2.80 s after it first appeared.
+  static constexpr double ps2_black_begin = 1.45;
+  static constexpr double ps2_black_end = 1.85;
+  static constexpr double ps2_logo_onset = ps2_black_end + 0.10;
   static constexpr double ps2_logo_settle = 0.30;
   static constexpr double ps2_logo_cut = ps2_logo_onset + 2.80;
 };
@@ -77,14 +91,15 @@ struct GamebootSample {
   const auto ease_out = [](double u) { return 1.0 - (1.0 - u) * (1.0 - u); }; // accel 4
   const auto ease_in = [](double u) { return u * u; };                         // accel 1
   GamebootSample s;
-  const double menu = std::clamp(t / (fast_native ? 0.25 : T::menu_fade), 0.0, 1.0);
+  const double menu = std::clamp(t / (fast_native && !ps2_disc_logo ? 0.25 : T::menu_fade), 0.0, 1.0);
   s.menu_visibility = (1.0 - menu) * (1.0 - menu);
   if(ps2_disc_logo) {
-    // The PS2 disc-logo screen (rom0:PS2LOGO), timed against a 60 fps capture of
-    // the BIOS: the crossbar fades to black, the logo coalesces out of a blue
-    // haze over 0.30 s (drawn by the overlay from ps2_logo_onset), holds crisp,
-    // then cuts straight to black 2.80 s after it appeared, as the console does.
-    s.black_alpha = ease_in_out(unit(t, 0.20, 0.50));
+    // The Original gameboot without its logo, swept to black, then the PS2
+    // disc-logo screen (rom0:PS2LOGO), timed against a 60 fps capture of the
+    // BIOS: the logo coalesces out of a blue haze over 0.30 s (drawn by the
+    // overlay from ps2_logo_onset), holds crisp, then cuts straight to black
+    // 2.80 s after it appeared, as the console does.
+    s.black_alpha = ease_in_out(unit(t, T::ps2_black_begin, T::ps2_black_end));
     const bool shown = t >= T::ps2_logo_onset && t < T::ps2_logo_cut;
     s.logo_alpha = shown ? 1.0 : 0.0;
     s.logo_scale = 1.0;
@@ -99,17 +114,17 @@ struct GamebootSample {
     return s;
   }
   if(prototype_090) {
-    // Prototype 0.90 gameboot (nx2mSJm-ZOs 16.7s..20.1s): logo arrives cleanly
-    // over the calm silk wave (0.30s..0.95s), holds across the ribbon, star
-    // ignition & crimson orb expansion, then smoothly zooms & fades out using
-    // our anim_gameboot curve (2.75s..3.10s) right as the orb dissolves to black!
-    const double in = unit(t, 0.30, 0.95);
-    const double out = ease_in(unit(t, 2.75, 3.10));
+    // The XMB 0.89 mod's anim_gameboot: the logo arrives with the wave, holds
+    // through the burst, then punches out as the screen cuts to black.
+    const double in = unit(t, 0.0, T::prototype_logo_fade);
+    const double out = ease_in(unit(t, T::prototype_logo_out, T::prototype_finished));
+    const double fade = std::clamp(t / T::prototype_logo_fade, 0.0, 1.0);
+    s.menu_visibility = (1.0 - fade) * (1.0 - fade);
     s.logo_alpha = ease_in_out(in) * (1.0 - out);
     s.logo_scale = T::logo_initial_scale + (1.0 - T::logo_initial_scale) * ease_out(in) +
                    (T::logo_exit_scale - 1.0) * out;
-    s.black_alpha = ease_in_out(unit(t, 3.05, 3.40));
-    s.finished = t >= 3.25;
+    s.black_alpha = unit(t, T::prototype_logo_out + 0.05, T::prototype_finished);
+    s.finished = t >= T::prototype_finished;
     return s;
   }
   const double in = unit(t, T::logo_in_begin, T::logo_in_end);

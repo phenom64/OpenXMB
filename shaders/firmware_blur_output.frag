@@ -33,7 +33,7 @@ vec3 noise(vec2 window) {
                mix(lattice(i + ivec2(0, 1)), lattice(i + ivec2(1, 1)), f.x), f.y);
 }
 
-vec3 level(int index, vec2 uv) {
+vec3 sample_blur_level(int index, vec2 uv) {
     if (index <= 0) return texture(level0, uv).rgb;
     if (index == 1) return texture(level1, uv).rgb;
     if (index == 2) return texture(level2, uv).rgb;
@@ -47,7 +47,7 @@ void main() {
     float z = clamp((pc.lod - 2.0) / 4.0, 0.0, 1.0) + 0.1;
     float slice = clamp(z * 4.0 - 0.5, 0.0, 3.0);
     int s0 = int(floor(slice));
-    vec3 blur = mix(level(s0, uv), level(min(s0 + 1, 3), uv), slice - float(s0));
+    vec3 blur = mix(sample_blur_level(s0, uv), sample_blur_level(min(s0 + 1, 3), uv), slice - float(s0));
 
     float a = clamp(pc.lod * 0.5, 0.0, 1.0);
     float mw = pc.milk * 0.5;

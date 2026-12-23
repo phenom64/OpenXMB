@@ -171,5 +171,4 @@ All original code is © 2025–2026 Syndromatic Ltd and contributors. AuroreEngi
 OpenXMB builds upon and draws inspiration from great open-source projects:
 - [**XMBShell**](https://github.com/JnCrMx/xmbshell) by JCM (foundational XMB architecture)
 - [**dreamrender**](https://github.com/JnCrMx/dreamrender) (basis for AuroreEngine)
-- [**RetroArch**](https://github.com/libretro/RetroArch) (libretro integration & conventions)
 - SDL2, Vulkan, FFmpeg, FreeType, HarfBuzz, GLM, fmt, spdlog, libarchive, zstd, libcurl, nlohmann/json, pugixml, i18n-cpp, and argparse.

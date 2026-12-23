@@ -196,6 +196,10 @@ int main(int argc,char** argv) {
         require(std::filesystem::exists(recoverable.parent_path().parent_path()/"original-path.txt"),"trash origin recorded");
         bool invalid=false; try { photos::load_bitmap(root/"notes.txt"); } catch(const std::exception&) { invalid=true; }
         require(invalid,"invalid image reports failure");
+        std::ofstream(root/"logo.SVG") << R"(<svg xmlns="http://www.w3.org/2000/svg" width="40" height="10"><rect width="20" height="10" fill="#f00"/></svg>)";
+        const auto logo=photos::load_logo(root/"logo.SVG");
+        require(logo.width==1920 && logo.height==480,"SVG logos are drawn large");
+        require(logo.rgba[0]==255 && logo.rgba[3]==255 && logo.rgba[1919*4+3]==0,"SVG logos keep their transparency");
         decode_regressions(root);
         std::cout << "Photo tests passed: gallery, metadata, rotation, crop, bounded previews, save-copy, trash and invalid input\n";
     } catch(const std::exception& error) { std::cerr << error.what() << '\n'; return 1; }

@@ -182,7 +182,7 @@ void atomic_json(const fs::path& path, const json& value) {
 
 json options_json(ComponentOptions o) {
   return {{"background", o.background}, {"icons", o.icons}, {"sounds", o.sounds},
-          {"colors", o.colors}, {"font", o.font}, {"overlay", o.overlay}};
+          {"colors", o.colors}, {"font", o.font}, {"overlay", o.overlay}, {"intro", o.intro}};
 }
 
 ComponentOptions options_from(const json& j) {
@@ -191,6 +191,7 @@ ComponentOptions options_from(const json& j) {
   const auto get = [&](const char* key) { return !j.contains(key) || !j[key].is_boolean() || j[key].get<bool>(); };
   o.background = get("background"); o.icons = get("icons"); o.sounds = get("sounds");
   o.colors = get("colors"); o.font = get("font"); o.overlay = get("overlay");
+  o.intro = get("intro");
   return o;
 }
 
@@ -354,7 +355,7 @@ json normalized_manifest(const fs::path& directory) {
   if (!animation.empty()) manifest["animation"] = std::move(animation);
   if (manifest.value("name", std::string{}).empty()) manifest["name"] = "Imported Theme";
   const bool useful = !manifest["icons"].empty() || !manifest["sounds"].empty() || manifest.contains("background") ||
-                     !settings.empty() || manifest.contains("animation");
+                     !settings.empty() || manifest.contains("animation") || manifest.contains("intro");
   if (!useful) throw ThemeError("This folder does not contain a theme or icon pack");
   return manifest;
 }
@@ -457,6 +458,18 @@ ThemeInfo ThemeLibrary::load(const fs::path& directory) const {
     }
   };
   collect("icons", info.icons); collect("sounds", info.sounds);
+  if (manifest.contains("intro")) {
+    const auto& intro = manifest["intro"];
+    if (!intro.is_object()) throw ThemeError("Theme intro must be an object");
+    for (const std::string which : {"coldboot", "gameboot"}) {
+      if (const auto text = intro.find(which + "-text"); text != intro.end() && text->is_string() && !text->get_ref<const std::string&>().empty()) {
+        if (text->get_ref<const std::string&>().size() > 128) throw ThemeError("Theme intro text is too long");
+        info.intro_text[which] = text->get<std::string>();
+      }
+      if (const auto logo = intro.find(which + "-logo"); logo != intro.end() && logo->is_string() && !logo->get_ref<const std::string&>().empty())
+        info.intro_logos[which] = resource(directory, *logo, true);
+    }
+  }
   info.animation = manifest.value("animation", json::object());
   validate_animation(directory, info.animation, limits_);
   info.dynamic = info.animation.value("kind", std::string{}) == "raf" ||
@@ -555,6 +568,7 @@ ThemeInfo ThemeLibrary::create_custom_theme(const std::string& name, json settin
       }
       if (!selected->components.font) saved.erase("font");
       if (!selected->components.overlay && saved.contains("animation")) saved["animation"].erase("layers");
+      if (!selected->components.intro) saved.erase("intro");
       if (!selected->components.background) { saved.erase("background"); saved.erase("animation"); }
       manifest = std::move(saved);
     }
@@ -572,6 +586,26 @@ ThemeInfo ThemeLibrary::create_custom_theme(const std::string& name, json settin
     };
     capture("background-image", "background", "media");
     capture("font-path", "font", "fonts");
+    // An intro chosen in Settings replaces the active theme's, logo and all.
+    for (const std::string which : {"coldboot", "gameboot"}) {
+      const auto text = settings.value(which + "-text", std::string{}), file = settings.value(which + "-logo", std::string{});
+      manifest["settings"].erase(which + "-text");
+      manifest["settings"].erase(which + "-logo");
+      if (text.empty() && file.empty()) continue;
+      auto& intro = manifest["intro"];
+      if (!intro.is_object()) intro = json::object();
+      intro.erase(which + "-text");
+      intro.erase(which + "-logo");
+      if (!text.empty()) intro[which + "-text"] = text;
+      if (file.empty()) continue;
+      const auto source = fs::path(std::u8string(file.begin(), file.end()));
+      if (!fs::is_regular_file(source) || fs::is_symlink(source) || fs::file_size(source) > limits_.file_bytes)
+        throw ThemeError("The selected intro logo cannot be shared");
+      const auto relative = fs::path("intro") / (which + source.extension().string());
+      fs::create_directories(temporary / "intro");
+      fs::copy_file(source, temporary / relative, fs::copy_options::overwrite_existing);
+      intro[which + "-logo"] = relative.generic_string();
+    }
     atomic_json(temporary / "theme.json", manifest);
     auto imported = import_theme(temporary);
     fs::remove_all(temporary);
@@ -650,6 +684,7 @@ AppliedTheme ThemeLibrary::resolve(const std::string& id, ComponentOptions optio
     for (const auto& [source, aliases] : roles) if (theme.sounds.contains(source))
       for (const auto& alias : aliases) out.sounds.try_emplace(alias, theme.sounds.at(source));
   }
+  if (options.intro) { out.intro_text = theme.intro_text; out.intro_logos = theme.intro_logos; }
   if (options.background && !theme.background.empty()) {
     const auto extension = lower(theme.background.extension().string());
     const std::set<std::string> videos{".mp4", ".webm", ".mkv", ".mov", ".avi", ".m4v", ".wmv", ".mpg", ".mpeg"};

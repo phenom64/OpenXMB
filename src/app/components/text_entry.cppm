@@ -5,6 +5,8 @@ module;
 #include "dialog_input.hpp"
 #include "openxmb/harness_clock.hpp"
 #include "dialog_text_layout.hpp"
+#include <SDL2/SDL_clipboard.h>
+#include <SDL2/SDL_stdinc.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -89,10 +91,25 @@ public:
         deflection=magnitude<stick_deadzone?glm::vec2{}:deflection/magnitude*std::pow((std::min(magnitude,1.0F)-stick_deadzone)/(1.0F-stick_deadzone),1.6F);
         position_+=deflection*stick_speed*dt;
         position_=glm::clamp(position_,glm::vec2{0,0},glm::vec2{1920-panel_width,1080-panel_height});
-        if(copy_value_) {copy_value_=false;xmb->set_clipboard(std::string(editor_.value));}
+        if(copy_value_) {
+            copy_value_=false;
+            xmb->set_clipboard(std::string(editor_.value));
+            SDL_SetClipboardText(editor_.value.c_str());
+        }
         if(paste_value_) {
             paste_value_=false;
-            if(const auto& clip=xmb->get_clipboard()) {
+            std::string pasted;
+            if(SDL_HasClipboardText()==SDL_TRUE) {
+                if(char* raw=SDL_GetClipboardText()) {
+                    for(const char* p=raw;*p;++p) {
+                        if(*p!='\r'&&*p!='\n') pasted.push_back(*p);
+                    }
+                    SDL_free(raw);
+                }
+            }
+            if(!pasted.empty()) {
+                editor_.insert(pasted);
+            } else if(const auto& clip=xmb->get_clipboard()) {
                 if(const auto* text=std::get_if<std::string>(&*clip)) editor_.insert(*text);
                 else if(const auto* source=std::get_if<std::function<std::string()>>(&*clip)) editor_.insert((*source)());
             }
@@ -226,7 +243,7 @@ public:
             case Key::input_mode:badge(rect,text,x+3,y+3,"SELECT",labels);text_right(page_name(),right,base,20,label);break;
             case Key::enter:badge(rect,text,x+3,y+3,"START",labels);text_right("Enter",right,base,20,label);break;
             case Key::copy:{const float px=723;rect(px+40,y+12,18,16,label);rect(px+46,y+17,18,16,{label.r,label.g,label.b,label.a*0.6F});break;}
-            case Key::paste:{const float px=829;const glm::vec4 dim{label.r,label.g,label.b,label.a*(xmb->get_clipboard()?1.0F:0.35F)};rect(px+42,y+12,16,21,dim,2);rect(px+46,y+9,8,5,dim);break;}
+            case Key::paste:{const float px=829;const bool has_paste=xmb->get_clipboard().has_value()||SDL_HasClipboardText()==SDL_TRUE;const glm::vec4 dim{label.r,label.g,label.b,label.a*(has_paste?1.0F:0.35F)};rect(px+42,y+12,16,21,dim,2);rect(px+46,y+9,8,5,dim);break;}
             default:break;
             }
         };

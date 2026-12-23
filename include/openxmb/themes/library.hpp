@@ -31,6 +31,7 @@ struct ComponentOptions {
   bool colors = true;
   bool font = true;
   bool overlay = true;
+  bool intro = true;
 };
 
 struct ThemeInfo {
@@ -44,6 +45,9 @@ struct ThemeInfo {
   std::filesystem::path font;
   std::map<std::string, std::filesystem::path> icons;
   std::map<std::string, std::filesystem::path> sounds;
+  // Intro text and logos, keyed "coldboot" and "gameboot".
+  std::map<std::string, std::string> intro_text;
+  std::map<std::string, std::filesystem::path> intro_logos;
   nlohmann::json settings = nlohmann::json::object();
   nlohmann::json animation = nlohmann::json::object();
   std::vector<std::string> warnings;
@@ -84,6 +88,9 @@ struct AppliedTheme {
   nlohmann::json settings = nlohmann::json::object();
   std::map<std::string, std::filesystem::path> icons;
   std::map<std::string, std::filesystem::path> sounds;
+  // Intro text and logos, keyed "coldboot" and "gameboot".
+  std::map<std::string, std::string> intro_text;
+  std::map<std::string, std::filesystem::path> intro_logos;
   nlohmann::json animation = nlohmann::json::object();
   std::vector<std::string> warnings;
   ComponentOptions components;

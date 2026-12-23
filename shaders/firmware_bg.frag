@@ -85,41 +85,30 @@ vec3 hsv2rgb(vec3 hsv) {
     return vec3(v, p, q);
 }
 
+// Two soft lobes and a horizon ramp (y = 1 is the top of the screen).
+vec3 back_colours1(vec2 uv, float time) {
+    vec2 far = uv - 1.5;
+    float corner = exp(-0.5 * dot(far, far));
+    float dx = uv.x - 0.4;
+    float dy = uv.y - 0.1;
+    float d = dx * dx / 6.0 + dy * dy;
+    float drop = 1.0 - uv.y;
+    float sky = 0.4 + 0.4 * safe_tanh(2.5 * (uv.y - 0.2 * uv.x - 0.4));
+    return sky * vec3(
+        0.4 * exp(-0.4 * drop) + 0.6 * exp(-16.0 * d * (1.0 + 0.5 * cos(time))) + 0.375 * corner,
+        0.3 * exp(-0.2 * drop) + 0.3 * corner + 0.25 * exp(-12.0 * d),
+        0.5 * exp(-0.1 * drop) + 0.6 * corner + 0.45 * exp(-8.0 * d));
+}
+
 void main() {
     vec2 uv = in_uv;
 
     float bg1_blend = clamp(pc.blends.w, 0.0, 1.0);
 
-    // COLOUR SHADER == 1: PS3 music_1 warm plum-orchid top sky fading into pure pitch black below
-    // Calibrated pixel-for-pixel against direct-capture PS3 Music Visualiser 1 (Wave) frames:
-    //   y=0.02 (top):    L=(0.26,0.08,0.30)  M=(0.34,0.12,0.40)  R=(0.41,0.15,0.48)
-    //   y=0.35 (mid):    deep velvety aubergine (0.07,0.00,0.11)
-    //   y=0.65..1.00:    pure pitch black (0.00,0.00,0.00)
+    // COLOUR SHADER == 1 (back_colours1): the music sky.
     vec3 col1 = vec3(0.0);
     if (bg1_blend > 0.001) {
-        float u = uv.x;
-        float v = uv.y; // v=1 is top of screen, v=0 is bottom
-        // Top-right plum glow lobe (Sony back_colours1 light centered near (1.35, 1.35))
-        float duR = u - 1.25;
-        float dvR = v - 1.18;
-        float rightGlow = exp(-0.95 * (duR * duR + dvR * dvR));
-        // Gentle slow shimmer pulse along the top rim
-        float pulse = 0.5 + 0.5 * cos(pc.custom_color.w * 0.55);
-        float topShimmer = exp(-3.5 * ((u - (0.55 + 0.25 * pulse)) * (u - (0.55 + 0.25 * pulse)) + (v - 1.02) * (v - 1.02)));
-
-        // Bottom ~40% is pure pitch black; smoothly rises into moody plum-orchid across upper 60%
-        float vMask = smoothstep(0.38, 1.0, v);
-        float upperCurve = pow(vMask, 2.05);
-        // Horizontal brightening left -> right across top edge matching PS3 capture (L=0.26 -> R=0.41)
-        float horizBoost = mix(0.74, 1.12, smoothstep(0.0, 1.0, u));
-
-        // Kept cleanly below music_1 glare_thresh so HDR bloom fires ONLY on the luminous ribbon,
-        // never blowing out the moody dark plum sky.
-        vec3 basePlum = vec3(0.185, 0.095, 0.212) * horizBoost;
-        vec3 sky = (basePlum + vec3(0.056, 0.026, 0.068) * rightGlow + vec3(0.018, 0.008, 0.022) * topShimmer) * upperCurve;
-        // Subtle sub-threshold ramp around the horizon so G dips to ~0.001 at y=0.35 just like PS3
-        sky += vec3(0.044, 0.036, 0.048) * smoothstep(0.42, 0.78, v);
-        col1 = max(sky, vec3(0.0));
+        col1 = back_colours1(uv, pc.times.x);
         if (bg1_blend >= 0.999) {
             out_color = vec4(col1, pc.blends.y);
             return;

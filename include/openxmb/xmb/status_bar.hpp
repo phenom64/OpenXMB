@@ -20,7 +20,8 @@ struct StatusBarMetrics {
   static constexpr float frame_y = 75.0F;
   static constexpr float frame_width = 590.0F;
   static constexpr float frame_height = 57.0F;
-  static constexpr float frame_corner_radius = 6.0F;
+  static constexpr float frame_corner_radius = 4.0F;
+  static constexpr float companion_gap = 10.0F;
 
   static constexpr float icon_center_x = 1789.5F;
   static constexpr float icon_center_y = 103.5F;
@@ -42,6 +43,18 @@ struct StatusBarTime {
 
   friend constexpr bool operator==(const StatusBarTime &,
                                    const StatusBarTime &) noexcept = default;
+};
+
+struct StatusBarCompanion {
+  bool show_controller{};
+  float controller_opacity{1.0F};
+  int controller_port{1};     // 1..4
+  int controller_bars{-1};    // 0..3, or -1 if unknown/wired ("-")
+  bool controller_charging{};
+
+  bool show_battery{};
+  int battery_percent{-1};    // 0..100
+  bool battery_charging{};
 };
 
 struct ClockHandAngles {

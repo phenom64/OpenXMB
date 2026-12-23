@@ -2,7 +2,7 @@
   "assets": [
     {
       "bytes": 589824,
-      "fallback": "identity.classic-retroarch-wave",
+      "fallback": "procedural-wave",
       "import": true,
       "logical_id": "wave.geometry",
       "provenance_classification": "unresolved-firmware-capture/local-only",
@@ -15,7 +15,7 @@
     },
     {
       "bytes": 8355864,
-      "fallback": "identity.classic-retroarch-wave",
+      "fallback": "procedural-wave",
       "import": true,
       "logical_id": "wave.idle.sequence",
       "provenance_classification": "unresolved-firmware-capture/local-only",
@@ -28,7 +28,7 @@
     },
     {
       "bytes": 2059,
-      "fallback": "identity.classic-retroarch-wave",
+      "fallback": "procedural-wave",
       "import": true,
       "logical_id": "wave.idle.metadata",
       "provenance_classification": "source-author-permitted; capture-provenance-unresolved",
@@ -41,7 +41,7 @@
     },
     {
       "bytes": 5505044,
-      "fallback": "identity.classic-retroarch-wave",
+      "fallback": "procedural-wave",
       "import": true,
       "logical_id": "wave.boot.sequence",
       "provenance_classification": "unresolved-firmware-capture/local-only",
@@ -54,7 +54,7 @@
     },
     {
       "bytes": 8689,
-      "fallback": "identity.classic-retroarch-wave",
+      "fallback": "procedural-wave",
       "import": true,
       "logical_id": "wave.boot.metadata",
       "provenance_classification": "source-author-permitted; capture-provenance-unresolved",
@@ -80,7 +80,7 @@
     },
     {
       "bytes": 935615,
-      "fallback": "identity.classic-retroarch-background",
+      "fallback": "procedural-background",
       "import": false,
       "logical_id": "source.index.month-table",
       "provenance_classification": "source-author-permitted; measured-firmware-values",
@@ -229,7 +229,7 @@
   ],
   "fallback_policy": {
     "original_when_compatibility_pack_absent": "classic",
-    "reason": "Captured and extracted xmb-web assets have unresolved third-party provenance; the clean build must remain usable with the retained licensed RetroArch Classic wave."
+    "reason": "Captured and extracted xmb-web assets have unresolved third-party provenance; the clean build uses OpenXMB's native firmware/procedural wave."
   },
   "generated_assets": [
     {
@@ -243,7 +243,7 @@
       "target_relative_path": "data/particle-cloud.bin"
     },
     {
-      "fallback": "identity.classic-retroarch-background",
+      "fallback": "procedural-background",
       "generated_bytes": 2056,
       "generated_sha256": "d8804ec1664d16eaac37b76f3aa1d95f44e87bf2143b282927d28cf1aab107c5",
       "generator": "month-gradient",

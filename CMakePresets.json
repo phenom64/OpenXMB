@@ -114,6 +114,26 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug"
       }
+    },
+    {
+      "name": "linux-arm64-h700-gles32",
+      "displayName": "Linux ARM64 H700 (GLES 3.2, Embedded)",
+      "description": "Cross-compile Release build for Allwinner H700 handhelds (Anbernic RG34XX, Mali-G31 MP2, KMSDRM/EGL, no X11).",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-arm64-h700-gles32",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/linux-arm64-h700.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "AUROREENGINE_BACKEND": "GLES32",
+        "OPENXMB_EMBEDDED_LINUX": "ON",
+        "OPENXMB_ENABLE_X11": "OFF",
+        "OPENXMB_WAYLAND_OVERLAY": "OFF",
+        "OPENXMB_BUILD_NATIVE_TESTS": "OFF",
+        "ENABLE_BROWSER": "ON",
+        "ENABLE_VIDEO_PLAYER": "ON",
+        "ENABLE_DISC_MEDIA": "ON",
+        "ENABLE_LIBRETRO": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -155,6 +175,10 @@
       "name": "windows-native-dev",
       "configurePreset": "windows-native-dev",
       "jobs": 2
+    },
+    {
+      "name": "linux-arm64-h700-gles32",
+      "configurePreset": "linux-arm64-h700-gles32"
     }
   ]
 }

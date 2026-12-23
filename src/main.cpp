@@ -66,11 +66,12 @@ static_assert(FMT_VERSION == 110200, "OpenXMB requires its pinned fmt headers");
 
 #define SDL_MAIN_HANDLED
 #include <SDL2/SDL.h>
+#if !defined(AUROREENGINE_BACKEND_GLES32)
 #include <SDL2/SDL_vulkan.h>
+#endif
 
 import sdl2;
 import spdlog;
-import vulkan_hpp;
 import auroreengine;
 import argparse;
 import openxmb.app;
@@ -83,6 +84,49 @@ void startup_trace(const char* phase)
     if(std::getenv("OPENXMB_STARTUP_TRACE")) {
         std::fprintf(stderr, "OpenXMB startup: %s\n", phase);
         std::fflush(stderr);
+    }
+}
+
+bool should_show_error_dialog()
+{
+    auto env_set = [](const char* name) {
+        const char* value = std::getenv(name);
+        return value && *value && std::string_view(value) != "0";
+    };
+    if(env_set("OPENXMB_NO_ERROR_DIALOG") || env_set("CI")) {
+        return false;
+    }
+    if(const char* driver = std::getenv("SDL_VIDEODRIVER")) {
+        std::string_view sv(driver);
+        if(sv == "dummy" || sv == "offscreen") {
+            return false;
+        }
+    }
+    return true;
+}
+
+void report_fatal_error(std::string_view detail)
+{
+    std::fprintf(stderr, "OpenXMB startup or rendering failed: %.*s\n",
+                 static_cast<int>(detail.size()), detail.data());
+    std::fflush(stderr);
+    try {
+        spdlog::critical("OpenXMB startup or rendering failed: {}", detail);
+        if(auto logger = spdlog::default_logger()) {
+            logger->flush();
+        }
+    } catch(...) {
+    }
+    if(should_show_error_dialog()) {
+        std::string message = "OpenXMB failed to start or encountered a fatal rendering error.\n\n";
+        message.append(detail);
+#ifdef _WIN32
+        try {
+            message += "\n\nLog file:\n" + (openxmb::desktop::log_directory() / "openxmb.log").string();
+        } catch(...) {
+        }
+#endif
+        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "OpenXMB Error", message.c_str(), nullptr);
     }
 }
 
@@ -211,17 +255,6 @@ std::string text(const argparse::ArgumentParser& program, std::string_view name)
     return program.present<std::string>(name).value_or(std::string{});
 }
 
-std::string driver_version(std::uint32_t vendor, std::uint32_t version)
-{
-    if(vendor == 0x10DE) // NVIDIA
-        return std::to_string(version >> 22) + "." + std::to_string((version >> 14) & 0xFF) + "." + std::to_string((version >> 6) & 0xFF);
-#ifdef _WIN32
-    if(vendor == 0x8086) // Intel on Windows
-        return std::to_string(version >> 14) + "." + std::to_string(version & 0x3FFF);
-#endif
-    return std::to_string(vk::apiVersionMajor(version)) + "." + std::to_string(vk::apiVersionMinor(version)) + "." + std::to_string(vk::apiVersionPatch(version));
-}
-
 struct display_info {
     int index{};
     std::string name;
@@ -282,32 +315,18 @@ std::optional<int> resolve_display(const std::string& value, std::string& error)
 
 void print_gpus()
 {
-    if(SDL_Vulkan_LoadLibrary(nullptr) != 0) {
-        std::cout << "  Vulkan is unavailable: " << SDL_GetError() << '\n';
-        return;
-    }
     try {
-        const auto proc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(SDL_Vulkan_GetVkGetInstanceProcAddr());
-        if(!proc) throw std::runtime_error("vkGetInstanceProcAddr is missing");
-        vk::detail::defaultDispatchLoaderDynamic.init(proc);
-        const std::uint32_t loader = vk::enumerateInstanceVersion();
-        std::cout << "  Vulkan loader " << vk::apiVersionMajor(loader) << "." << vk::apiVersionMinor(loader) << "." << vk::apiVersionPatch(loader) << '\n';
-        const auto app = vk::ApplicationInfo().setPApplicationName("OpenXMB").setApiVersion(vk::makeApiVersion(0, 1, 2, 0));
-        const auto instance = vk::createInstanceUnique(vk::InstanceCreateInfo().setPApplicationInfo(&app));
-        vk::detail::defaultDispatchLoaderDynamic.init(*instance);
-        for(const auto& device : instance->enumeratePhysicalDevices()) {
-            const auto properties = device.getProperties();
-            const auto samples = static_cast<std::uint32_t>(properties.limits.framebufferColorSampleCounts);
+        const auto probe = auroreengine::window::probe_graphics_devices();
+        std::cout << "  Graphics loader " << probe.loader_version << '\n';
+        for(const auto& device : probe.devices) {
             std::string msaa;
-            for(std::uint32_t count = 1; count <= 64; count <<= 1) if(samples & count) msaa += (msaa.empty() ? "" : "/") + std::to_string(count) + "x";
-            std::cout << "  " << properties.deviceName.data() << " - Vulkan " << vk::apiVersionMajor(properties.apiVersion) << "."
-                      << vk::apiVersionMinor(properties.apiVersion) << "." << vk::apiVersionPatch(properties.apiVersion)
-                      << ", driver " << driver_version(properties.vendorID, properties.driverVersion) << ", MSAA " << msaa << '\n';
+            for(const int count : device.sample_counts) msaa += (msaa.empty() ? "" : "/") + std::to_string(count) + "x";
+            std::cout << "  " << device.name << " - " << device.backend << " " << device.api_version
+                      << ", driver " << device.driver_version << ", MSAA " << msaa << '\n';
         }
     } catch(const std::exception& error) {
-        std::cout << "  Vulkan query failed: " << error.what() << '\n';
+        std::cout << "  " << error.what() << '\n';
     }
-    SDL_Vulkan_UnloadLibrary();
 }
 
 void print_system_info()
@@ -636,9 +655,14 @@ int main(int argc, char *argv[]) try {
     auroreengine::window_config window_config;
     window_config.name = "OpenXMB";
     window_config.title = "OpenXMB";
-    window_config.preferredPresentMode = config::CONFIG.preferredPresentMode;
-    window_config.sampleCount = config::CONFIG.sampleCount;
+    window_config.preferredPresentMode = config::CONFIG.vsync ? auroreengine::rhi::PresentMode::FifoRelaxed : auroreengine::rhi::PresentMode::Mailbox;
+    window_config.sampleCount = auroreengine::rhi::sample_count_from_int(config::CONFIG.sampleCount);
     window_config.fpsLimit = config::CONFIG.maxFPS;
+    if(config::handheld_profile()) {
+        window_config.max_texture_dimension = 1024;
+        spdlog::info("Handheld profile active (MSAA {}x, max texture {} px, text scale {:.2f})",
+                     config::CONFIG.sampleCount, window_config.max_texture_dimension, config::CONFIG.textScale);
+    }
     window_config.width = program.get<int>("--width");
     window_config.height = program.get<int>("--height");
     window_config.fullscreen = !windowed;
@@ -666,9 +690,9 @@ int main(int argc, char *argv[]) try {
 
     return 0;
 } catch(const std::exception& error) {
-    std::fprintf(stderr, "OpenXMB startup or rendering failed: %s\n", error.what());
+    report_fatal_error(error.what());
     return 1;
 } catch(...) {
-    std::fputs("OpenXMB startup or rendering failed with an unknown exception\n", stderr);
+    report_fatal_error("Unknown fatal exception");
     return 1;
 }

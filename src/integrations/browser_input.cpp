@@ -16,7 +16,7 @@
 #elif defined(__APPLE__)
 #include <ApplicationServices/ApplicationServices.h>
 #include <unistd.h>
-#else
+#elif defined(__linux__) && defined(OPENXMB_ENABLE_X11)
 #include <X11/Xlib.h>
 #include <X11/Xatom.h>
 #include <X11/XKBlib.h>
@@ -27,8 +27,7 @@
 
 namespace openxmb::integrations {
 namespace {
-#ifndef _WIN32
-#ifndef __APPLE__
+#if defined(__linux__) && defined(OPENXMB_ENABLE_X11)
 struct XInput {
   Display* display{XOpenDisplay(nullptr)};
   void* xtest{dlopen("libXtst.so.6", RTLD_LAZY | RTLD_LOCAL)};
@@ -101,7 +100,6 @@ bool x_key(XInput& context, KeySym symbol, KeySym modifier = NoSymbol) {
   return true;
 }
 #endif
-#endif
 #ifdef _WIN32
 HWND locate_window(std::int64_t pid) {
   struct State { DWORD pid; HWND window; } state{static_cast<DWORD>(pid), nullptr};
@@ -140,11 +138,13 @@ std::uintptr_t capture_return_window() {
   return reinterpret_cast<std::uintptr_t>(search.window);
 #elif defined(__APPLE__)
   return static_cast<std::uintptr_t>(getpid());
-#else
+#elif defined(__linux__) && defined(OPENXMB_ENABLE_X11)
   auto* display = XOpenDisplay(nullptr);
   if (!display) return 0;
   Window window{}; int revert{}; XGetInputFocus(display, &window, &revert); XCloseDisplay(display);
   return window == None || window == PointerRoot ? 0 : static_cast<std::uintptr_t>(window);
+#else
+  return 0;
 #endif
 }
 }
@@ -268,7 +268,7 @@ Result browser_input(BrowserSession& session, const BrowserInput& input) {
   default: break;
   }
   return {true, "Input sent"};
-#else
+#elif defined(__linux__) && defined(OPENXMB_ENABLE_X11)
   if (!session.native_input) session.native_input = std::make_shared<XInput>();
   auto context = std::static_pointer_cast<XInput>(session.native_input);
   if (!context->display) return {false, "Browser controller input requires an X11 display"};
@@ -320,6 +320,9 @@ Result browser_input(BrowserSession& session, const BrowserInput& input) {
   const bool okay = errors.okay();
   if (!okay) context->window = 0;
   return {sent && okay, sent && okay ? "Input sent" : "The browser did not accept controller input"};
+#else
+  (void)session;
+  return {false, "Browser controller input is unavailable without X11"};
 #endif
 }
 } // namespace openxmb::integrations

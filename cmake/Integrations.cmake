@@ -11,7 +11,8 @@ add_library(openxmb_integrations STATIC
   "${_openxmb_integrations_root}/src/integrations/guide_takeover.cpp"
   "${_openxmb_integrations_root}/src/integrations/session_hotkey.cpp"
   "${_openxmb_integrations_root}/src/integrations/browser_input.cpp"
-  "${_openxmb_integrations_root}/src/integrations/disc.cpp")
+  "${_openxmb_integrations_root}/src/integrations/disc.cpp"
+  "${_openxmb_integrations_root}/src/integrations/system_controls.cpp")
 add_library(OpenXMB::Integrations ALIAS openxmb_integrations)
 target_include_directories(openxmb_integrations PUBLIC "${_openxmb_integrations_root}/include")
 target_compile_features(openxmb_integrations PUBLIC cxx_std_23)
@@ -21,7 +22,7 @@ if(WIN32)
   target_sources(openxmb_integrations PRIVATE
     "${_openxmb_integrations_root}/src/integrations/focus_handoff.cpp")
   option(OPENXMB_REQUIRE_WINDOWS_CAPTURE "Require Windows Graphics Capture SDK support" ON)
-  target_link_libraries(openxmb_integrations PUBLIC advapi32 gdiplus gdi32 user32 dwmapi)
+  target_link_libraries(openxmb_integrations PUBLIC advapi32 gdiplus gdi32 user32 dwmapi iphlpapi ws2_32 winhttp ole32)
   file(GLOB _openxmb_cppwinrt_roots "$ENV{SystemDrive}/Program Files (x86)/Windows Kits/10/Include/*/cppwinrt")
   list(SORT _openxmb_cppwinrt_roots COMPARE NATURAL ORDER DESCENDING)
   find_path(OPENXMB_CPPWINRT_INCLUDE_DIR winrt/Windows.Graphics.Capture.h HINTS ${_openxmb_cppwinrt_roots})
@@ -47,13 +48,17 @@ elseif(APPLE)
   set_target_properties(openxmb_integrations PROPERTIES OBJCXX_STANDARD 23 OBJCXX_STANDARD_REQUIRED ON)
   target_link_libraries(openxmb_integrations PUBLIC "-framework ApplicationServices" "-framework AppKit"
     "-framework QuartzCore" "-framework CoreGraphics" "-framework ImageIO" "-framework Carbon"
-    "-framework ScreenCaptureKit" "-framework UniformTypeIdentifiers")
+    "-framework ScreenCaptureKit" "-framework UniformTypeIdentifiers" "-framework IOKit")
 else()
-  find_package(X11 REQUIRED)
-  find_package(PkgConfig REQUIRED)
-  pkg_check_modules(OPENXMB_XCB REQUIRED IMPORTED_TARGET xcb xcb-render xcb-res)
-  target_include_directories(openxmb_integrations PRIVATE ${X11_INCLUDE_DIR})
-  target_link_libraries(openxmb_integrations PUBLIC ${X11_LIBRARIES} PkgConfig::OPENXMB_XCB ${CMAKE_DL_LIBS})
+  if(OPENXMB_ENABLE_X11)
+    find_package(X11 REQUIRED)
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(OPENXMB_XCB REQUIRED IMPORTED_TARGET xcb xcb-render xcb-res)
+    target_include_directories(openxmb_integrations PRIVATE ${X11_INCLUDE_DIR})
+    target_link_libraries(openxmb_integrations PUBLIC ${X11_LIBRARIES} PkgConfig::OPENXMB_XCB)
+    target_compile_definitions(openxmb_integrations PUBLIC OPENXMB_ENABLE_X11=1)
+  endif()
+  target_link_libraries(openxmb_integrations PUBLIC ${CMAKE_DL_LIBS})
   # Wayland: layer-shell overlay, desktop-portal screenshots and global
   # shortcuts. libdbus-1 is dlopen'd at run time; wayland-client and xkbcommon
   # are optional build-time dependencies (see cmake/WaylandOverlay.cmake).
@@ -156,6 +161,10 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
   target_link_libraries(openxmb_integrations_tests PRIVATE OpenXMB::Integrations)
   set_target_properties(openxmb_integrations_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
   add_test(NAME openxmb_integrations_tests COMMAND openxmb_integrations_tests "$<TARGET_FILE:openxmb-integrations>")
+  add_executable(openxmb_system_controls_tests "${_openxmb_integrations_root}/tests/integrations/system_controls_tests.cpp")
+  target_link_libraries(openxmb_system_controls_tests PRIVATE OpenXMB::Integrations)
+  set_target_properties(openxmb_system_controls_tests PROPERTIES CXX_SCAN_FOR_MODULES OFF)
+  add_test(NAME openxmb_system_controls_tests COMMAND openxmb_system_controls_tests)
   add_library(openxmb_test_retro_core SHARED "${_openxmb_integrations_root}/tests/integrations/test_core.cpp")
   target_include_directories(openxmb_test_retro_core PRIVATE "${_openxmb_integrations_root}/include")
   target_compile_features(openxmb_test_retro_core PRIVATE cxx_std_23)
@@ -166,7 +175,7 @@ if(OPENXMB_BUILD_NATIVE_TESTS)
       -DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/retro-smoke
       -P "${_openxmb_integrations_root}/tests/integrations/retro_smoke.cmake")
 endif()
-if(OPENXMB_BUILD_NATIVE_TESTS AND UNIX AND NOT APPLE)
+if(OPENXMB_BUILD_NATIVE_TESTS AND UNIX AND NOT APPLE AND OPENXMB_ENABLE_X11)
   find_program(OPENXMB_XVFB_RUN xvfb-run)
   if(OPENXMB_XVFB_RUN)
     find_program(OPENXMB_XCOMPMGR xcompmgr)
@@ -240,7 +249,7 @@ endif()
 
 # A native child web surface keeps page rendering out of the Vulkan frame loop.
 # WebKit is optional; platforms without it retain the explicit system browser.
-if(UNIX AND NOT APPLE)
+if(UNIX AND NOT APPLE AND OPENXMB_ENABLE_X11 AND NOT OPENXMB_EMBEDDED_LINUX)
   find_package(PkgConfig QUIET)
   if(PkgConfig_FOUND)
     pkg_check_modules(OPENXMB_WEBKIT QUIET IMPORTED_TARGET webkit2gtk-4.1 gtk+-3.0)

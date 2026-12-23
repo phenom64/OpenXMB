@@ -65,7 +65,7 @@ public:
       components_page_ = !components_page_; selected_ = 0;
       return result::success;
     }
-    const auto count = components_page_ ? 6U : rows_.size();
+    const auto count = components_page_ ? 7U : rows_.size();
     if (event.action == action::up && count) selected_ = (selected_ + count - 1) % count;
     if (event.action == action::down && count) selected_ = (selected_ + 1) % count;
     if (event.action == action::extra && !components_page_) { refresh(); message_ = "Theme library refreshed."; }
@@ -80,7 +80,7 @@ public:
     if (event.action != action::ok) return result::success;
     try {
       if (components_page_) {
-        bool* options[] = {&options_.background, &options_.icons, &options_.sounds, &options_.colors, &options_.font, &options_.overlay};
+        bool* options[] = {&options_.background, &options_.icons, &options_.sounds, &options_.colors, &options_.font, &options_.overlay, &options_.intro};
         *options[selected_] = !*options[selected_];
         return result::success | result::ok_sound;
       }
@@ -150,7 +150,7 @@ public:
         {{(c.ox+458*c.scale)/renderer.frame_size.width,(c.oy+500*c.scale)/renderer.frame_size.height},{1,1,1,0.85F},{}},
         {{(c.ox+458*c.scale)/renderer.frame_size.width,(c.oy+530*c.scale)/renderer.frame_size.height},{1,1,1,0.85F},{}}
     }};renderer.draw_generic(arrow);
-    const std::size_t count=components_page_?6:rows_.size();
+    const std::size_t count=components_page_?7:rows_.size();
     for(std::size_t i=0;i<count;++i) {
       const auto delta=static_cast<int>(i)-static_cast<int>(selected_);
       const float y=delta==0?515.0F:delta<0?120.0F+(delta+1)*80.0F:602.0F+delta*80.0F;
@@ -158,8 +158,8 @@ public:
       const bool focused=i==selected_;const float opacity=focused?1.0F:0.48F;
       std::string label;
       if(components_page_) {
-        const std::array<std::string_view,6> names{"Background / animation","Icons","Sound effects","Theme colors","Font","Overlay layers"};
-        const std::array<bool,6> enabled{options_.background,options_.icons,options_.sounds,options_.colors,options_.font,options_.overlay};
+        const std::array<std::string_view,7> names{"Background / animation","Icons","Sound effects","Theme colors","Font","Overlay layers","Intro text and logos"};
+        const std::array<bool,7> enabled{options_.background,options_.icons,options_.sounds,options_.colors,options_.font,options_.overlay,options_.intro};
         label=::openxmb::localization::shell_locale::translate(names[i])+"   "+::openxmb::localization::shell_locale::translate(enabled[i]?"On":"Off");
       } else label=rows_[i].label;
       icons_.draw(c,"theme/icon_setting_item",566,y,focused?180:78,opacity);
@@ -230,7 +230,7 @@ private:
     }
     auto& item = textures_[path];
     if (!item.texture) {
-      item.texture = std::make_shared<auroreengine::texture>(loader_.getDevice(), loader_.getAllocator());
+      item.texture = std::make_shared<auroreengine::texture>(loader_.make_texture());
       item.ready = loader_.loadTexture(item.texture.get(), path);
     }
     item.used = ++texture_use_;
@@ -238,7 +238,7 @@ private:
   }
   void draw_image(auroreengine::gui_renderer& renderer, const std::filesystem::path& path, float x, float y, float width, float height, float opacity = 1.0F) {
     const auto texture = preview_texture(path);
-    if (texture && texture->loaded) renderer.draw_image(texture->imageView.get(), x, y, width * renderer.aspect_ratio, height, {1.0F, 1.0F, 1.0F, opacity});
+    if (texture && texture->loaded) renderer.draw_image(auroreengine::rhi::texture_ref(*texture), x, y, width * renderer.aspect_ratio, height, {1.0F, 1.0F, 1.0F, opacity});
   }
   auroreengine::resource_loader& loader_;
   std::shared_ptr<openxmb::themes::ThemeLibrary> library_;

@@ -7,7 +7,7 @@ layout(set = 0, binding = 0) uniform sampler2D u_Src;
 
 // Per-channel 15-tap separable RGB Gaussian (k = 0..7) matching Gaussian.vpo/.fpo
 layout(push_constant) uniform Push {
-    vec4 offset_lod; // xy=texel step (1/W, 0) or (0, 1/H), z=mip_lod, w=mode (0=copy, 1=gaussian)
+    vec4 offset_lod; // xy=texel step (1/W, 0) or (0, 1/H), z=mip_lod, w=mode (-1=average 8 rows, 0=copy, 1=gaussian)
     vec4 wR0;        // k=0..3 for R
     vec4 wR1;        // k=4..7 for R
     vec4 wG0;        // k=0..3 for G
@@ -28,6 +28,14 @@ vec3 get_weight(int k) {
 }
 
 void main() {
+    if (pc.offset_lod.w < -0.5) {
+        vec4 rows = vec4(0.0);
+        for (int i = 0; i < 8; ++i) {
+            rows += 0.125 * textureLod(u_Src, in_uv + vec2(0.0, (float(i) - 3.5) * pc.offset_lod.y), 0.0);
+        }
+        out_color = rows;
+        return;
+    }
     if (pc.offset_lod.w < 0.5) {
         out_color = textureLod(u_Src, in_uv, pc.offset_lod.z);
         return;

@@ -13,6 +13,7 @@ struct BootMilestones {
   static constexpr double identity_out_seconds = 5.45;
   static constexpr double warning_in_seconds = 7.665;
   static constexpr double warning_out_seconds = 12.53;
+  static constexpr double warning_dismiss_fade = 0.25;
   static constexpr double ui_in_seconds = 15.9;
   static constexpr double complete_seconds = 16.9;
   // The background and wave hand over from the month's standard look to the
@@ -31,6 +32,7 @@ struct BootSample {
   // Renderer-facing background/wave tracks.
   // Continuous motion phase, independent of warning dismissal/visual seeking.
   double wave_boot_time_seconds{};
+  double shape_seconds{}; // drives the wave's shape; dismissing the warning never moves it
   double wave_gain{};
   double wave_geometry_progress{};
   double background_exposure_top{1.0};
@@ -65,7 +67,8 @@ struct BootSample {
 
 // Stateless and deterministic: useful for rendering, seekable captures, and
 // milestone tests. `elapsed_seconds` is clamped to zero.
-[[nodiscard]] BootSample sample_boot_timeline(double elapsed_seconds) noexcept;
+// The Prototype 0.90 coldboot writes its identity on and off sooner.
+[[nodiscard]] BootSample sample_boot_timeline(double elapsed_seconds, bool prototype_090 = false) noexcept;
 
 // Stateful edge detector around the pure timeline. It emits the semantic NSE
 // startup request exactly once and owns no audio backend.
@@ -73,9 +76,11 @@ class BootTimeline {
 public:
   [[nodiscard]] BootSample sample(double elapsed_seconds) noexcept;
   [[nodiscard]] BootSample skip(double elapsed_seconds = 0.0) noexcept;
-  // Dismiss only a visible warning, then run the normal one-second UI reveal.
+  // Dismiss only a visible warning: it fades out, then the normal one-second
+  // UI reveal runs.
   [[nodiscard]] bool dismiss_warning(double elapsed_seconds) noexcept;
   void reset() noexcept;
+  void set_prototype_090(bool prototype) noexcept { prototype_090_ = prototype; }
 
   [[nodiscard]] bool skipped() const noexcept { return skipped_; }
   [[nodiscard]] bool startup_cue_emitted() const noexcept {
@@ -84,6 +89,9 @@ public:
 
 private:
   double warning_skip_seconds_{};
+  double dismissed_at_{-1.0};
+  double dismissed_blur_px_{};
+  bool prototype_090_{};
   bool skipped_{};
   bool startup_cue_emitted_{};
 };

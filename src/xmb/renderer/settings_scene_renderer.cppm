@@ -24,6 +24,8 @@ struct SettingsSceneIcon {
   std::string_view semantic_id;
   const auroreengine::texture *texture{};
   const auroreengine::texture *glass_texture{};
+  bool preserve_colour{};
+  const auroreengine::texture *badge_texture{};
 };
 
 struct SettingsSceneRenderOptions {
@@ -112,19 +114,31 @@ void draw_icon(auroreengine::gui_renderer &renderer,
                                : row.alpha * settings_inactive_glass_alpha;
   const auto tint =
       glm::vec4(utils::xmb_icon_colour(openxmb::xmb::wall_clock_now()), static_cast<float>(glass ? glass_alpha : row.alpha));
-  if (glass && icon.glass_texture != nullptr && icon.glass_texture->loaded)
+  if (!icon.preserve_colour && glass && icon.glass_texture != nullptr && icon.glass_texture->loaded)
     draw_firmware_glass_icon(renderer, *icon.glass_texture, x, y, extent, extent, tint);
-  else if (icon.texture != nullptr)
-    renderer.draw_image_a(*icon.texture, x, y, extent, extent, tint);
+  else if (icon.texture != nullptr) {
+    const auto col = icon.preserve_colour
+                         ? glm::vec4(1.0F, 1.0F, 1.0F, static_cast<float>(row.alpha))
+                         : tint;
+    renderer.draw_image_a(*icon.texture, x, y, extent, extent, col);
+  }
+  if (icon.badge_texture != nullptr && icon.badge_texture->loaded && icon.badge_texture->height > 0) {
+    const float bh = 26.0F;
+    const float bw = bh * static_cast<float>(icon.badge_texture->width) / static_cast<float>(icon.badge_texture->height);
+    const float bx = layout.x(1215.0);
+    const float by = layout.y(row.center_y + (row.focused ? 4.0 : 0.0) - bh * 0.5F);
+    renderer.draw_image(*icon.badge_texture, bx, by, layout.image_extent(bw), layout.image_extent(bh),
+                        {1.0F, 1.0F, 1.0F, static_cast<float>(row.alpha * (row.focused ? 0.96 : 0.72))});
+  }
 }
 
 void draw_focused_label(auroreengine::gui_renderer &renderer,
                         const ContainedLayout &layout,
                         const SettingsRowVisual &row) {
-  const float pulse=0.8F+0.4F*std::sin(static_cast<float>(openxmb::xmb::animation_clock_seconds())*1.848F);
+  const float pulse = 0.62F + 0.94F * (0.5F + 0.5F * std::sin(static_cast<float>(openxmb::xmb::animation_clock_seconds()) * 3.65F));
   renderer.draw_text_pixels(row.label,layout.offset_x+row.label_x*layout.scale,
       layout.offset_y+(row.center_y+3.0)*layout.scale,row.label_size*layout.scale,
-      {1,1,1,static_cast<float>(row.alpha)},0.72F,pulse);
+      {1,1,1,static_cast<float>(row.alpha)},0.98F,1.08F*pulse);
 
 }
 
@@ -189,7 +203,7 @@ void draw_wrapped_description(auroreengine::gui_renderer &renderer,
         row.description.substr(line_start, accepted_end - line_start);
     renderer.draw_text_pixels(text,layout.offset_x+row.description_x*layout.scale,
         layout.offset_y+(row.description_y+static_cast<double>(line)*row.description_line_height)*layout.scale,
-        pixels,{0.92F,0.92F,0.92F,static_cast<float>(row.description_alpha)},0.65F);
+        pixels,{0.92F,0.92F,0.92F,static_cast<float>(row.description_alpha)},0.95F);
     ++line;
   }
 }
@@ -216,7 +230,7 @@ void SettingsSceneRenderer::render(auroreengine::gui_renderer &renderer,
       const auto value = 235.0F / 255.0F;
       renderer.draw_text_pixels(row.label,layout.offset_x+row.label_x*layout.scale,
           layout.offset_y+(row.center_y+11.0)*layout.scale,row.label_size*layout.scale,
-          {value,value,value,static_cast<float>(row.alpha)},0.7F);
+          {value,value,value,static_cast<float>(row.alpha)},0.96F);
     }
 
     if (!options.suppress_value_labels && row.has_value &&
@@ -258,7 +272,7 @@ void SettingsSceneRenderer::render(auroreengine::gui_renderer &renderer,
       renderer.draw_text_pixels(shown,
           right_edge - measured,
           layout.offset_y+(row.center_y+(row.focused?3.0:11.0))*layout.scale,size,
-          glm::vec4(color, static_cast<float>(row.value_alpha)),0.7F);
+          glm::vec4(color, static_cast<float>(row.value_alpha)),0.96F);
     }
   }
 }

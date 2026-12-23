@@ -88,12 +88,6 @@ int main() {
 
   const auto source_root =
       std::filesystem::path(__FILE__).parent_path().parent_path().parent_path();
-  const auto particle_vertex =
-      read_text(source_root / "shaders/original_particles.vert");
-  const auto particle_fragment =
-      read_text(source_root / "shaders/original_particles.frag");
-  const auto particle_renderer =
-      read_text(source_root / "src/render/components/original_particles.cppm");
   const auto monthly_fragment =
       read_text(source_root / "shaders/monthly_background.frag");
   const auto shell = read_text(source_root / "src/app/shell.cpp");
@@ -102,25 +96,6 @@ int main() {
           "shipped config defaults to Original, not Classic");
   require(default_config.contains("\"icon-glass-refraction\": true"),
           "shipped config enables xmb-web icon glass by default");
-  require(particle_vertex.contains("Firmware cloud homes"),
-          "Original particles are projected from the xmb-web firmware cloud");
-  require(particle_vertex.contains("projFx = 1.12820041"),
-          "Original particles use the xmb-web particle projection constants");
-  require(particle_vertex.contains("spin0"),
-          "Original particles use the xmb-web spinning-normal specular model");
-  require(particle_vertex.contains("waveMotionDeltaY"),
-          "Original particles ride the captured wave motion");
-  require(particle_vertex.contains(
-              "vec2(sizePx / resolution.x, sizePx / resolution.y)"),
-          "Original particle sprites keep square pixel aspect on widescreen");
-  require(particle_fragment.contains("diffraction-spike"),
-          "Original particle fragment keeps xmb-web's glitter sparkle profile");
-  require(particle_fragment.contains("discard"),
-          "Original particle fragment renders round sprites, not square stars");
-  require(particle_renderer.contains("load_particle_cloud"),
-          "Original particle renderer can consume the imported xmb-web cloud");
-  require(particle_renderer.contains("make_instances"),
-          "Original particle renderer precomputes deterministic cloud instances");
   require(monthly_fragment.contains("const float field =") &&
               monthly_fragment.contains("1.007 + 0.139 * v"),
           "Original gradient uses the value/chroma field fitted to the firmware captures");

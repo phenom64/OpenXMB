@@ -17,6 +17,9 @@
  */
 #include "openxmb/xmb/firmware_wave.hpp"
 
+#include "firmware_sheet.hpp"
+#include "openxmb/xmb/gameboot_timeline.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -119,6 +122,7 @@ constexpr float kCameraZ = 2.0F;
 
 [[nodiscard]] constexpr FirmwareSceneParams make_night_scene() noexcept {
   FirmwareSceneParams s{};
+  s.ffd_pinch_x = -1.83395F;
   s.spacing = 408.298F;
   s.brightness = 0.9F;
   s.mipmap_bias = 1.75802F;
@@ -142,6 +146,7 @@ constexpr float kCameraZ = 2.0F;
 
 [[nodiscard]] constexpr FirmwareSceneParams make_yoake_scene() noexcept {
   FirmwareSceneParams s{};
+  s.ffd_pinch_x = -1.34164F;
   s.spacing = 407.671F;
   s.brightness = 1.12108F;
   s.mipmap_bias = 1.86511F;
@@ -187,6 +192,7 @@ constexpr float kCameraZ = 2.0F;
 
 [[nodiscard]] constexpr FirmwareSceneParams make_higure_scene() noexcept {
   FirmwareSceneParams s{};
+  s.ffd_pinch_x = -1.83395F;
   s.spacing = 408.298F;
   s.brightness = 1.06F;
   s.mipmap_bias = 1.75802F;
@@ -209,28 +215,28 @@ constexpr float kCameraZ = 2.0F;
 }
 
 [[nodiscard]] constexpr FirmwareSceneParams make_coldboot1_scene() noexcept {
-  // Match retail PS3 coldboot (AF5V8y78yGk): tall, multi-fold silk ribbon
-  // emerging promptly on pure black before the monthly sky rises behind it.
+  // The console's own coldboot scene: a black start, before the monthly sky.
   FirmwareSceneParams s = make_day_scene();
-  s.spacing = 407.658F;
-  s.brightness = 0.92F;
-  s.mipmap_bias = 1.86707F;
-  s.fresnel = 0.72F;
-  s.falloff = 0.85F;
-  s.timestep = 3.2F;
-  s.perturbation = 0.098F;
-  s.pos = {-7.67933F, -1.08844F, -6.20F};
+  s.ffd_pinch_x = -2.0F;
+  s.spacing = 357.46F;
+  s.brightness = 0.512099F;
+  s.mipmap_bias = 1.90518F;
+  s.fresnel = 2.0F;
+  s.falloff = 0.900768F;
+  s.timestep = 2.0F;
+  s.perturbation = 0.0F;
+  s.pos = {-7.67933F, -1.08844F, -7.0F};
   s.ang_rot_deg = 18.1208F;
-  s.ffd_scale2 = {2.82755F, 1.24F, 2.88F};
+  s.ffd_scale2 = {2.82755F, 0.999999F, 2.85341F};
   s.fovy_deg = 71.796F;
-  s.bg_colour1 = {0.0F, 0.0F, 0.0F};
-  s.bg_colour2 = {0.0F, 0.0F, 0.0F};
+  s.bg_colour1 = {0.0021302F, 0.00213025F, 0.00213032F};
+  s.bg_colour2 = {0.00213051F, 0.00213051F, 0.00213082F};
   s.ribbon_colour3 = {0.0F, 0.0F, 0.0F};
   s.ribbon_colour4 = {0.0F, 0.0F, 0.0F};
-  s.exposure = 1.48F;
-  s.white_level = 0.95F;
-  s.glare_level = 1.32F;
-  s.glare_thresh = 0.62F;
+  s.exposure = 1.64F;
+  s.white_level = 1.0F;
+  s.glare_level = 1.74F;
+  s.glare_thresh = 0.2F;
   s.glare_sum_pow = 0.557478F;
   s.particle_global_alpha = 0.0F;
   s.particles = make_coldboot_particles();
@@ -248,6 +254,7 @@ constexpr float kCameraZ = 2.0F;
 
 [[nodiscard]] constexpr FirmwareSceneParams make_gameboot1_scene() noexcept {
   FirmwareSceneParams s{};
+  s.ffd_pinch_x = -1.73301F;
   s.spacing = 407.941F;
   s.brightness = 1.09386F;
   s.fresnel = 0.479816F;
@@ -259,14 +266,16 @@ constexpr float kCameraZ = 2.0F;
   s.fovy_deg = 71.9314F;
   s.bg_colour1 = {0.00205052F, 0.00221067F, 0.00232856F};
   s.bg_colour2 = {0.00287942F, 0.00302322F, 0.00302797F};
-  s.ribbon_colour3 = {0.970555F, 0.970555F, 0.970555F};
-  s.ribbon_colour4 = {1.01244F, 1.01244F, 1.01244F};
+  s.ribbon_colour3 = {0.970555F, 0.935616F, 0.940776F};
+  s.ribbon_colour4 = {1.01244F, 0.951617F, 0.968333F};
   s.exposure = 1.39206F;
   s.white_level = 0.972739F;
   s.glare_level = 1.38405F;
   s.glare_thresh = 0.669912F;
   s.glare_sum_pow = 0.532176F;
   s.particles = FirmwareParticleParams{};
+  s.mipmap_bias = 1.81907F;
+  s.gaussian_rad = {1.17774F, 1.40017F, 1.53239F};
   return s;
 }
 
@@ -308,6 +317,7 @@ constexpr float kCameraZ = 2.0F;
   s.particle_global_alpha = 1.0F;
   s.particles = make_gameboot_particles();
   s.icons = make_icons(0.0F, 0.0F, 1.15F, 22.8F, -32.4F, 60.0F, 135.0F);
+  s.gaussian_rad = {1.1F, 1.36F, 1.5F};
   return s;
 }
 
@@ -338,6 +348,176 @@ constexpr float kCameraZ = 2.0F;
   return s;
 }
 
+// Prototype 0.90 scenes: the XMB 0.89 mod's LINE1, BACKGROUND and HDR values.
+// Fitted to footage of the mod: at its literal MIPMAP BIAS our folds draw as
+// wires, and 2/3 of it gives the same softness and brightness.
+constexpr float kPrototypeWidth = 2.0F / 3.0F;
+
+[[nodiscard]] constexpr FirmwareSceneParams make_prototype_base() noexcept {
+  FirmwareSceneParams s{};
+  s.timestep = 4.0F;
+  s.pos = {-7.67933F, -1.08844F, -6.40287F};
+  s.particle_global_alpha = 0.0F;
+  s.icons = make_icons(0.127162F, 0.0F, 0.82F, 22.4976F, 289.969F, 282.47F, 284.97F);
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_prototype_coldboot1() noexcept {
+  FirmwareSceneParams s = make_prototype_base();
+  s.ffd_pinch_x = 3.21895F;
+  s.damping = 0.0003F;
+  s.spacing = 401.829F;
+  s.brightness = 1.69062F;
+  s.mipmap_bias = kPrototypeWidth * 2.86023F;
+  s.fresnel = 0.110334F;
+  s.falloff = 2.58373F;
+  s.perturbation = 0.0F;
+  s.ffd_scale2 = {2.82755F, 1.96436F, 1.86232F};
+  s.ffd_mix = {0.0F, 1.0F};
+  s.fovy_deg = 70.4408F;
+  s.bg_colour1 = {0.0F, 0.0F, 0.0F};
+  s.bg_colour2 = {0.0F, 0.0F, 0.0F};
+  s.ribbon_colour3 = {-0.539495F, -0.543586F, 0.537005F};
+  s.ribbon_colour4 = {0.253485F, 0.229423F, 0.230104F};
+  s.exposure = 0.886295F;
+  s.white_level = 0.454176F;
+  s.glare_level = 2.39816F;
+  s.glare_thresh = 0.155684F;
+  s.glare_sum_pow = 1.08093F;
+  s.gaussian_rad = {2.5036F, 2.08519F, 2.08484F};
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_prototype_coldboot2() noexcept {
+  FirmwareSceneParams s = make_prototype_base();
+  s.ffd_pinch_x = 4.0353F;
+  s.damping = 0.000297215F;
+  s.spacing = 400.445F;
+  s.brightness = 1.82542F;
+  s.mipmap_bias = kPrototypeWidth * 3.09585F;
+  s.fresnel = 0.0268161F;
+  s.falloff = 3.12587F;
+  s.perturbation = 0.0F;
+  s.ffd_scale2 = {2.82755F, 2.04553F, 1.62089F};
+  s.ffd_mix = {0.0F, 1.0F};
+  s.fovy_deg = 70.1094F;
+  s.bg_colour1 = {0.000110941F, 0.00833542F, 0.0162315F};
+  s.bg_colour2 = {0.0528908F, 0.0624742F, 0.0627922F};
+  s.ribbon_colour3 = {-0.615364F, -0.665541F, -0.569891F};
+  s.ribbon_colour4 = {0.527756F, 0.189871F, 0.195733F};
+  s.exposure = 1.31917F;
+  s.white_level = 0.337776F;
+  s.glare_level = 2.62613F;
+  s.glare_thresh = 0.0393597F;
+  s.glare_sum_pow = 1.20512F;
+  s.gaussian_rad = {2.80366F, 2.24023F, 2.20987F};
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_prototype_gameboot2() noexcept {
+  FirmwareSceneParams s = make_prototype_base();
+  s.ffd_pinch_x = -1.83395F;
+  s.damping = 0.0001F;
+  s.spacing = 408.297F;
+  s.brightness = 1.06F;
+  s.mipmap_bias = kPrototypeWidth * 1.75802F;
+  s.fresnel = 0.501002F;
+  s.falloff = 0.048F;
+  s.perturbation = 0.1F;
+  s.ffd_scale2 = {2.82755F, 1.2F, 3.0F};
+  s.fovy_deg = 71.9996F;
+  s.bg_colour1 = {0.0F, 0.0F, 0.0F};
+  s.bg_colour2 = {0.0F, 0.0F, 0.0F};
+  s.ribbon_colour3 = {1.0F, 0.99953F, 0.99953F};
+  s.ribbon_colour4 = {1.0F, 0.99953F, 0.99953F};
+  s.exposure = 1.41F;
+  s.white_level = 0.999878F;
+  s.glare_level = 1.33F;
+  s.glare_thresh = 0.699812F;
+  s.glare_sum_pow = 0.5F;
+  s.gaussian_rad = {1.1F, 1.36F, 1.5F};
+  s.ffd_mix = {0.0F, 0.0F, 1.0F};
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_prototype_gameboot3() noexcept {
+  FirmwareSceneParams s = make_prototype_base();
+  s.ffd_pinch_x = 3.08016F;
+  s.damping = 0.0003F;
+  s.spacing = 400.303F;
+  s.brightness = 1.83926F;
+  s.mipmap_bias = kPrototypeWidth * 3.12003F;
+  s.fresnel = 0.0182458F;
+  s.falloff = 3.18151F;
+  s.perturbation = 0.0313297F;
+  s.ffd_scale2 = {2.82755F, 1.94855F, 1.77707F};
+  s.ffd_mix = {0.0F, 1.0F};
+  s.fovy_deg = 70.2791F;
+  s.bg_colour1 = {0.0F, 0.00701076F, 0.0120426F};
+  s.bg_colour2 = {0.0356621F, 0.0418219F, 0.0420264F};
+  s.ribbon_colour3 = {-0.278439F, -0.521451F, -0.415337F};
+  s.ribbon_colour4 = {0.786361F, 0.16309F, 0.266246F};
+  s.exposure = 1.27778F;
+  s.white_level = 0.358368F;
+  s.glare_level = 2.60072F;
+  s.glare_thresh = 0.0274229F;
+  s.glare_sum_pow = 1.21787F;
+  s.gaussian_rad = {2.83444F, 2.25614F, 2.22269F};
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_prototype_gameboot4() noexcept {
+  FirmwareSceneParams s = make_prototype_base();
+  s.ffd_pinch_x = -0.49074F;
+  s.damping = 0.000174735F;
+  s.spacing = 401.817F;
+  s.brightness = 1.69181F;
+  s.mipmap_bias = kPrototypeWidth * 2.8623F;
+  s.fresnel = 0.109588F;
+  s.falloff = 2.58861F;
+  s.perturbation = 0.0592318F;
+  s.ffd_scale2 = {2.82755F, 1.61358F, 2.46168F};
+  s.ffd_mix = {0.0F, 1.0F};
+  s.fovy_deg = 70.9246F;
+  s.bg_colour1 = {0.0F, 0.00231889F, 0.00312607F};
+  s.bg_colour2 = {0.00690999F, 0.00789339F, 0.00792613F};
+  s.ribbon_colour3 = {0.856807F, -0.0365477F, 0.0750931F};
+  s.ribbon_colour4 = {1.55793F, 0.0567575F, 0.494264F};
+  s.exposure = 1.0714F;
+  s.white_level = 0.539479F;
+  s.glare_level = 2.28366F;
+  s.glare_thresh = 0.154646F;
+  s.glare_sum_pow = 1.08204F;
+  s.gaussian_rad = {2.50625F, 2.08657F, 2.08594F};
+  return s;
+}
+
+[[nodiscard]] constexpr FirmwareSceneParams make_prototype_gameboot5() noexcept {
+  FirmwareSceneParams s = make_prototype_base();
+  s.ffd_pinch_x = -1.81073F;
+  s.damping = 0.000126493F;
+  s.spacing = 403.917F;
+  s.brightness = 1.48717F;
+  s.mipmap_bias = kPrototypeWidth * 2.50463F;
+  s.fresnel = 0.236363F;
+  s.falloff = 1.76572F;
+  s.perturbation = 0.0564147F;
+  s.ffd_scale2 = {2.82755F, 1.46923F, 2.79066F};
+  s.fovy_deg = 71.2906F;
+  s.bg_colour1 = {0.000485062F, 0.000540298F, 0.000687789F};
+  s.bg_colour2 = {0.00137849F, 0.00155784F, 0.00156382F};
+  s.ribbon_colour3 = {1.17596F, 0.334105F, 0.416516F};
+  s.ribbon_colour4 = {1.60468F, 0.254723F, 0.671777F};
+  s.exposure = 1.07317F;
+  s.white_level = 0.697618F;
+  s.glare_level = 1.97055F;
+  s.glare_thresh = 0.33122F;
+  s.glare_sum_pow = 0.893525F;
+  s.gaussian_rad = {2.05077F, 1.85125F, 1.89616F};
+  s.ffd_mix = {0.0F, 0.0F, 1.0F};
+  return s;
+}
+
 [[nodiscard]] constexpr FirmwareSceneParams make_initial_setting_scene() noexcept {
   FirmwareSceneParams s = make_gameboot5_scene();
   s.brightness = 0.0F;
@@ -351,22 +531,19 @@ constexpr float kCameraZ = 2.0F;
 
 [[nodiscard]] constexpr FirmwareSceneParams make_music_1_scene() noexcept {
   FirmwareSceneParams s = make_day_scene();
-  // Keep Sony's exact day_scene brightness/fresnel so lines1.fpo renders authentic PS3 silk
-  s.timestep = 2.85F;
-  // Sleek full-bleed ribbon sweeping horizontally across center past BOTH
-  // left and right viewport edges (zero soft right-edge fade)
-  s.pos = {-8.6F, -0.02F, -5.45F};
-  s.ang_axis = {-0.994157F, 0.14F, 0.07F};
-  s.ang_rot_deg = 14.5F;
-  s.ffd_scale2 = {3.85F, 0.96F, 3.35F};
+  s.timestep = 3.72102F;
+  s.pos = {-7.5F, 0.0F, -5.2F};
+  s.ang_axis = {-0.994157F, 0.796751F, 0.190364F};
+  s.ang_rot_deg = 13.1208F;
+  s.ffd_scale1 = {5.13725F, 1.00077F, 1.0F};
+  s.ffd_scale2 = {3.2F, 0.99579F, 3.41782F};
   s.colour_shader = 1;
   s.fovy_deg = 83.2002F;
-  s.bg_colour1 = {1.0F, 1.0F, 1.0F};
-  s.bg_colour2 = {1.0F, 1.0F, 1.0F};
-  // Measured 1:1 from direct-capture PS3 Music Visualiser 1 (Wave):
-  // Left = glowing warm pearl-rose-lavender, Right = deep velvety royal magenta-purple
-  s.ribbon_colour3 = {1.25F, 0.92F, 1.20F};
-  s.ribbon_colour4 = {0.58F, 0.14F, 0.68F};
+  s.bg_colour1 = {0.579004F, 0.435001F, 0.472F};
+  s.bg_colour2 = {0.0F, 0.0F, 0.0F};
+  s.ribbon_colour3 = {1.2F, 1.0F, 1.1F};
+  s.ribbon_colour4 = {0.5F, 0.0F, 0.5F};
+  s.gaussian_rad = {2.0F, 2.2F, 2.5F};
   s.exposure = 1.51F;
   s.white_level = 0.999878F;
   s.glare_level = 2.46F;
@@ -388,13 +565,13 @@ constexpr float kCameraZ = 2.0F;
   s.fovy_deg = 158.733F;
   s.bg_colour1 = {0.343163F, 1.15655F, 10.0F};
   s.bg_colour2 = {0.440692F, 1.81381F, 10.0F};
-  s.ribbon_colour3 = {0.557667F, 0.557667F, 0.557667F};
-  s.ribbon_colour4 = {0.774938F, 0.774938F, 0.774938F};
+  s.ribbon_colour3 = {0.557667F, 0.624199F, 0.859806F};
+  s.ribbon_colour4 = {0.774938F, 1.81381F, 0.696515F};
   s.day_spread = 3.0F;
   s.exposure = 3.40362F;
   s.white_level = 1000.0F;
-  s.glare_level = 1.8F;
-  s.glare_thresh = 0.85F;
+  s.glare_level = 0.0F;
+  s.glare_thresh = 1.0F;
   s.particles = make_welcome_particles();
   s.icons = make_icons(1.0F, 0.597158F, 0.82F, 27.4971F, 92.4901F, 282.47F, 84.9909F);
   return s;
@@ -405,8 +582,8 @@ constexpr float kCameraZ = 2.0F;
   s.fovy_deg = 81.2413F;
   s.bg_colour1 = {0.123246F, 6.23728F, 8.92659F};
   s.bg_colour2 = {0.262794F, 10.0F, 6.6364F};
-  s.ribbon_colour3 = {0.0594205F, 0.0594205F, 0.0594205F};
-  s.ribbon_colour4 = {0.22837F, 0.22837F, 0.22837F};
+  s.ribbon_colour3 = {0.0594205F, 3.92418F, 10.0F};
+  s.ribbon_colour4 = {0.22837F, 2.14287F, 10.0F};
   s.particles = make_welcome_particles();
   s.icons = make_icons(1.0F, 0.0F, 0.82F, 22.4976F, 289.969F, 282.47F, 284.97F);
   return s;
@@ -414,6 +591,7 @@ constexpr float kCameraZ = 2.0F;
 
 [[nodiscard]] constexpr FirmwareSceneParams make_black_scene() noexcept {
   FirmwareSceneParams s = make_night_scene();
+  s.ffd_pinch_x = -0.908607F;
   s.brightness = 0.506754F;
   s.fresnel = 1.05552F;
   s.falloff = 2.27705F;
@@ -429,11 +607,15 @@ constexpr float kCameraZ = 2.0F;
   s.ribbon_colour4 = {0.0F, 0.0F, 0.0F};
   s.particle_global_alpha = 0.0F;
   s.particles = make_idle_particles(12.0064F, 3.54129F, 0.201367F, true);
+  s.damping = 0.0003F;
+  s.mipmap_bias = 2.72688F;
+  s.ffd_scale1 = {5.67726F, 1.01926F, 1.0F};
   return s;
 }
 
 [[nodiscard]] constexpr FirmwareSceneParams make_bright_scene() noexcept {
   FirmwareSceneParams s = make_day_scene();
+  s.ffd_pinch_x = -1.34117F;
   s.brightness = 1.12128F;
   s.fresnel = 0.463044F;
   s.falloff = 0.294391F;
@@ -503,29 +685,43 @@ lerp_particles(const FirmwareParticleParams &a, const FirmwareParticleParams &b,
   return o;
 }
 
+// Blends only the ribbon's shape, motion and camera. Intros use this to stay
+// on the wave the home screen shows while they change its light.
+inline void lerp_shape(FirmwareSceneParams &out, const FirmwareSceneParams &a,
+                       const FirmwareSceneParams &b, float t) noexcept {
+  const float u = std::clamp(t, 0.0F, 1.0F);
+  out.fovy_deg = lerpf(a.fovy_deg, b.fovy_deg, u);
+  out.damping = lerpf(a.damping, b.damping, u);
+  out.timestep = lerpf(a.timestep, b.timestep, u);
+  out.perturbation = lerpf(a.perturbation, b.perturbation, u);
+  out.pos = lerp3(a.pos, b.pos, u);
+  auto ax = lerp3(a.ang_axis, b.ang_axis, u);
+  const float alen = std::sqrt(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]);
+  if (alen > 1e-6F) { ax[0] /= alen; ax[1] /= alen; ax[2] /= alen; }
+  out.ang_axis = ax;
+  out.ang_rot_deg = lerpf(a.ang_rot_deg, b.ang_rot_deg, u);
+  out.ffd_scale1 = lerp3(a.ffd_scale1, b.ffd_scale1, u);
+  out.ffd_scale2 = lerp3(a.ffd_scale2, b.ffd_scale2, u);
+  out.ffd_pinch_x = lerpf(a.ffd_pinch_x, b.ffd_pinch_x, u);
+  out.ffd_mix = {
+      lerpf(a.ffd_mix.retail, b.ffd_mix.retail, u),
+      lerpf(a.ffd_mix.prototype_surge, b.ffd_mix.prototype_surge, u),
+      lerpf(a.ffd_mix.prototype_twist, b.ffd_mix.prototype_twist, u),
+  };
+}
+
 [[nodiscard]] inline FirmwareSceneParams
 lerp_scene(const FirmwareSceneParams &a, const FirmwareSceneParams &b,
            float t) noexcept {
   const float u = std::clamp(t, 0.0F, 1.0F);
   FirmwareSceneParams out = a;
   out.colour_shader = (u >= 0.5F) ? b.colour_shader : a.colour_shader;
-  out.fovy_deg = lerpf(a.fovy_deg, b.fovy_deg, u);
+  lerp_shape(out, a, b, u);
   out.spacing = lerpf(a.spacing, b.spacing, u);
   out.brightness = lerpf(a.brightness, b.brightness, u);
   out.mipmap_bias = lerpf(a.mipmap_bias, b.mipmap_bias, u);
   out.fresnel = lerpf(a.fresnel, b.fresnel, u);
   out.falloff = lerpf(a.falloff, b.falloff, u);
-  out.timestep = lerpf(a.timestep, b.timestep, u);
-  out.perturbation = lerpf(a.perturbation, b.perturbation, u);
-  out.pos = lerp3(a.pos, b.pos, u);
-  {
-    auto ax = lerp3(a.ang_axis, b.ang_axis, u);
-    const float alen = std::sqrt(ax[0] * ax[0] + ax[1] * ax[1] + ax[2] * ax[2]);
-    if (alen > 1e-6F) { ax[0] /= alen; ax[1] /= alen; ax[2] /= alen; }
-    out.ang_axis = ax;
-  }
-  out.ang_rot_deg = lerpf(a.ang_rot_deg, b.ang_rot_deg, u);
-  out.ffd_scale2 = lerp3(a.ffd_scale2, b.ffd_scale2, u);
   out.bg_colour1 = lerp3(a.bg_colour1, b.bg_colour1, u);
   out.bg_colour2 = lerp3(a.bg_colour2, b.bg_colour2, u);
   out.ribbon_colour3 = lerp3(a.ribbon_colour3, b.ribbon_colour3, u);
@@ -547,6 +743,14 @@ lerp_scene(const FirmwareSceneParams &a, const FirmwareSceneParams &b,
   out.particles = lerp_particles(a.particles, b.particles, u);
   out.icons = lerp_icons(a.icons, b.icons, u);
   return out;
+}
+
+// The firmware's integer noise, in [-1, 1].
+[[nodiscard]] inline float cloth_noise(std::uint32_t &seed) noexcept {
+  ++seed;
+  const std::uint32_t n = (seed << 13) ^ seed;
+  const std::uint32_t h = (n * (n * n * 15731u + 789221u) + 1376312589u) & 0x7FFFFFFFu;
+  return 1.0F - static_cast<float>(h) / 1073741824.0F;
 }
 
 [[nodiscard]] inline std::array<float, 4>
@@ -732,20 +936,19 @@ FirmwareSceneParams resolve_firmware_coldboot_scene(double boot_elapsed_seconds,
   if (t < 0.15) {
     return cb1;
   }
-  // 0.15s..1.15s: tall, multi-fold silver silk ribbon sweeps cleanly into full
-  // visibility on pure black sky (matching retail PS3 AF5V8y78yGk @ 0:00.8s).
+  // coldboot1 is exposed for a black ribbon. The console only lights it on the
+  // way to coldboot2, so meet it halfway and keep the sky black until 1.15s.
+  FirmwareSceneParams lit = lerp_scene(cb1, cb2, 0.5F);
+  lit.ribbon_colour3 = cb2.ribbon_colour3;
+  lit.ribbon_colour4 = cb2.ribbon_colour4;
+  lit.bg_colour1 = cb1.bg_colour1;
+  lit.bg_colour2 = cb1.bg_colour2;
+  // 0.15s..1.15s: the ribbon comes up on black
   if (t < 1.15) {
-    FirmwareSceneParams out = cb1;
-    const float r_t = smoothstep((t - 0.15) / 1.00);
-    out.ribbon_colour3 = lerp3(cb1.ribbon_colour3, cb2.ribbon_colour3, r_t);
-    out.ribbon_colour4 = lerp3(cb1.ribbon_colour4, cb2.ribbon_colour4, r_t);
-    return out;
+    return lerp_scene(cb1, lit, smoothstep((t - 0.15) / 1.00));
   }
   // 1.15s..4.85s: monthly sky rises smoothly behind the already-vivid ribbon
   if (t < 4.85) {
-    FirmwareSceneParams lit = cb1;
-    lit.ribbon_colour3 = cb2.ribbon_colour3;
-    lit.ribbon_colour4 = cb2.ribbon_colour4;
     return lerp_scene(lit, cb2, smoothstep((t - 1.15) / 3.70));
   }
   // 4.85s..15.9s: hold coldboot2 (month's standard daylight look through warning screen)
@@ -759,158 +962,45 @@ FirmwareSceneParams resolve_firmware_coldboot_scene(double boot_elapsed_seconds,
   return tod;
 }
 
+// Fitted to footage: how far the folds are gathered as the Prototype opens.
+constexpr float kColdbootGather = 1.4F;
+
 FirmwareSceneParams resolve_firmware_coldboot_scene_prototype_090(
-    double boot_elapsed_seconds, float local_hour) noexcept {
+    double boot_elapsed_seconds, float local_hour,
+    std::optional<double> shape_seconds) noexcept {
   const double t = std::isfinite(boot_elapsed_seconds)
                        ? std::max(0.0, boot_elapsed_seconds)
                        : 0.0;
   const auto cb2 = make_coldboot2_scene();
-  const auto tod = resolve_firmware_scene(local_hour);
-
-  auto smoothstep = [](double x) noexcept -> float {
-    const float u = static_cast<float>(std::clamp(x, 0.0, 1.0));
+  const auto ramp = [t](double from, double to) noexcept {
+    const float u = static_cast<float>(std::clamp((t - from) / (to - from), 0.0, 1.0));
     return u * u * (3.0F - 2.0F * u);
   };
-
-  // Prototype 0.90 coldboot (calibrated frame-by-frame against proto090.mp4 3.3s..8.7s):
-  // full edge-to-edge silk ribbon (ffd_scale2.x=3.25, pos.x=-8.20) at a gentle horizontal
-  // sweep (ang_rot_deg=11.5 -> smoothly rotating to cb2's 18.12 on cool-down), with smoky
-  // ruby silk folds, blazing rose-crimson fold hotspots (white_level=0.31..0.33), and lush
-  // volumetric ruby-crimson HDR halos (glare_level=5.3..5.8, glare_sum_pow=1.38..1.42)
-  // that fade cleanly to pure jet-black at the top/bottom borders.
-  auto make_stage_right = [&](float gain) noexcept {
-    FirmwareSceneParams s = make_day_scene();
-    s.spacing = 406.0F;
-    s.brightness = 0.74F;
-    s.mipmap_bias = 1.56F;
-    s.fresnel = 1.22F;
-    s.falloff = 1.42F;
-    s.timestep = 4.0F;
-    s.perturbation = 0.128F;
-    s.pos = {-8.20F, -1.24F, -6.30F};
-    s.ang_rot_deg = 11.5F;
-    s.ffd_scale2 = {3.25F, 1.80F, 2.38F};
-    s.fovy_deg = 70.5F;
-    s.bg_colour1 = {0.0F, 0.0F, 0.0F};
-    s.bg_colour2 = {0.0F, 0.0F, 0.0F};
-    // Negative left colour3 keeps the left side pure black with faint dark-ruby
-    // wisps while the far-right edge ignites into a concentrated ruby-rose cloud
-    // (video 3.3s..4.2s).
-    s.ribbon_colour3 = {-0.52F * gain, -0.68F * gain, -0.58F * gain};
-    s.ribbon_colour4 = {2.88F * gain, 0.27F * gain, 0.94F * gain};
-    s.exposure = 1.42F;
-    s.white_level = 0.33F;
-    s.glare_level = 4.95F * gain;
-    s.glare_thresh = 0.06F;
-    s.gaussian_rad = {3.20F, 2.48F, 2.68F};
-    s.glare_sum_pow = 1.33F;
-    s.particle_global_alpha = 0.0F;
-    s.particles = make_coldboot_particles();
-    s.icons = cb2.icons;
-    return s;
-  };
-
-  // Dual blazing crimson-rose hotspots across full edge-to-edge width (video 5.1s..6.45s):
-  // smoky ruby silk body with electric rose-crimson fold cores and wide volumetric
-  // crimson halos fading smoothly to pure black toward the top/bottom edges.
-  auto make_stage_full = [&]() noexcept {
-    FirmwareSceneParams s = make_stage_right(1.0F);
-    s.brightness = 0.74F;
-    s.mipmap_bias = 1.58F;
-    s.fresnel = 1.24F;
-    s.falloff = 1.42F;
-    s.perturbation = 0.122F;
-    s.ang_rot_deg = 12.2F;
-    s.ffd_scale2 = {3.25F, 1.66F, 2.55F};
-    s.ribbon_colour3 = {1.50F, 0.18F, 0.54F};
-    s.ribbon_colour4 = {2.28F, 0.25F, 0.84F};
-    s.exposure = 1.39F;
-    s.white_level = 0.35F;
-    s.glare_level = 4.55F;
-    s.glare_thresh = 0.07F;
-    s.gaussian_rad = {3.12F, 2.42F, 2.62F};
-    s.glare_sum_pow = 1.30F;
-    return s;
-  };
-
-  // Vibrant rose-magenta fold glow (video 7.8s): luminous fuchsia-ruby sheen right
-  // before bloom tightens into gossamer wine-magenta silk folds.
-  auto make_stage_rose = [&]() noexcept {
-    FirmwareSceneParams s = make_stage_full();
-    s.brightness = 0.76F;
-    s.mipmap_bias = 1.60F;
-    s.fresnel = 1.12F;
-    s.falloff = 1.30F;
-    s.perturbation = 0.118F;
-    s.ang_rot_deg = 13.5F;
-    s.ffd_scale2 = {3.22F, 1.56F, 2.68F};
-    s.ribbon_colour3 = {1.44F, 0.19F, 0.64F};
-    s.ribbon_colour4 = {2.18F, 0.27F, 0.94F};
-    s.exposure = 1.38F;
-    s.white_level = 0.36F;
-    s.glare_level = 4.25F;
-    s.glare_thresh = 0.07F;
-    s.gaussian_rad = {3.00F, 2.35F, 2.55F};
-    s.glare_sum_pow = 1.30F;
-    return s;
-  };
-
-  // Gossamer translucent wine-magenta silk filaments with crisp pink creases (video 8.7s)
-  // right before cooling seamlessly into the active XMB month/day/hour colour & sky!
-  auto make_stage_cool = [&]() noexcept {
-    FirmwareSceneParams s = make_stage_rose();
-    s.brightness = 0.72F;
-    s.mipmap_bias = 1.64F;
-    s.fresnel = 1.10F;
-    s.falloff = 1.28F;
-    s.perturbation = 0.112F;
-    s.ang_rot_deg = 15.2F;
-    s.ffd_scale2 = {3.20F, 1.44F, 2.82F};
-    s.ribbon_colour3 = {1.12F, 0.20F, 0.62F};
-    s.ribbon_colour4 = {1.72F, 0.30F, 0.90F};
-    s.exposure = 1.30F;
-    s.white_level = 0.48F;
-    s.glare_level = 2.40F;
-    s.glare_thresh = 0.16F;
-    s.gaussian_rad = {2.45F, 1.95F, 2.15F};
-    s.glare_sum_pow = 1.12F;
-    return s;
-  };
-
-  // 0.0s..0.30s: brief black lead-in
-  if (t < 0.30) {
-    return make_stage_right(0.0F);
-  }
-  // 0.30s..1.75s: tall S-curve crimson-ruby glow & hotspot ignites from right edge
-  if (t < 1.75) {
-    return make_stage_right(smoothstep((t - 0.30) / 1.45));
-  }
-  // 1.75s..4.30s: sweeps across full width with dual blazing crimson hotspots & halos
-  if (t < 4.30) {
-    return lerp_scene(make_stage_right(1.0F), make_stage_full(),
-                      smoothstep((t - 1.75) / 2.55));
-  }
-  // 4.30s..5.45s: shifts into luminous rose-magenta fold glow (video 7.8s)
-  if (t < 5.45) {
-    return lerp_scene(make_stage_full(), make_stage_rose(),
-                      smoothstep((t - 4.30) / 1.15));
-  }
-  // 5.45s..6.45s: bloom tightens into gossamer wine-magenta silk folds on black (video 8.7s)
-  if (t < 6.45) {
-    return lerp_scene(make_stage_rose(), make_stage_cool(),
-                      smoothstep((t - 5.45) / 1.00));
-  }
-  // 6.45s..8.65s: cools & morphs seamlessly into active XMB month/day/hour colour & sky
-  if (t < 8.65) {
-    return lerp_scene(make_stage_cool(), cb2, smoothstep((t - 6.45) / 2.20));
-  }
-  if (t < 15.9) {
-    return cb2;
-  }
-  if (t < 18.5) {
-    return lerp_scene(cb2, tod, smoothstep((t - 15.9) / 2.6));
-  }
-  return tod;
+  // anim_coldboot2: each background fires on its cue and blends over the
+  // two-second wait that follows it.
+  auto scene = make_prototype_coldboot1();
+  scene.ribbon_colour3 = {0.0F, 0.0F, 0.0F};
+  scene.ribbon_colour4 = {0.0F, 0.0F, 0.0F};
+  scene = lerp_scene(scene, make_prototype_coldboot2(), ramp(0.0, 0.5));
+  scene = lerp_scene(scene, make_prototype_gameboot3(), ramp(0.0624F, 0.904F));
+  // The presets' own gather shuts the folds into one line. Footage opens on
+  // separate strands.
+  scene.ffd_pinch_x = kColdbootGather;
+  scene = lerp_scene(scene, make_prototype_gameboot4(), ramp(0.608F, 2.98F));
+  scene = lerp_scene(scene, make_prototype_gameboot5(), ramp(3.0F, 5.77F));
+  // The footage glows more at the right edge through the second second.
+  scene.glare_level *= 1.0F + 0.4F * ramp(0.6, 1.5) * (1.0F - ramp(1.6, 2.5));
+  // The light turns silver before the menu. The shape takes longer to settle
+  // into the home wave, so the menu arrives on a ribbon still in motion.
+  const auto swell = scene;
+  const auto home = resolve_firmware_scene(local_hour);
+  scene = lerp_scene(scene, cb2, ramp(6.0, 7.5));
+  scene = lerp_scene(scene, home, ramp(15.9, 18.5));
+  // Skipping the warning moves the light on, but never the shape.
+  const double shape = shape_seconds.value_or(t);
+  const float settle = static_cast<float>(std::clamp((shape - 6.0) / (kPrototypeSettledSeconds - 6.0), 0.0, 1.0));
+  lerp_shape(scene, swell, home, settle * settle * (3.0F - 2.0F * settle));
+  return scene;
 }
 
 FirmwareSceneParams resolve_firmware_gameboot_scene(
@@ -937,16 +1027,19 @@ FirmwareSceneParams resolve_firmware_gameboot_scene(
   // (particles gone) once the game takes over. gameboot5 is not part of the
   // launch; it keeps gameboot4's sky with a lit ribbon.
   (void)gb5;
+  FirmwareSceneParams scene;
   if (t < 0.20) {
-    return lerp_scene(base_scene, gb1, smoothstep(t / 0.20));
+    scene = lerp_scene(base_scene, gb1, smoothstep(t / 0.20));
+  } else if (t < 0.50) {
+    scene = lerp_scene(gb1, gb2, smoothstep((t - 0.20) / 0.30));
+  } else if (t < 2.80) {
+    scene = lerp_scene(gb2, gb3, smoothstep((t - 0.50) / 0.40));
+  } else {
+    scene = lerp_scene(gb3, gb4, smoothstep((t - 2.80) / 0.40));
   }
-  if (t < 0.50) {
-    return lerp_scene(gb1, gb2, smoothstep((t - 0.20) / 0.30));
-  }
-  if (t < 2.80) {
-    return lerp_scene(gb2, gb3, smoothstep((t - 0.50) / 0.40));
-  }
-  return lerp_scene(gb3, gb4, smoothstep((t - 2.80) / 0.40));
+  // One push towards the camera, not a stop at every cue.
+  lerp_shape(scene, base_scene, gb3, smoothstep(t / 0.90));
+  return scene;
 }
 
 FirmwareSceneParams resolve_firmware_gameboot_scene_prototype_090(
@@ -955,73 +1048,33 @@ FirmwareSceneParams resolve_firmware_gameboot_scene_prototype_090(
   const double t = std::isfinite(gameboot_elapsed_seconds)
                        ? std::max(0.0, gameboot_elapsed_seconds)
                        : 0.0;
-  const auto gb4 = make_gameboot4_scene();
-  auto smoothstep = [](double x) noexcept -> float {
-    const float u = static_cast<float>(std::clamp(x, 0.0, 1.0));
+  const auto ramp = [t](double from, double to) noexcept {
+    const float u = static_cast<float>(std::clamp((t - from) / (to - from), 0.0, 1.0));
     return u * u * (3.0F - 2.0F * u);
   };
-
-  // Phase 1 (0.25s..1.85s, video 16.7s..18.6s): rich crisp silver silk wave
-  // sitting just beneath the centered logo on pure black.
-  FirmwareSceneParams hold = make_day_scene();
-  hold.bg_colour1 = {0.0F, 0.0F, 0.0F};
-  hold.bg_colour2 = {0.0F, 0.0F, 0.0F};
-  hold.pos = {-7.67933F, -1.24F, -6.30F};
-  hold.brightness = 1.12F;
-  hold.mipmap_bias = 1.62F;
-  hold.fresnel = 0.78F;
-  hold.falloff = 0.95F;
-  hold.perturbation = 0.11F;
-  hold.ffd_scale2 = {2.82755F, 1.32F, 2.85F};
-  hold.ribbon_colour3 = {1.12F, 1.12F, 1.14F};
-  hold.ribbon_colour4 = {1.22F, 1.22F, 1.24F};
-  hold.exposure = 1.25F;
-  hold.white_level = 0.90F;
-  hold.glare_level = 1.30F;
-  hold.glare_thresh = 0.65F;
-  hold.particle_global_alpha = 0.0F;
-  hold.timestep = 2.4F;
-
-  // Phase 2 (1.85s..2.22s, video 19.15s): ribbon narrows slightly into delicate
-  // translucent rose-magenta threads with a brightening focal pinch on the right.
-  FirmwareSceneParams rose = hold;
-  rose.ffd_scale2 = {2.82755F, 0.78F, 2.45F};
-  rose.brightness = 1.10F;
-  rose.mipmap_bias = 1.56F;
-  rose.fresnel = 0.88F;
-  rose.falloff = 1.35F;
-  rose.ribbon_colour3 = {0.72F, 0.24F, 0.48F};
-  rose.ribbon_colour4 = {2.35F, 0.42F, 0.88F};
-  rose.exposure = 1.35F;
-  rose.white_level = 0.48F;
-  rose.glare_level = 2.45F;
-  rose.glare_thresh = 0.12F;
-  rose.gaussian_rad = {2.55F, 2.05F, 2.10F};
-  rose.glare_sum_pow = 1.12F;
-
-  // Phase 3 (2.22s..2.60s, video 19.35s..19.6s): thin glowing crimson filaments
-  // focus intensely onto the right edge while left fades dark.
-  FirmwareSceneParams ignite = rose;
-  ignite.ffd_scale2 = {2.82755F, 0.42F, 2.15F};
-  ignite.ribbon_colour3 = {-0.45F, -0.55F, -0.45F};
-  ignite.ribbon_colour4 = {3.40F, 0.42F, 0.82F};
-  ignite.white_level = 0.35F;
-  ignite.glare_level = 3.15F;
-  ignite.glare_thresh = 0.05F;
-
-  if (t < 0.28) {
-    return lerp_scene(base_scene, hold, smoothstep(t / 0.28));
-  }
-  if (t < 1.80) {
-    return hold;
-  }
-  if (t < 2.15) {
-    return lerp_scene(hold, rose, smoothstep((t - 1.80) / 0.35));
-  }
-  if (t < 2.50) {
-    return lerp_scene(rose, ignite, smoothstep((t - 2.15) / 0.35));
-  }
-  return lerp_scene(ignite, gb4, smoothstep((t - 2.50) / 0.55));
+  // anim_gameboot: BG2 with the logo, BG3 after 2000 ms, Finished 1300 ms on.
+  using T = GamebootTimeline;
+  const auto red = make_prototype_gameboot3();
+  const auto silver = lerp_scene(base_scene, make_prototype_gameboot2(), ramp(0.0, 0.60));
+  auto scene = lerp_scene(silver, red, ramp(T::prototype_bg3, T::prototype_bg3 + 1.0F));
+  // The home wave carries on behind the logo. The burst gathers it, and the
+  // lattice starts the firmware's 200-tick crossfade.
+  lerp_shape(scene, base_scene, base_scene, 0.0F);
+  const float gather = ramp(T::prototype_bg3, T::prototype_finished);
+  scene.ffd_pinch_x = lerpf(base_scene.ffd_pinch_x, red.ffd_pinch_x, gather);
+  scene.ffd_scale2 = lerp3(base_scene.ffd_scale2, red.ffd_scale2, gather);
+  const float swell = ramp(T::prototype_bg3, T::prototype_bg3 + 200.0 / 60.0);
+  scene.ffd_mix = {1.0F - swell, swell, 0.0F};
+  // A real sheet only flares when its folds happen to cross. This makes the
+  // fireball dependable, at the size the footage shows.
+  // The strand is then drawn off the right edge, picking up speed as it goes.
+  const float leave = static_cast<float>(std::clamp(
+      (t - T::prototype_leave_begin) / (T::prototype_leave_end - T::prototype_leave_begin), 0.0, 1.0));
+  scene.pos[0] += 20.0F * leave * leave;
+  const float flare = ramp(T::prototype_bg3 + 0.2, T::prototype_bg3 + 1.0);
+  scene.brightness *= 1.0F + flare;
+  scene.glare_level *= 1.0F + 0.2F * flare;
+  return scene;
 }
 
 FirmwareBackgroundUniforms resolve_firmware_background_uniforms(
@@ -1114,6 +1167,37 @@ void evaluate_firmware_ffd_lattice(
   }
 }
 
+void evaluate_firmware_ffd_lattice(
+    float ffd_time, const FirmwareFfdMix &mix,
+    std::array<std::array<float, 4>, 128> &out_lattice) noexcept {
+  evaluate_firmware_ffd_lattice(ffd_time, out_lattice);
+  if (mix.prototype_surge == 0.0F && mix.prototype_twist == 0.0F) {
+    return;
+  }
+  const float t = ffd_time;
+  const float swell = 0.24F * (std::sin(2.0F * t) + 3.0F) * std::exp(-0.0001F * t);
+  // The twist runs on a clock 2400 ahead.
+  const float tt = t + 2400.0F;
+  const float crest = (std::sin(0.1F * tt) + 0.2F) / 1.2F;
+  const float trough = (std::sin(0.1F * tt + 20.0F) + 0.2F) / 1.2F;
+  for (std::size_t i = 0; i < out_lattice.size(); ++i) {
+    const float u = static_cast<float>(i % 8) * 0.125F;
+    const float v = static_cast<float>((i / 8) % 4) * 0.25F;
+    const float x = 0.2F * u + 1.3F * u * u;
+    const float surge = swell * (std::tanh(u - 0.5F) + 1.0F) *
+                        std::sin(7.85F * u - 2.5F * t - 1.25F);
+    const float twist =
+        (1.0F - 2.0F * v) * (1.0F - std::exp(-2.0F * u)) *
+            std::sin(0.5F * tt * (1.0F - 0.8F * u) - 6.28F * u) +
+        std::exp(-50.0F * (u - crest) * (u - crest)) -
+        0.15F * std::exp(-10.0F * (u - trough) * (u - trough)) +
+        0.25F * std::sin(15.7F * u - 0.13F * tt - 2.0F);
+    auto &p = out_lattice[i];
+    p[0] = mix.retail * p[0] + (mix.prototype_surge + mix.prototype_twist) * x;
+    p[1] = mix.retail * p[1] + mix.prototype_surge * surge + mix.prototype_twist * twist;
+  }
+}
+
 std::vector<std::uint32_t> build_firmware_ribbon_indices() {
   std::vector<std::uint32_t> indices;
   indices.reserve(kFirmwareRibbonIndexCount);
@@ -1166,14 +1250,12 @@ build_firmware_ribbon_mvp(const FirmwareSceneParams &scene,
   build_firmware_camera_matrices(aspect, view, proj, vp);
   // Scale perspective FOVY proportionally when a scene overrides BACKGROUND.mnu FOVY
   // (71.846 deg baseline -> 53.0 deg vertical FOV; music_1 83.2 deg, welcome_1 158.7 deg)
-  if (std::abs(scene.fovy_deg - 71.846F) > 0.25F) {
-    const float safe_aspect = (std::isfinite(aspect) && aspect > 0.1F) ? aspect : (16.0F / 9.0F);
-    const float scaled_fovy = std::clamp(kCameraFovyDeg * (scene.fovy_deg / 71.846F), 25.0F, 135.0F);
-    const float f = 1.0F / std::tan(0.5F * scaled_fovy * kDegToRad);
-    proj[0] = f / safe_aspect;
-    proj[5] = f;
-    vp = mat4_mul(proj, view);
-  }
+  const float safe_aspect = (std::isfinite(aspect) && aspect > 0.1F) ? aspect : (16.0F / 9.0F);
+  const float scaled_fovy = std::clamp(kCameraFovyDeg * (scene.fovy_deg / 71.846F), 25.0F, 135.0F);
+  const float f = 1.0F / std::tan(0.5F * scaled_fovy * kDegToRad);
+  proj[0] = f / safe_aspect;
+  proj[5] = f;
+  vp = mat4_mul(proj, view);
 
   // Axis-angle rotation (Rodrigues / glRotatef) around unit ANG axis
   float ax = scene.ang_axis[0];
@@ -1231,7 +1313,7 @@ std::array<float, 6> compute_firmware_glare_weights(float glare_level,
     denom += pm;
     pm *= p;
   }
-  const float scale = (0.35F * std::max(glare_level, 0.0F)) / std::max(denom, 1e-6F);
+  const float scale = (glare_level * glare_level) / std::max(denom, 1e-6F);
   pm = 1.0F;
   for (int m = 0; m < 6; ++m) {
     w[static_cast<std::size_t>(m)] = scale * pm;
@@ -1285,13 +1367,22 @@ FirmwareWaveSimulation::FirmwareWaveSimulation() noexcept
 }
 
 void FirmwareWaveSimulation::reset() noexcept {
-  reset_cloth();
+  settle_cloth();
   reset_particles();
   ui_wind_vel_ = {0.0F, 0.0F};
   ui_wind_brownian_ = 0.0F;
   last_seconds_ = -1.0;
   sim_accum_ = 0.0;
   sim_ffd_time_ = 0.0F;
+  old_ffd_fade_ = 0.0F;
+  origin_seconds_ = 0.0;
+  restarting_ = false;
+  initialized_ = false;
+}
+
+void FirmwareWaveSimulation::restart() noexcept {
+  settle_cloth();
+  restarting_ = true;
   initialized_ = false;
 }
 
@@ -1321,128 +1412,97 @@ float FirmwareWaveSimulation::next_rand_0_to_1() noexcept {
   return 0.5F * (next_rand_neg1_to_1() + 1.0F);
 }
 
-void FirmwareWaveSimulation::reset_cloth() noexcept {
-  constexpr int N = static_cast<int>(kFirmwareControlGridSize);
-  for (int a = 0; a < N; ++a) {
-    const float fa = static_cast<float>(a);
-    for (int b = 0; b < N; ++b) {
-      const float frac = static_cast<float>(18 - b) / 18.0F;
-      const std::size_t idx = static_cast<std::size_t>(a * N + b);
-      // Initial slack sheet from b=18 (x=0) to b=0 (x~3.25) with tight cross-pleat seed
-      cloth_pos_[idx] = {
-          frac * 3.25F,
-          -0.09F + 0.36F * std::cos((11.0F / 19.0F) * fa + 0.22F * static_cast<float>(18 - b)),
-          0.191F * (1.0F + std::cos((15.0F / 19.0F) * fa - 0.18F * static_cast<float>(18 - b))),
-      };
-      cloth_vel_[idx] = {0.0F, 0.0F, 0.0F};
-    }
+void FirmwareWaveSimulation::settle_cloth() noexcept {
+  static_assert(kSettledSheet.size() == kFirmwareControlGridSize * kFirmwareControlGridSize);
+  for (std::size_t i = 0; i < kSettledSheet.size(); ++i) {
+    const auto &p = kSettledSheet[i];
+    cloth_pos_[i] = {p[0], p[1], p[2]};
+    cloth_vel_[i] = {p[3], p[4], p[5]};
   }
+  cloth_prev_ = cloth_pos_;
+  cloth_noise_ = kSettledNoise;
+  edge_phase_ = kSettledEdgePhase;
 }
 
-void FirmwareWaveSimulation::step_cloth(const FirmwareSceneParams &scene,
-                                        float ffd_time) noexcept {
-  constexpr int N = static_cast<int>(kFirmwareControlGridSize);
-  constexpr float kSubDt = 0.02F;
-  const float L0 = scene.length;          // 0.306001
-  const float k_b = scene.tension;        // 0.25 along length
-  const float k_a = scene.tension * 0.72F; // preserves tight ~200px vertical band while allowing 3-5 silk pleats
-  const float pert = scene.perturbation;  // 0.1
-  const float end_y = scene.end_amp[1] * 0.955F; // ~0.382 (verified vs capA b=18)
-  const float end_z = scene.end_amp[2] * 0.955F; // ~0.191 (verified vs capA b=18)
+// One 60 Hz tick of the firmware's sheet: springs to the next node and the one
+// after it along both axes, a random nudge, and one edge driven in a loop.
+void FirmwareWaveSimulation::step_cloth(const FirmwareSceneParams &scene) noexcept {
+  constexpr std::size_t N = kFirmwareControlGridSize;
+  constexpr float kBendStiffness = 10.0F;
+  const float dt = 0.0001F * scene.timestep;
+  cloth_prev_ = cloth_pos_;
 
-  // Pin column b = 18 to the exact driven Lissajous edge recovered from capture 21266
-  for (int a = 0; a < N; ++a) {
-    const float fa = static_cast<float>(a);
-    const std::size_t idx = static_cast<std::size_t>(a * N + 18);
-    cloth_pos_[idx] = {
+  const auto spring = [this](std::size_t from, std::size_t to, float rest, float stiffness) {
+    const auto &p = cloth_pos_[from];
+    const auto &q = cloth_pos_[to];
+    const std::array<float, 3> d{q[0] - p[0], q[1] - p[1], q[2] - p[2]};
+    const float length = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    const float f = stiffness * (1.0F - rest / std::max(length, 1e-6F));
+    for (std::size_t k = 0; k < 3; ++k) {
+      cloth_vel_[from][k] += d[k] * f;
+      cloth_vel_[to][k] -= d[k] * f;
+    }
+  };
+  for (std::size_t a = 0; a < N; ++a) {
+    for (std::size_t b = 0; b < N; ++b) {
+      const std::size_t idx = a * N + b;
+      if (b > 0) spring(idx, idx - 1, scene.length, scene.tension);
+      if (b > 1) spring(idx, idx - 2, 2.0F * scene.length, kBendStiffness * scene.tension);
+      if (a > 0) spring(idx, idx - N, scene.length, scene.tension);
+      if (a > 1) spring(idx, idx - 2 * N, 2.0F * scene.length, kBendStiffness * scene.tension);
+      for (float &v : cloth_vel_[idx]) {
+        v += scene.perturbation * cloth_noise(cloth_noise_);
+      }
+    }
+  }
+
+  const float drag = scene.damping * scene.timestep;
+  for (std::size_t i = 0; i < N * N; ++i) {
+    for (std::size_t k = 0; k < 3; ++k) {
+      cloth_pos_[i][k] += cloth_vel_[i][k] * dt;
+      cloth_vel_[i][k] -= cloth_vel_[i][k] * drag;
+    }
+  }
+
+  // The free edge is drawn outwards while the other runs its loop.
+  edge_phase_ = std::fmod(edge_phase_ + dt, 2.0F * kPi);
+  for (std::size_t a = 0; a < N; ++a) {
+    const float phase = static_cast<float>(a) / static_cast<float>(N) + edge_phase_;
+    cloth_vel_[a * N][0] += 0.02F * scene.timestep;
+    cloth_pos_[a * N + N - 1] = {
         0.0F,
-        -0.09F + end_y * std::cos((11.0F / 19.0F) * fa + 1.1F * ffd_time),
-        end_z * (1.0F + std::cos((15.0F / 19.0F) * fa + 1.43F * ffd_time)),
+        scene.end_amp[1] * (0.5F + 0.5F * std::sin(11.0F * phase)),
+        scene.end_amp[2] * (0.5F + 0.5F * std::cos(15.0F * phase)),
     };
-    cloth_vel_[idx] = {0.0F, 0.0F, 0.0F};
-  }
-
-  std::array<std::array<float, 3>, N * N> force{};
-  // Structural springs along b (rest length = LENGTH = 0.306001)
-  for (int a = 0; a < N; ++a) {
-    for (int b = 0; b < N - 1; ++b) {
-      const std::size_t i0 = static_cast<std::size_t>(a * N + b);
-      const std::size_t i1 = i0 + 1;
-      const float dx = cloth_pos_[i1][0] - cloth_pos_[i0][0];
-      const float dy = cloth_pos_[i1][1] - cloth_pos_[i0][1];
-      const float dz = cloth_pos_[i1][2] - cloth_pos_[i0][2];
-      const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-      const float scale = k_b * (1.0F - L0 / std::max(dist, 1e-5F));
-      const float fx = dx * scale;
-      const float fy = dy * scale;
-      const float fz = dz * scale;
-      force[i0][0] += fx;
-      force[i0][1] += fy;
-      force[i0][2] += fz;
-      force[i1][0] -= fx;
-      force[i1][1] -= fy;
-      force[i1][2] -= fz;
-    }
-  }
-  // Structural springs along a: match real PS3 capture 21266 vertical silk breadth
-  // (NDC y in [-0.30, +0.40], graceful ~260-320px multi-fold ribbon band at 1080p).
-  constexpr float kRestA = 0.135F;
-  for (int a = 0; a < N - 1; ++a) {
-    for (int b = 0; b < N; ++b) {
-      const std::size_t i0 = static_cast<std::size_t>(a * N + b);
-      const std::size_t i1 = i0 + N;
-      const float dx = cloth_pos_[i1][0] - cloth_pos_[i0][0];
-      const float dy = cloth_pos_[i1][1] - cloth_pos_[i0][1];
-      const float dz = cloth_pos_[i1][2] - cloth_pos_[i0][2];
-      const float dist = std::sqrt(dx * dx + dy * dy + dz * dz);
-      const float scale = (k_a * 0.55F) * (1.0F - kRestA / std::max(dist, 1e-5F));
-      const float fx = dx * scale;
-      const float fy = dy * scale;
-      const float fz = dz * scale;
-      force[i0][0] += fx;
-      force[i0][1] += fy;
-      force[i0][2] += fz;
-      force[i1][0] -= fx;
-      force[i1][1] -= fy;
-      force[i1][2] -= fz;
-    }
-  }
-
-  // Stream tension toward +X (END_X = 3.0) + subtle 3D silk pleats calibrated to
-  // PS3 capA statistics (|nrm| p50 ~0.92, r0w p50 ~0.072, NDC y p10..p90 [-0.13, +0.34])
-  const float damp = 1.0F - std::clamp(scene.damping * 240.0F, 0.018F, 0.05F);
-  for (int a = 0; a < N; ++a) {
-    const float fa = static_cast<float>(a);
-    for (int b = 0; b < N - 1; ++b) {
-      const float fb = static_cast<float>(b);
-      const float frac = static_cast<float>(18 - b) / 18.0F;
-      const std::size_t idx = static_cast<std::size_t>(a * N + b);
-      const float target_x = frac * (scene.end_amp[0] * 1.09F);
-      const float target_y = -0.10F + 0.14F * frac;
-      const float fx = force[idx][0] + 0.065F * (target_x - cloth_pos_[idx][0]) + 0.012F;
-      const float fy = force[idx][1] +
-                       0.085F * (target_y - cloth_pos_[idx][1]) +
-                       pert * (0.20F * std::cos((11.0F / 19.0F) * fa + 0.24F * fb - 0.72F * ffd_time) +
-                               0.11F * std::sin((22.0F / 19.0F) * fa - 0.31F * fb + 0.45F * ffd_time));
-      const float fz = force[idx][2] +
-                       0.040F * (0.20F - cloth_pos_[idx][2]) +
-                       pert * (0.64F * std::cos((15.0F / 19.0F) * fa - 0.32F * fb + 0.60F * ffd_time) +
-                               0.34F * std::sin((26.0F / 19.0F) * fa + 0.26F * fb - 0.40F * ffd_time));
-      cloth_vel_[idx][0] = (cloth_vel_[idx][0] + fx * kSubDt) * damp;
-      cloth_vel_[idx][1] = (cloth_vel_[idx][1] + fy * kSubDt) * damp;
-      cloth_vel_[idx][2] = (cloth_vel_[idx][2] + fz * kSubDt) * damp;
-      cloth_pos_[idx][0] += cloth_vel_[idx][0] * kSubDt;
-      cloth_pos_[idx][1] += cloth_vel_[idx][1] * kSubDt;
-      cloth_pos_[idx][2] += cloth_vel_[idx][2] * kSubDt;
-    }
+    cloth_vel_[a * N + N - 1] = {0.0F, 0.0F, 0.0F};
   }
 }
 
-void FirmwareWaveSimulation::evaluate_ribbon_mesh(
+void FirmwareWaveSimulation::advance_lattice_clock(float step) noexcept {
+  sim_ffd_time_ += step;
+  if (sim_ffd_time_ > 100.0F) {
+    old_ffd_time_ = sim_ffd_time_;
+    old_ffd_fade_ = 1.0F;
+    sim_ffd_time_ -= 100.0F;
+  }
+  old_ffd_time_ += step;
+}
+
+void FirmwareWaveSimulation::evaluate_control_points(
     const FirmwareSceneParams &scene, float ffd_time, float aspect) noexcept {
   // 1. Evaluate 128x1 FFD lattice (ffd_shader1) & pad to 11x7x7 (clamped pad_low=1, pad_high=2)
   std::array<std::array<float, 4>, 128> ffd_raw{};
-  evaluate_firmware_ffd_lattice(ffd_time, ffd_raw);
+  evaluate_firmware_ffd_lattice(ffd_time, scene.ffd_mix, ffd_raw);
+  if (old_ffd_fade_ > 0.0F) {
+    std::array<std::array<float, 4>, 128> old{};
+    evaluate_firmware_ffd_lattice(old_ffd_time_, scene.ffd_mix, old);
+    const float w = old_ffd_fade_ * old_ffd_fade_ * (3.0F - 2.0F * old_ffd_fade_);
+    for (std::size_t i = 0; i < ffd_raw.size(); ++i) {
+      for (std::size_t k = 0; k < 2; ++k) {
+        ffd_raw[i][k] = lerpf(ffd_raw[i][k], old[i][k], w);
+      }
+    }
+  }
 
   std::array<std::array<float, 3>, 7 * 7 * 11> L{};
   for (int iz = 0; iz < 7; ++iz) {
@@ -1464,7 +1524,7 @@ void FirmwareWaveSimulation::evaluate_ribbon_mesh(
       s1[1] * scene.ffd_scale2[1],
       s1[2] * scene.ffd_scale2[2],
   };
-  const std::array<float, 3> off = scene.ffd_offset;
+  const float tick = static_cast<float>(std::clamp(sim_accum_ * 60.0, 0.0, 1.0));
   const auto mvp = build_firmware_ribbon_mvp(scene, aspect);
 
   // Also compute model matrix alone to store world-space ribbon points for particle spawning
@@ -1481,12 +1541,17 @@ void FirmwareWaveSimulation::evaluate_ribbon_mesh(
   };
 
   constexpr int N = static_cast<int>(kFirmwareControlGridSize);
-  std::array<std::array<float, 4>, N * N> C{};
   for (int i = 0; i < N * N; ++i) {
-    const auto &pin = cloth_pos_[static_cast<std::size_t>(i)];
-    const float qx = (pin[0] - off[0]) / s1[0];
-    const float qy = (pin[1] - off[1]) / s1[1];
-    const float qz = (pin[2] - off[2]) / s1[2];
+    const auto p = lerp3(cloth_prev_[static_cast<std::size_t>(i)],
+                         cloth_pos_[static_cast<std::size_t>(i)], tick);
+    // The gather: 0.3 of full depth before the pinch, opening out past it.
+    const float past = std::max(p[0] - scene.ffd_pinch_x, 0.0F);
+    const float near_pinch = 1.0F - std::min(past * 0.2F, 1.0F);
+    const float open = 1.3F - near_pinch * near_pinch * (3.0F - 2.0F * near_pinch) *
+                                  std::cos(0.5F * kPi * past);
+    const float qx = p[0] / s1[0];
+    const float qy = p[1] * open / s1[1];
+    const float qz = p[2] * open / s1[2];
 
     const float sx = std::clamp(qx, 0.0F, 0.999F) * 8.0F;
     const float sy = std::clamp(qy, 0.0F, 0.999F) * 4.0F;
@@ -1523,12 +1588,19 @@ void FirmwareWaveSimulation::evaluate_ribbon_mesh(
     };
     const auto p_world = mat4_mul_vec4(model, p_local);
     world_ctrl_[static_cast<std::size_t>(i)] = {p_world[0], p_world[1], p_world[2]};
-    C[static_cast<std::size_t>(i)] = mat4_mul_vec4(mvp, p_local);
+    clip_ctrl_[static_cast<std::size_t>(i)] = mat4_mul_vec4(mvp, p_local);
   }
+}
+
+void FirmwareWaveSimulation::evaluate_ribbon_mesh(
+    const FirmwareSceneParams &scene, float ffd_time, float aspect) noexcept {
+  evaluate_control_points(scene, ffd_time, aspect);
 
   // 3. Pass 3 of SPU spline.elf: separable 16x16 bicubic B-spline patch evaluation
   //    T_M[r][b] = sum_a M[r][a] * C[a][b], T_D[r][b] = sum_a D[r][a] * C[a][b]
   //    (Only 4 non-zero entries per row of M/D!)
+  constexpr int N = static_cast<int>(kFirmwareControlGridSize);
+  const auto &C = clip_ctrl_;
   constexpr int G = static_cast<int>(kFirmwareRibbonGridSize);
   std::array<std::array<float, 4>, G * N> TM{};
   std::array<std::array<float, 3>, G * N> TD{};
@@ -1797,63 +1869,78 @@ void FirmwareWaveSimulation::step_particles(const FirmwareSceneParams &scene) no
 void FirmwareWaveSimulation::update(double seconds,
                                     const FirmwareSceneParams &scene,
                                     float aspect,
-                                    bool simulate_particles) noexcept {
+                                    bool simulate_particles,
+                                    bool evaluate_cpu_mesh) noexcept {
   const double safe_sec = (std::isfinite(seconds) && seconds >= 0.0) ? seconds : 0.0;
+  constexpr double kLongestStall = 0.5;
   // Exact firmware rate: dt_ffd = 0.001 * TIMESTEP per 60Hz tick (= 0.06 * TIMESTEP / sec).
   const float ffd_rate = 0.06F * scene.timestep;
   const float ffd_step_60hz = 0.001F * scene.timestep;
 
-  // Deterministic warm-start when freshly initialized, pinned, or seeking backwards / jumping > 0.5s
-  const bool need_seek =
-      !initialized_ || safe_sec < last_seconds_ - 1e-6 || (safe_sec - last_seconds_) > 0.5;
-  if (need_seek) {
-    reset_cloth();
+  // Warm-start when freshly initialized or seeking backwards. A long stall
+  // carries on from where the wave was, or it would jump as a game loads.
+  if (!initialized_ || safe_sec < last_seconds_ - 1e-6) {
+    if (initialized_) {
+      settle_cloth();
+    }
     if (simulate_particles) {
       reset_particles();
     }
+    if (restarting_) {
+      origin_seconds_ = safe_sec;
+      restarting_ = false;
+    } else if (safe_sec < origin_seconds_) {
+      origin_seconds_ = 0.0;
+    }
     // Warm up the cloth & particle pool deterministically to steady state at target time.
-    // Offset base time to ~3.96s (capture 21266 steady-state wave phase) + safe_sec.
-    const float target_ffd = 3.9640555F + static_cast<float>(safe_sec) * ffd_rate;
+    const float target_ffd = static_cast<float>(
+        std::fmod(60.0 + (safe_sec - origin_seconds_) * static_cast<double>(ffd_rate), 100.0));
     constexpr int kWarmSteps = 260;
     const float start_ffd = std::max(0.0F, target_ffd - static_cast<float>(kWarmSteps) * ffd_step_60hz);
     sim_ffd_time_ = start_ffd;
+    old_ffd_fade_ = 0.0F;
+    sim_accum_ = 0.0;
     for (int s = 0; s < kWarmSteps; ++s) {
       sim_ffd_time_ += ffd_step_60hz;
-      step_cloth(scene, sim_ffd_time_);
-      if (simulate_particles && s == 20) {
-        evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
-      }
       if (simulate_particles && s >= 20) {
         if ((s % 20) == 0) {
-          evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+          evaluate_control_points(scene, sim_ffd_time_, aspect);
         }
         step_particles(scene);
       }
     }
     sim_ffd_time_ = target_ffd;
-    evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+    if (evaluate_cpu_mesh) {
+      evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+    } else {
+      evaluate_control_points(scene, sim_ffd_time_, aspect);
+    }
     last_seconds_ = safe_sec;
-    sim_accum_ = 0.0;
     initialized_ = true;
     return;
   }
 
   // Exact 60Hz fixed-timestep accumulator so 30/60/115/240fps all run at 1:1 PS3 speed
-  const double delta = safe_sec - last_seconds_;
+  constexpr double kFixedStep = 1.0 / 60.0;
+  const double delta = std::min(safe_sec - last_seconds_, kLongestStall);
   if (delta <= 1e-7) {
     return;
   }
-  constexpr double kFixedStep = 1.0 / 60.0;
-  sim_accum_ = std::min(sim_accum_ + delta, 8.0 * kFixedStep);
-  sim_ffd_time_ += static_cast<float>(delta) * ffd_rate;
+  sim_accum_ += delta;
+  advance_lattice_clock(static_cast<float>(delta) * ffd_rate);
+  old_ffd_fade_ = std::max(old_ffd_fade_ - 0.3F * static_cast<float>(delta), 0.0F);
   while (sim_accum_ >= kFixedStep) {
-    step_cloth(scene, sim_ffd_time_);
+    step_cloth(scene);
     if (simulate_particles) {
       step_particles(scene);
     }
     sim_accum_ -= kFixedStep;
   }
-  evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+  if (evaluate_cpu_mesh) {
+    evaluate_ribbon_mesh(scene, sim_ffd_time_, aspect);
+  } else {
+    evaluate_control_points(scene, sim_ffd_time_, aspect);
+  }
   last_seconds_ = safe_sec;
 }
 

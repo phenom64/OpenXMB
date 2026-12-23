@@ -1,4 +1,7 @@
 #include "openxmb/xmb/boot_pack.hpp"
+#include <filesystem>
+#include <fstream>
+#include <vector>
 #include "openxmb/xmb/firmware_wave.hpp"
 #include "openxmb/xmb/gameboot_logo.hpp"
 #include "openxmb/xmb/gameboot_timeline.hpp"
@@ -57,6 +60,32 @@ int main() {
   require(near(ffd[64][1], 1.0189F, 2e-4F), "ffd_shader1 w=2 matches capture 21266");
   require(near(ffd[96][1], 0.8423F, 2e-4F), "ffd_shader1 w=3 matches capture 21266");
 
+  // 2b. The 0.90 shapes, against values from running the mod's own programs
+  // instruction by instruction at the same _Time.
+  {
+    const std::array<float, 8> proto_x{0.0F, 0.0453F, 0.1313F, 0.2578F, 0.4250F, 0.6328F, 0.8813F, 1.1703F};
+    const std::array<float, 8> surge{0.5088F, 0.4213F, -0.1631F, -0.7852F, -0.7811F, 0.0316F, 1.0113F, 1.1889F};
+    std::array<std::array<float, 4>, 128> surge_l{}, half{};
+    evaluate_firmware_ffd_lattice(3.9640555F, {0.0F, 1.0F}, surge_l);
+    evaluate_firmware_ffd_lattice(3.9640555F, {0.5F, 0.5F}, half);
+    for (std::size_t iu = 0; iu < 8; ++iu) {
+      require(near(surge_l[iu][0], proto_x[iu], 2e-4F), "0.90 swell x curve");
+      require(near(surge_l[iu][1], surge[iu], 3e-4F), "0.90 swell shape");
+      require(near(half[iu][1], 0.5F * (ffd[iu][1] + surge_l[iu][1]), 1e-5F),
+              "lattice shapes crossfade linearly");
+    }
+    std::array<std::array<float, 4>, 128> twist{};
+    evaluate_firmware_ffd_lattice(3.9640555F, {0.0F, 0.0F, 1.0F}, twist);
+    for (std::size_t iu = 0; iu < 8; ++iu) {
+      require(near(twist[iu][0], proto_x[iu], 2e-4F), "0.90 twist x curve");
+      require(near(twist[iu][1] - twist[16 + iu][1], 2.0F * (twist[8 + iu][1] - twist[16 + iu][1]), 1e-4F),
+              "0.90 twist turns over evenly across the width");
+    }
+    require(std::abs(twist[7][1] - twist[16 + 7][1]) > 0.05F, "0.90 twist is not flat");
+    evaluate_firmware_ffd_lattice(3.9640555F, FirmwareFfdMix{}, half);
+    require(half == ffd, "retail scenes keep the retail lattice untouched");
+  }
+
   // 3. Exact 35,306-index strip buffer
   const auto indices = build_firmware_ribbon_indices();
   require(indices.size() == kFirmwareRibbonIndexCount, "index buffer count is 35,306");
@@ -113,8 +142,9 @@ int main() {
   const auto cb1 = resolve_firmware_preset(FirmwareScenePreset::coldboot1, 12.0F);
   require(cb1.bg_colour1[0] < 0.01F && near(cb1.particle_global_alpha, 0.0F),
           "coldboot1 has black background and hidden particles");
-  require(cb1.perturbation > 0.05F && cb1.ffd_scale2[1] > 1.15F && near(cb1.ribbon_colour3[0], 0.0F),
-          "coldboot1 keeps tall multi-fold ribbon geometry starting from black");
+  require(cb1.perturbation == 0.0F && near(cb1.ffd_scale2[1], 0.999999F) && near(cb1.fresnel, 2.0F) &&
+              near(cb1.ribbon_colour3[0], 0.0F),
+          "coldboot1 is the console's own scene, starting from black");
 
   const auto cb2 = resolve_firmware_preset(FirmwareScenePreset::coldboot2, 12.0F);
   require(cb2.bg_colour1[0] > 0.7F && near(cb2.particle_global_alpha, 0.0F),
@@ -180,20 +210,31 @@ int main() {
   FirmwareWaveSimulation sim_idle, sim_boot;
   sim_idle.update(4.0, noon_scene, 16.0F / 9.0F, true);
   sim_boot.update(4.0, noon_scene, 16.0F / 9.0F, true);
-  sim_idle.update(4.3, noon_scene, 16.0F / 9.0F, true);
-  sim_boot.update(4.3, gb3, 16.0F / 9.0F, true);
-  float moved_idle = 0.0F, moved_boot = 0.0F;
+  sim_idle.update(4.0 + 1.5 / 60.0, noon_scene, 16.0F / 9.0F, true);
+  sim_boot.update(4.0 + 1.5 / 60.0, gb3, 16.0F / 9.0F, true);
   const std::size_t n_boot = std::min(sim_idle.active_particle_count(), sim_boot.active_particle_count());
   for (std::size_t i = 0; i < n_boot; ++i) {
     for (float c : sim_boot.particles()[i].pos_alpha) require(std::isfinite(c), "burst particle finite");
   }
   FirmwareWaveSimulation ref;
   ref.update(4.0, noon_scene, 16.0F / 9.0F, true);
-  for (std::size_t i = 0; i < n_boot && i < ref.active_particle_count(); ++i) {
-    moved_idle += std::abs(sim_idle.particles()[i].pos_alpha[0] - ref.particles()[i].pos_alpha[0]);
-    moved_boot += std::abs(sim_boot.particles()[i].pos_alpha[0] - ref.particles()[i].pos_alpha[0]);
-  }
-  require(moved_boot > moved_idle * 3.0F, "gameboot3 delta time moves particles much faster");
+  // Births shift the list, so follow each particle to its nearest match.
+  const auto moved = [&ref](const FirmwareWaveSimulation &sim) {
+    double total = 0.0;
+    for (std::size_t i = 0; i < ref.active_particle_count(); ++i) {
+      const auto &from = ref.particles()[i].pos_alpha;
+      double nearest = 1.0;
+      for (std::size_t k = 0; k < sim.active_particle_count(); ++k) {
+        const auto &to = sim.particles()[k].pos_alpha;
+        nearest = std::min(nearest, std::hypot(static_cast<double>(to[0] - from[0]), static_cast<double>(to[1] - from[1]),
+                                               static_cast<double>(to[2] - from[2])));
+      }
+      total += nearest;
+    }
+    return total;
+  };
+  const double moved_idle = moved(sim_idle), moved_boot = moved(sim_boot);
+  require(moved_boot > moved_idle * 3.0, "gameboot3 delta time moves particles much faster");
 
   // 10. Game launch sequence timeline (custom_render_plugin.rco anim_gameboot)
   {
@@ -302,24 +343,173 @@ int main() {
 
   // 14. Prototype 0.90 coldboot & gameboot wave scenes + modular boot pack resolution
   {
-    const auto p90_red = resolve_firmware_coldboot_scene_prototype_090(3.2, 12.0F);
-    const auto p90_settled = resolve_firmware_coldboot_scene_prototype_090(19.0, 12.0F);
     const auto tod_noon = resolve_firmware_scene(12.0F);
-    require(p90_red.ribbon_colour4[0] > 1.0F && p90_red.glare_level > 2.0F && p90_red.white_level < 0.5F,
-            "Prototype 0.90 coldboot uses XMB0.89 HDR glare and crimson-magenta colour4 on black");
-    require(near(p90_settled.bg_colour1[0], tod_noon.bg_colour1[0], 1e-3F) &&
-                near(p90_settled.ribbon_colour3[0], tod_noon.ribbon_colour3[0], 1e-3F),
-            "Prototype 0.90 coldboot cools seamlessly into active XMB month/day/hour colour");
-    const auto p90_gb_hold = resolve_firmware_gameboot_scene_prototype_090(1.0, tod_noon);
-    const auto p90_gb_flare = resolve_firmware_gameboot_scene_prototype_090(2.35, tod_noon);
-    require(p90_gb_hold.ribbon_colour3[0] > 0.5F && p90_gb_hold.bg_colour1[0] < 0.01F,
-            "Prototype 0.90 gameboot keeps silk ribbon visible behind logo on black");
-    require(p90_gb_flare.ribbon_colour4[0] > 1.0F && p90_gb_flare.glare_level > 2.0F,
-            "Prototype 0.90 gameboot ignites glowing crimson-magenta highlight on right edge before black");
+    const auto red = resolve_firmware_coldboot_scene_prototype_090(0.0, 12.0F);
+    require(red.ffd_mix.prototype_surge > 0.99F && red.ffd_mix.retail < 0.01F,
+            "Prototype coldboot opens on the swell shape");
+    const auto twisting = resolve_firmware_coldboot_scene_prototype_090(5.9, 12.0F);
+    require(twisting.ffd_mix.prototype_twist > 0.99F && twisting.ffd_mix.prototype_surge < 0.01F,
+            "the swell has turned into the twist before the silver");
+    const auto first_light = resolve_firmware_coldboot_scene_prototype_090(1.0, 12.0F);
+    require(first_light.ribbon_colour3[0] < 0.0F && first_light.ribbon_colour4[0] > 0.75F,
+            "Prototype coldboot is dark on the left and red on the right");
+    const auto settled = resolve_firmware_coldboot_scene_prototype_090(19.0, 12.0F);
+    require(near(settled.ffd_mix.retail, 1.0F, 1e-6F) && near(settled.ffd_mix.prototype_surge, 0.0F, 1e-6F) &&
+                near(settled.bg_colour1[0], tod_noon.bg_colour1[0], 1e-3F) &&
+                near(settled.ribbon_colour3[0], tod_noon.ribbon_colour3[0], 1e-3F),
+            "Prototype coldboot settles into the user's own sky and wave");
+    const auto silver = resolve_firmware_gameboot_scene_prototype_090(1.0, tod_noon);
+    const auto burst = resolve_firmware_gameboot_scene_prototype_090(GamebootTimeline::prototype_finished, tod_noon);
+    require(near(silver.ribbon_colour3[0], 1.0F, 1e-3F) && silver.ffd_mix.prototype_surge == 0.0F &&
+                silver.ffd_pinch_x == tod_noon.ffd_pinch_x && silver.pos == tod_noon.pos &&
+                silver.bg_colour1[0] < 0.01F,
+            "Prototype gameboot holds the silver wave on black behind the logo");
+    require(burst.ffd_mix.prototype_surge > 0.2F && near(burst.ffd_pinch_x, 3.08016F, 1e-4F) && near(burst.glare_thresh, 0.0274229F, 1e-4F),
+            "Prototype gameboot ends on the red burst");
+    require(burst.glare_level > 2.0F * silver.glare_level && burst.brightness > 3.0F * tod_noon.brightness &&
+                near(resolve_firmware_gameboot_scene_prototype_090(0.0, tod_noon).brightness, tod_noon.brightness, 1e-6F),
+            "the burst flares, starting from the home wave's own light");
+    using G = GamebootTimeline;
+    require(near(static_cast<float>(sample_gameboot(1.0, false, true).logo_alpha), 1.0F, 1e-6F) &&
+                near(static_cast<float>(sample_gameboot(G::prototype_logo_out, false, true).logo_alpha), 1.0F, 1e-6F) &&
+                sample_gameboot(G::prototype_finished, false, true).finished &&
+                sample_gameboot(G::prototype_finished, false, true).black_alpha >= 1.0,
+            "Prototype gameboot logo holds through the burst and leaves on black");
     const auto std_pack = resolve_boot_pack(BootPackKind::coldboot, "Standard", {});
     const auto p90_pack = resolve_boot_pack(BootPackKind::coldboot, "Prototype 0.90", {});
     require(std_pack.style == BootStyle::standard && p90_pack.style == BootStyle::prototype_090,
             "Built-in Standard and Prototype 0.90 boot packs resolve cleanly");
+
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / "openxmb-boot-branding-test";
+    const auto pack_dir = dir / "boot" / "coldboot" / "mine";
+    fs::remove_all(dir);
+    fs::create_directories(pack_dir);
+    const auto logo = pack_dir / "logo.svg";
+    std::ofstream(logo) << "<svg/>";
+    const auto dropped = resolve_boot_pack(BootPackKind::coldboot, "mine", {dir});
+    require(dropped.logo_path.filename() == "logo.svg", "coldboot packs pick up a dropped-in SVG logo");
+
+    const auto branded = [](BootPackKind kind, std::vector<BootBranding> sources) {
+      auto pack = resolve_boot_pack(kind, "Standard", {});
+      apply_boot_branding(pack, kind, sources);
+      return pack;
+    };
+    const auto mine = branded(BootPackKind::coldboot, {{"Mine", {}}, {"Theme", logo}});
+    require(mine.branded && mine.identity_text == "Mine" && mine.logo_path.empty(),
+            "text from Settings beats the theme's logo");
+    const auto themed = branded(BootPackKind::gameboot, {{"", dir / "gone.png"}, {"Theme", logo}});
+    require(themed.wordmark == "Theme" && themed.logo_path == logo, "a missing logo falls through to the theme");
+    require(!branded(BootPackKind::gameboot, {{}, {}}).branded, "nothing chosen leaves the pack alone");
+    fs::remove_all(dir);
+  }
+
+  // 15. One wave from boot to game: the intros may change its light, never
+  // jump its shape. Movement is measured in 1080p pixels per 60 Hz frame.
+  {
+    const auto home = resolve_firmware_scene(12.0F);
+    struct Motion { double fastest{0.0}; double roughest{0.0}; };
+    const auto watch = [](double begin, double from, double to, auto scene_at) {
+      FirmwareWaveSimulation sim;
+      Motion motion;
+      auto last = sim.control_grid();
+      double last_speed = -1.0;
+      for (int i = 0; begin + i / 60.0 < to; ++i) {
+        const double t = begin + i / 60.0;
+        sim.update(t, scene_at(t), 16.0F / 9.0F, false, false);
+        const auto &now = sim.control_grid();
+        double moved = 0.0;
+        int seen = 0;
+        for (std::size_t p = 0; i > 0 && p < now.size(); ++p) {
+          const double x = now[p][0] / now[p][3], y = now[p][1] / now[p][3];
+          if (std::abs(x) > 1.1 || std::abs(y) > 1.1) continue;
+          moved += std::hypot((x - last[p][0] / last[p][3]) * 960.0, (y - last[p][1] / last[p][3]) * 540.0);
+          ++seen;
+        }
+        last = now;
+        if (seen == 0) continue;
+        const double speed = moved / seen;
+        if (t >= from) motion.fastest = std::max(motion.fastest, speed);
+        // A fresh wave starts from rest, which is not a jump.
+        if (i > 3 && last_speed >= 0.0) motion.roughest = std::max(motion.roughest, std::abs(speed - last_speed));
+        last_speed = speed;
+      }
+      return motion;
+    };
+    // The opening shows separate folds. The presets' own gather shuts them to under 0.1.
+    {
+      FirmwareWaveSimulation sim;
+      double tightest = 1.0;
+      for (int i = 0; i <= 120; ++i) {
+        const double t = i / 60.0;
+        const auto scene = resolve_firmware_coldboot_scene_prototype_090(t, 12.0F);
+        sim.update(t, scene, 16.0F / 9.0F, false, false);
+        if (t < 0.4) continue;
+        const auto &now = sim.control_grid();
+        std::vector<double> heights;
+        for (std::size_t b = 0; b < kFirmwareControlGridSize; ++b) {
+          double x = 0.0, low = 9.0, high = -9.0;
+          for (std::size_t a = 0; a < kFirmwareControlGridSize; ++a) {
+            const auto &p = now[a * kFirmwareControlGridSize + b];
+            x += p[0] / p[3] / static_cast<double>(kFirmwareControlGridSize);
+            low = std::min(low, static_cast<double>(p[1] / p[3]));
+            high = std::max(high, static_cast<double>(p[1] / p[3]));
+          }
+          if (x > 0.0 && x < 1.1) heights.push_back((high - low) / 2.0);
+        }
+        std::ranges::sort(heights);
+        tightest = std::min(tightest, heights.empty() ? 0.0 : heights[heights.size() / 2]);
+      }
+      require(tightest > 0.15, "Prototype coldboot opens on separate folds");
+    }
+    const auto idle = watch(30.0, 30.0, 40.0, [&](double) { return home; });
+    require(idle.fastest > 0.05 && idle.fastest < 1.0, "the home wave drifts gently");
+    const auto boot = watch(0.0, 6.6, 20.0, [](double t) {
+      return resolve_firmware_coldboot_scene_prototype_090(t, 12.0F);
+    });
+    require(boot.fastest < 1.0 && boot.roughest < 0.6, "Prototype coldboot hands its wave to the home screen");
+    const auto launch = watch(30.0, 30.0, 32.4, [&](double t) {
+      return t < 30.5 ? home : resolve_firmware_gameboot_scene_prototype_090(t - 30.5, home);
+    });
+    require(launch.fastest < 1.0, "Prototype gameboot carries on from the home wave");
+    // Skipping the warning brings the menu forward 7 s; the wave must not notice.
+    const auto skipped = watch(0.0, 6.6, 20.0, [](double t) {
+      return resolve_firmware_coldboot_scene_prototype_090(t < 8.0 ? t : t + 7.65, 12.0F, t);
+    });
+    require(skipped.fastest < 1.0 && skipped.roughest < 0.6, "skipping the warning leaves the wave alone");
+    {
+      FirmwareWaveSimulation sim;
+      double left = 9.0;
+      for (int i = 0; i <= 204; ++i) {
+        sim.update(30.0 + i / 60.0, resolve_firmware_gameboot_scene_prototype_090(i / 60.0, home), 16.0F / 9.0F, false, false);
+      }
+      for (const auto &p : sim.control_grid()) if (p[3] > 0.0F) left = std::min(left, static_cast<double>(p[0] / p[3]));
+      require(left > 1.0, "the Prototype gameboot wave has left the screen before black");
+    }
+    const auto burst = watch(30.0, 30.0, 33.4, [&](double t) {
+      return t < 30.5 ? home : resolve_firmware_gameboot_scene_prototype_090(t - 30.5, home);
+    });
+    require(burst.roughest < 0.6, "the gameboot burst gathers without a jump");
+    const auto retail = watch(30.0, 30.0, 34.5, [&](double t) {
+      return t < 30.5 ? home : resolve_firmware_gameboot_scene(t - 30.5, home);
+    });
+    require(retail.roughest < 1.0, "Standard gameboot pushes in once, without stops");
+
+    // The lattice clock restarts at 100 (about 13 minutes) without a seam.
+    const auto wrap = watch(795.0, 795.0, 815.0, [&](double) { return home; });
+    require(wrap.fastest < 4.0 && wrap.roughest < 0.2, "the wave's clock restarts unseen");
+
+    // A stall while a game loads picks the wave up where it was.
+    FirmwareWaveSimulation stalled;
+    stalled.update(30.0, home, 16.0F / 9.0F, false, false);
+    const auto before = stalled.control_grid();
+    stalled.update(37.0, home, 16.0F / 9.0F, false, false);
+    double drift = 0.0;
+    for (std::size_t p = 0; p < before.size(); ++p) {
+      drift = std::max(drift, static_cast<double>(std::abs(stalled.control_grid()[p][1] / stalled.control_grid()[p][3] -
+                                                           before[p][1] / before[p][3])));
+    }
+    require(drift > 0.0 && drift < 0.15, "a long stall does not restart the wave");
   }
 
   std::cout << "firmware wave contracts passed\n";

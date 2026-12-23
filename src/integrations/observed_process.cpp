@@ -14,7 +14,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 #endif
-#ifdef __linux__
+#if defined(__linux__) && defined(OPENXMB_ENABLE_X11)
 #include "linux_observed_process.hpp"
 #include "x11_support.hpp"
 #include <cstdlib>
@@ -38,7 +38,7 @@ struct ObservedProcess::State {
   HANDLE handle{};
   ~State(){if(handle)CloseHandle(handle);}
 #endif
-#ifdef __linux__
+#if defined(__linux__) && defined(OPENXMB_ENABLE_X11)
   // The retained pidfd, not the PID number, is the process identity.
   linux_observer::Fd pidfd;std::string display;
 #endif
@@ -48,7 +48,7 @@ struct ObservedProcess::State {
   macos_observer::Fd pin;
 #endif
 };
-#ifdef __linux__
+#if defined(__linux__) && defined(OPENXMB_ENABLE_X11)
 namespace {
 // Sends only the advertised WM_DELETE_WINDOW protocol message to the XRes-pinned
 // window of the pinned process. It never requests focus and never signals.
@@ -86,7 +86,7 @@ ProcessObservation ObservedProcess::observe()const {
       else state_->observation={ProcessState::unknown,{},"The observed game exit code is unavailable."};
     }else if(waited!=WAIT_TIMEOUT)state_->observation={ProcessState::unknown,{},"The observed game identity is unavailable."};
   }
-#elif defined(__linux__)
+#elif defined(__linux__) && defined(OPENXMB_ENABLE_X11)
   if(state_->observation.state==ProcessState::running) {
     switch(linux_observer::pidfd_state(state_->pidfd.get())) {
     case linux_observer::PidfdState::exited:
@@ -121,7 +121,7 @@ ProcessObservation ObservedProcess::observe()const {
 }
 std::optional<SessionWindowTarget> ObservedProcess::window()const {
   if(observe().state!=ProcessState::running)return {};
-#ifdef __linux__
+#if defined(__linux__) && defined(OPENXMB_ENABLE_X11)
   const auto* display=std::getenv("DISPLAY");
   if(!display||state_->display!=display)return {};
 #endif
@@ -158,7 +158,7 @@ Result ObservedProcess::request_close()const {
     }).detach();
   }
   return {sent,sent?"Window close requested; the game may prompt or remain running.":"Windows could not request game closure."};
-#elif defined(__linux__)
+#elif defined(__linux__) && defined(OPENXMB_ENABLE_X11)
   return close_x11_window(*this,*target);
 #elif defined(__APPLE__)
   if(observe().state!=ProcessState::running)return {false,"The observed game window changed."};
@@ -286,7 +286,7 @@ struct ExecutableObservation::Impl {
     }
     CloseHandle(snapshot);return result;
   }
-#elif defined(__linux__)
+#elif defined(__linux__) && defined(OPENXMB_ENABLE_X11)
   // Native X11 only. The observer retains a pidfd for the candidate it returns;
   // a PID number is never rebound after association.
   struct Candidate {std::shared_ptr<ObservedProcess::State> state;bool windowed{};};
@@ -428,7 +428,7 @@ ExecutableObservation::ExecutableObservation(const fs::path& target,bool install
   if(!p.error.empty())p.failed=ExecutableMatchState::unavailable;
   else if(!baseline.empty()){p.failed=ExecutableMatchState::rejected;p.error="A matching game was already running before this launch; it was not adopted.";}
   FILETIME now{};GetSystemTimeAsFileTime(&now);p.since=Impl::stamp(now);
-#elif defined(__linux__)
+#elif defined(__linux__) && defined(OPENXMB_ENABLE_X11)
   if(!target.is_absolute()||target.native().size()>PATH_MAX||target.native().find('\0')!=std::string::npos)throw std::runtime_error("Choose a full executable or installation path for Steam game observation.");
   std::error_code error;p.executable=fs::canonical(target,error);
   if(error)throw std::runtime_error("The selected Steam observation path is unavailable.");
@@ -505,7 +505,7 @@ ExecutableMatch ExecutableObservation::poll(std::stop_token stop) {
   if(candidate->pid!=p.candidate_pid||candidate->creation!=p.candidate_creation){p.candidate_pid=candidate->pid;p.candidate_creation=candidate->creation;p.candidate_at=Clock::now();return {};}
   if(Clock::now()-p.candidate_at<std::chrono::milliseconds(200))return {};
   p.matched=std::shared_ptr<ObservedProcess>(new ObservedProcess(candidate));return {ExecutableMatchState::matched,p.matched,{}};
-#elif defined(__linux__)||defined(__APPLE__)
+#elif (defined(__linux__) && defined(OPENXMB_ENABLE_X11)) || defined(__APPLE__)
   // Discovery ends at association. The retained pidfd (Linux) or kqueue pin
   // (macOS) stays through exit; a later instance or a reused PID never
   // triggers rediscovery.

@@ -425,4 +425,172 @@ inline void push_button_row(const xmb_canvas& c, auroreengine::gui_renderer& r, 
     }
 }
 
+// ---------------------------------------------------------------------------
+// Extended PS3 XMB primitives (from 1080p PS3 captures: Network, Bluetooth,
+// Audio Device/Output, Memory Card Utility, and Game Information)
+// ---------------------------------------------------------------------------
+
+// Small extracted PS3 setup bar icon (assets/shell/setup/bar_*.png) + title
+// sitting directly above divider_top_y (y = 199), matching initial_setup.cppm:261-262.
+inline void header_bar(const xmb_canvas& c, std::string_view title, float alpha,
+                       const auroreengine::texture* icon = nullptr) {
+    if(alpha <= 0.001F || title.empty()) return;
+    float tx = 110.0F;
+    if(icon && icon->loaded) {
+        c.image(*icon, 110.0F, 150.0F, 46.0F, 46.0F, {1, 1, 1, alpha});
+        tx = 168.0F;
+    }
+    dialog_shadowed_text(c, title, tx, 188.0F, 26.0F, alpha * 0.96F, 0.0F, false);
+}
+
+// PS3 radar / clock busy spinner (matched to 024727, 024733 & 025131):
+// soft outer white halo, crisp outer ring, dim inner ring, center dot, and
+// rotating sweep hand.
+inline void radar_spinner(const xmb_canvas& c, float cx, float cy, float radius,
+                          double seconds, float alpha) {
+    if(alpha <= 0.001F) return;
+    auto& r = c.renderer;
+    const float fw = static_cast<float>(r.frame_size.width);
+    const float fh = static_cast<float>(r.frame_size.height);
+    const auto pt = [&](float lx, float ly) -> glm::vec2 {
+        return {(c.ox + lx * c.scale) / fw, (c.oy + ly * c.scale) / fh};
+    };
+    // Soft outer halo
+    c.glow(cx - radius, cy - radius, radius * 2.0F, radius * 2.0F,
+           {1.0F, 1.0F, 1.0F, 0.24F * alpha}, radius, 4.5F, 0.0F);
+    // Outer ring + dim inner ring via triangle strips
+    auto draw_ring = [&](float rad, float thickness, glm::vec4 col) {
+        constexpr std::size_t segs = 28;
+        constexpr float tau = 6.28318530718F;
+        std::array<auroreengine::simple_renderer::vertex_data, segs * 6> verts{};
+        const float r_in = std::max(0.0F, rad - thickness * 0.5F);
+        const float r_out = rad + thickness * 0.5F;
+        for(std::size_t i = 0; i < segs; ++i) {
+            const float a0 = tau * static_cast<float>(i) / static_cast<float>(segs);
+            const float a1 = tau * static_cast<float>(i + 1) / static_cast<float>(segs);
+            const float c0 = std::cos(a0), s0 = std::sin(a0);
+            const float c1 = std::cos(a1), s1 = std::sin(a1);
+            using V = auroreengine::simple_renderer::vertex_data;
+            const V i0{pt(cx + c0 * r_in, cy + s0 * r_in), col, {}};
+            const V o0{pt(cx + c0 * r_out, cy + s0 * r_out), col, {}};
+            const V i1{pt(cx + c1 * r_in, cy + s1 * r_in), col, {}};
+            const V o1{pt(cx + c1 * r_out, cy + s1 * r_out), col, {}};
+            verts[i * 6 + 0] = i0; verts[i * 6 + 1] = o0; verts[i * 6 + 2] = i1;
+            verts[i * 6 + 3] = o0; verts[i * 6 + 4] = o1; verts[i * 6 + 5] = i1;
+        }
+        r.draw_generic(std::span{verts});
+    };
+    draw_ring(radius, std::max(2.2F, radius * 0.17F), {1, 1, 1, 0.94F * alpha});
+    draw_ring(radius * 0.54F, std::max(1.2F, radius * 0.08F), {1, 1, 1, 0.30F * alpha});
+
+    // Rotating radar sweep wedge (5 fading slices trailing the leading hand)
+    const float angle = static_cast<float>(std::fmod(seconds * 4.4, 6.28318530718)) - 1.5707963F;
+    using V = auroreengine::simple_renderer::vertex_data;
+    const float hand_len = radius * 0.86F;
+    for(int slice = 0; slice < 5; ++slice) {
+        const float a0 = angle - static_cast<float>(slice) * 0.18F;
+        const float a1 = a0 - 0.18F;
+        const float sa = (0.48F - static_cast<float>(slice) * 0.085F) * alpha;
+        const glm::vec4 sc{1, 1, 1, std::max(0.0F, sa)};
+        const std::array<V, 3> tri{{
+            {pt(cx, cy), sc, {}},
+            {pt(cx + std::cos(a0) * hand_len, cy + std::sin(a0) * hand_len), sc, {}},
+            {pt(cx + std::cos(a1) * hand_len, cy + std::sin(a1) * hand_len), {1, 1, 1, 0.0F}, {}},
+        }};
+        r.draw_generic(std::span{tri});
+    }
+    // Center dot
+    c.shape(cx - 2.6F, cy - 2.6F, 5.2F, 5.2F, {1, 1, 1, 0.96F * alpha}, 2.6F, 0.0F, 1.0F);
+}
+
+// Single-line contextual help caption right above divider_bottom_y (y = 879).
+inline void bottom_hint(const xmb_canvas& c, std::string_view hint, float alpha) {
+    if(alpha <= 0.001F || hint.empty()) return;
+    dialog_shadowed_text(c, hint, 960.0F, divider_bottom_y - 16.0F, 21.0F, alpha * 0.90F, 0.0F, true);
+}
+
+// 31-segment vertical-pill live audio level meter (025143 Audio Device Settings).
+inline void level_meter(const xmb_canvas& c, float cx, float y, int segments,
+                        float level01, float alpha) {
+    segments = std::clamp(segments, 8, 48);
+    constexpr float bar_w = 7.0F;
+    constexpr float bar_h = 26.0F;
+    constexpr float gap = 6.5F;
+    const float total_w = static_cast<float>(segments) * bar_w + static_cast<float>(segments - 1) * gap;
+    const float x0 = cx - total_w * 0.5F;
+    const int lit = static_cast<int>(std::lround(std::clamp(level01, 0.0F, 1.0F) * static_cast<float>(segments)));
+    for(int i = 0; i < segments; ++i) {
+        const float bx = x0 + static_cast<float>(i) * (bar_w + gap);
+        glm::vec4 col{0.58F, 0.58F, 0.60F, 0.42F * alpha};
+        if(i < lit) {
+            const float frac = static_cast<float>(i) / static_cast<float>(segments);
+            if(frac > 0.82F) col = {0.96F, 0.28F, 0.22F, 0.95F * alpha};
+            else if(frac > 0.62F) col = {0.96F, 0.82F, 0.24F, 0.95F * alpha};
+            else col = {0.36F, 0.92F, 0.48F, 0.95F * alpha};
+        }
+        c.shape(bx, y, bar_w, bar_h, col, 3.5F, 0.0F, 1.0F);
+    }
+}
+
+// Smoothly scrolling horizontal marquee line above divider_bottom_y (025711).
+inline void marquee_line(const xmb_canvas& c, auroreengine::gui_renderer& r,
+                         std::string_view text, float y, double seconds, float alpha) {
+    if(alpha <= 0.001F || text.empty()) return;
+    const float px = 21.0F * c.scale * config::CONFIG.textScale;
+    const float text_w = r.text_width_pixels(text, px) / c.scale;
+    if(text_w <= 1720.0F) {
+        dialog_shadowed_text(c, text, 960.0F, y, 21.0F, alpha * 0.90F, 0.0F, true);
+        return;
+    }
+    const float cycle = text_w + 260.0F;
+    const float shift = static_cast<float>(std::fmod(seconds * 85.0, static_cast<double>(cycle)));
+    const float x = 100.0F - shift;
+    r.set_clip((c.ox + 60.0F * c.scale) / static_cast<float>(r.frame_size.width),
+               (c.oy + (y - 30.0F) * c.scale) / static_cast<float>(r.frame_size.height),
+               1800.0F * c.scale / static_cast<float>(r.frame_size.width),
+               44.0F * c.scale / static_cast<float>(r.frame_size.height));
+    dialog_shadowed_text(c, text, x, y, 21.0F, alpha * 0.90F, 0.0F, false);
+    dialog_shadowed_text(c, text, x + cycle, y, 21.0F, alpha * 0.90F, 0.0F, false);
+    r.reset_clip();
+}
+
+// Reusable PS3 theme-tinted translucent frosted glass side panel (used by both
+// primary/secondary cascading choice_overlay drawers and the Browser menu).
+inline void frosted_side_panel(auroreengine::gui_renderer& renderer, const xmb_canvas& panel_canvas,
+                               float left_logical, float right_logical, float open_alpha, glm::vec3 tint) {
+    if(open_alpha <= 0.001F) return;
+    struct gradient_stop { float position; glm::vec4 colour; };
+    const float frame_width = static_cast<float>(renderer.frame_size.width);
+    const auto canvas_x = [&](float logical) { return (panel_canvas.ox + logical * panel_canvas.scale) / frame_width; };
+    constexpr float panel_native_alpha_scale = 0.92F;
+    const float panel_left = canvas_x(left_logical);
+    const float panel_right = canvas_x(right_logical);
+    constexpr std::array<gradient_stop, 8> stops{{
+        {0.000F, {1.0F, 1.0F, 1.0F, 0.10F}},
+        {0.016F, {1.0F, 1.0F, 1.0F, 0.11F}},
+        {0.053F, {1.0F, 1.0F, 1.0F, 0.23F}},
+        {0.158F, {1.0F, 1.0F, 1.0F, 0.27F}},
+        {0.342F, {1.0F, 1.0F, 1.0F, 0.245F}},
+        {0.605F, {1.0F, 1.0F, 1.0F, 0.175F}},
+        {0.790F, {1.0F, 1.0F, 1.0F, 0.09F}},
+        {1.000F, {1.0F, 1.0F, 1.0F, 0.00F}},
+    }};
+    renderer.draw_rect({panel_left, 0.0F}, {panel_canvas.scale / frame_width, 1.0F},
+        glm::vec4(tint, light_alpha(0.18F) * open_alpha));
+    for(std::size_t i = 0; i + 1 < stops.size(); ++i) {
+        const float x0 = panel_left + (panel_right - panel_left) * stops[i].position;
+        const float x1 = panel_left + (panel_right - panel_left) * stops[i + 1].position;
+        auto c0 = glm::vec4(tint, stops[i].colour.a);
+        auto c1 = glm::vec4(tint, stops[i + 1].colour.a);
+        c0.a = light_alpha(c0.a) * open_alpha * panel_native_alpha_scale;
+        c1.a = light_alpha(c1.a) * open_alpha * panel_native_alpha_scale;
+        renderer.draw_quad(std::array{
+            auroreengine::simple_renderer::vertex_data{{x0, 0.0f}, c0, {0.0f, 0.0f}},
+            auroreengine::simple_renderer::vertex_data{{x0, 1.0f}, c0, {0.0f, 1.0f}},
+            auroreengine::simple_renderer::vertex_data{{x1, 0.0f}, c1, {1.0f, 0.0f}},
+            auroreengine::simple_renderer::vertex_data{{x1, 1.0f}, c1, {1.0f, 1.0f}},
+        }, auroreengine::simple_renderer::params{});
+    }
+}
+
 }

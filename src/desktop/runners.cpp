@@ -247,6 +247,10 @@ std::vector<RunnerDescriptor> discover_runners(const RunnerDiscoveryOptions& opt
           } else if(runner.id=="ppsspp") {
             roots.push_back(*home/"Emulation/PSP/ppsspp");
             roots.push_back(*home/"Emulation/PSP/PPSSPP");
+#ifdef _WIN32
+            roots.emplace_back("D:/Emulation/PSP/PPSSPP");
+            roots.emplace_back("C:/Emulation/PSP/PPSSPP");
+#endif
           }
         }
       }
@@ -336,8 +340,8 @@ LaunchPlan plan_game_launch(const Game& game, const RunnerDiscoveryOptions& opti
           throw std::runtime_error("The selected runner executable was not found; choose its installed executable");
       }
       if (!runner) throw std::runtime_error(runner.message);
-      // PCSX2 and DuckStation can read a physical drive; RPCS3 boots a disc folder.
-      const auto content = plan.runner == "steam" ? game.content : content_path(game.content, game.working_directory, plan.runner == "rpcs3", "content", plan.runner == "pcsx2" || plan.runner == "duckstation");
+      // PCSX2 and DuckStation can read a physical drive; RPCS3 and PPSSPP can boot a disc folder.
+      const auto content = plan.runner == "steam" ? game.content : content_path(game.content, game.working_directory, plan.runner == "rpcs3" || plan.runner == "ppsspp", "content", plan.runner == "pcsx2" || plan.runner == "duckstation");
       fs::path core;
       if (runner.requires_core) {
         if (game.core.empty()) {

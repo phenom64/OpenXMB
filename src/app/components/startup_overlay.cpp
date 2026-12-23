@@ -20,6 +20,7 @@ module;
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <filesystem>
 #include <iterator>
 #include <string>
@@ -78,6 +79,29 @@ std::vector<std::string> wrap_warning_body(
   }
   return lines;
 }
+
+// Where the text would sit, with the same left-to-right sweep.
+void draw_identity_logo(auroreengine::gui_renderer& renderer, const auroreengine::texture& logo, glm::vec3 sweep) {
+  const float w = static_cast<float>(renderer.frame_size.width), h = static_cast<float>(renderer.frame_size.height);
+  const float unit = h / 1080.0F;
+  const float lw = static_cast<float>(logo.width) * unit, lh = static_cast<float>(logo.height) * unit;
+  const float fit = std::min({1.0F, static_cast<float>(openxmb::xmb::kBootIdentityMaxWidth) * w / lw, 0.16F * h / lh});
+  const float right = static_cast<float>(openxmb::xmb::kBootIdentityRightX);
+  const float left = right - lw * fit / w;
+  const float centre = static_cast<float>(openxmb::xmb::kBootIdentityCenterY);
+  const float top = centre - lh * fit * 0.5F / h, bottom = centre + lh * fit * 0.5F / h;
+  std::vector<auroreengine::image_renderer::textured_vertex> vertices;
+  const auto corner = [&](float u, bool low) {
+    const float alpha = u < 0.5F ? std::lerp(sweep.x, sweep.y, u * 2.0F) : std::lerp(sweep.y, sweep.z, u * 2.0F - 1.0F);
+    vertices.push_back({{std::lerp(left, right, u), low ? bottom : top, 0.0F, 1.0F},
+                        {u, low ? 1.0F : 0.0F}, {1.0F, 1.0F, 1.0F, alpha}});
+  };
+  for(const float u : {0.0F, 0.5F}) {
+    corner(u, false); corner(u + 0.5F, false); corner(u, true);
+    corner(u + 0.5F, false); corner(u + 0.5F, true); corner(u, true);
+  }
+  renderer.draw_textured_triangles(logo, vertices);
+}
 }
 
 startup_overlay::~startup_overlay() {
@@ -95,16 +119,12 @@ result startup_overlay::tick(app::shell* xmb) {
   host = xmb;
   // Start audio on first tick to ensure mixer is ready
   if (!started_audio) {
-    const std::string pack_pref = [] {
-      if(const char* env = std::getenv("OPENXMB_COLDBOOT_STYLE"); env && *env) return std::string(env);
-      return config::CONFIG.preference("startup.coldboot.style", "Standard");
-    }();
-    const auto active_pack = openxmb::xmb::resolve_boot_pack(
-        openxmb::xmb::BootPackKind::coldboot, pack_pref,
-        {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()});
+    const auto& active_pack = xmb->coldboot_pack();
+    if(!active_pack.logo_path.empty()) identity_logo = xmb->load_boot_logo(active_pack.logo_path);
 
     std::vector<std::filesystem::path> sound_paths;
     if(!active_pack.audio_path.empty()) sound_paths.push_back(active_pack.audio_path);
+    if(const auto themed=config::CONFIG.themeSounds.find("coldboot");themed!=config::CONFIG.themeSounds.end()) sound_paths.push_back(themed->second);
     if(const auto original=config::CONFIG.soundscape_sound("coldboot")) sound_paths.push_back(*original);
     sound_paths.push_back(config::CONFIG.asset_directory/"sounds/startup.ogg");
     sound_paths.push_back(config::CONFIG.asset_directory/"sounds/startup.wav");
@@ -184,21 +204,7 @@ void startup_overlay::render(auroreengine::gui_renderer& renderer, app::shell* x
   // The firmware's boot background is not veiled: during the identity and
   // warning it already has its steady brightness (measured on RPCS3).
 
-  const std::string pack_pref = [] {
-    if(const char* env = std::getenv("OPENXMB_COLDBOOT_STYLE"); env && *env) return std::string(env);
-    return config::CONFIG.preference("startup.coldboot.style", "Standard");
-  }();
-  static std::string cached_pref;
-  static openxmb::xmb::BootPack cached_pack;
-  static bool cached_valid = false;
-  if(!cached_valid || cached_pref != pack_pref) {
-    cached_pref = pack_pref;
-    cached_pack = openxmb::xmb::resolve_boot_pack(
-        openxmb::xmb::BootPackKind::coldboot, pack_pref,
-        {config::CONFIG.asset_directory, openxmb::integrations::user_data_directory()});
-    cached_valid = true;
-  }
-  const auto& active_pack = cached_pack;
+  const auto& active_pack = xmb->coldboot_pack();
   const std::string identity_owned = active_pack.identity_text.empty()
       ? std::string(openxmb::xmb::kStartupIdentity)
       : active_pack.identity_text;
@@ -215,7 +221,10 @@ void startup_overlay::render(auroreengine::gui_renderer& renderer, app::shell* x
       static_cast<float>(sample.identity_gradient[1]),
       static_cast<float>(sample.identity_gradient[2]),
   };
-  if(id_grad.x > 0.001F || id_grad.y > 0.001F || id_grad.z > 0.001F) {
+  const bool identity_visible = id_grad.x > 0.001F || id_grad.y > 0.001F || id_grad.z > 0.001F;
+  if(identity_logo && identity_logo->loaded && identity_logo->width > 0 && identity_logo->height > 0) {
+    if(identity_visible) draw_identity_logo(renderer, *identity_logo, id_grad);
+  } else if(identity_visible) {
     // Replicate coldboot.raf's soft-blur halo plane (new_logo_blur) behind
     // OpenXMB's preserved startup identity string using font atlas glow + wide halo.
     const float glow_scale = renderer.frame_size.height / 1080.0F;

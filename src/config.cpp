@@ -50,6 +50,35 @@ import openxmb.constants;
 namespace config
 {
 
+bool handheld_profile() noexcept
+{
+    static const bool enabled = []() {
+        auto lower_eq = [](std::string_view value, std::string_view target) {
+            if (value.size() != target.size()) return false;
+            for (std::size_t i = 0; i < value.size(); ++i) {
+                if (std::tolower(static_cast<unsigned char>(value[i])) != target[i]) return false;
+            }
+            return true;
+        };
+        if (const char* flag = std::getenv("OPENXMB_HANDHELD"); flag && *flag) {
+            std::string_view v(flag);
+            if (lower_eq(v, "1") || lower_eq(v, "true") || lower_eq(v, "yes") || lower_eq(v, "on")) return true;
+            if (lower_eq(v, "0") || lower_eq(v, "false") || lower_eq(v, "no") || lower_eq(v, "off")) return false;
+        }
+        if (const char* profile = std::getenv("OPENXMB_PROFILE"); profile && *profile) {
+            std::string_view v(profile);
+            if (lower_eq(v, "h700") || lower_eq(v, "handheld") || lower_eq(v, "rg34xx")) return true;
+            if (lower_eq(v, "desktop")) return false;
+        }
+#if defined(OPENXMB_EMBEDDED_LINUX)
+        return true;
+#else
+        return false;
+#endif
+    }();
+    return enabled;
+}
+
 namespace
 {
     constexpr int current_config_version = 5;
@@ -537,7 +566,8 @@ void config::load_from_json() {
     set_default_user_dirs(*this);
     resetThemeColourStrings();
     setFontPath("default");
-    textScale = 1.0;
+    sampleCount = handheld_profile() ? 2 : 4;
+    textScale = handheld_profile() ? 1.35 : 1.0;
     iconColor = textColor = clockColor = particleColor = glm::vec3(1.0f);
     iconColorAuto=true;
     iconStyle = "default";
@@ -741,16 +771,7 @@ void config::load_from_json() {
             
             if (render.contains("sample-count")) {
                 int sample_count = render["sample-count"].get<int>();
-                switch(sample_count) {
-                    case 1: setSampleCount(vk::SampleCountFlagBits::e1); break;
-                    case 2: setSampleCount(vk::SampleCountFlagBits::e2); break;
-                    case 4: setSampleCount(vk::SampleCountFlagBits::e4); break;
-                    case 8: setSampleCount(vk::SampleCountFlagBits::e8); break;
-                    case 16: setSampleCount(vk::SampleCountFlagBits::e16); break;
-                    case 32: setSampleCount(vk::SampleCountFlagBits::e32); break;
-                    case 64: setSampleCount(vk::SampleCountFlagBits::e64); break;
-                    default: setSampleCount(vk::SampleCountFlagBits::e4); break;
-                }
+                setSampleCount(sample_count);
             }
             
             if (render.contains("max-fps")) {
@@ -865,9 +886,9 @@ bool config::save_to_json() {
         config["controller"]["type"] = controllerType;
         
         // Render settings
-        config["render"]["sample-count"] = static_cast<int>(sampleCount);
+        config["render"]["sample-count"] = sampleCount;
         config["render"]["max-fps"] = maxFPS;
-        config["render"]["vsync"] = (preferredPresentMode == vk::PresentModeKHR::eFifoRelaxed);
+        config["render"]["vsync"] = vsync;
         config["render"]["show-fps"] = showFPS;
         config["render"]["show-mem"] = showMemory;
         config["render"]["icon-glass-refraction"] = iconGlassRefraction;
@@ -926,12 +947,13 @@ void config::resetThemeColourStrings() {
     themeMonthTimeColourStrings = build_month_time_colours(themeMonthColourStrings);
 }
 
-void config::setSampleCount(vk::SampleCountFlagBits count) {
+void config::setSampleCount(int count) {
+    count = count >= 8 ? 8 : count >= 4 ? 4 : count >= 2 ? 2 : count >= 1 ? 1 : 4;
     if(sampleCount == count) {
         return;
     }
     sampleCount = count;
-    notifyCallbacks("sample-count", std::to_string(static_cast<int>(count)));
+    notifyCallbacks("sample-count", std::to_string(count));
 }
 
 void config::setMaxFPS(double fps) {
@@ -1173,11 +1195,10 @@ void config::setLanguage(const std::string& lang) {
 }
 
 void config::setVSync(bool enabled) {
-    auto desired = enabled ? vk::PresentModeKHR::eFifoRelaxed : vk::PresentModeKHR::eMailbox;
-    if(preferredPresentMode == desired) {
+    if(vsync == enabled) {
         return;
     }
-    preferredPresentMode = desired;
+    vsync = enabled;
     notifyCallbacks("vsync", enabled ? "true" : "false");
 }
 
@@ -1434,7 +1455,7 @@ std::optional<std::filesystem::path> config::soundscape_sound(std::string_view r
 }
 
 std::string config::shell_snapshot() const {
-    return nlohmann::json{
+    auto snapshot = nlohmann::json{
         {"background-type", backgroundType == background_type::image ? "image" :
           backgroundType == background_type::video ? "video" : backgroundType == background_type::wave ? "wave" :
           backgroundType == background_type::color ? "color" : "original"},
@@ -1449,7 +1470,13 @@ std::string config::shell_snapshot() const {
         {"icon-style", iconStyle}, {"icon-glass-refraction", iconGlassRefraction},
         {"theme-waves-enabled", wavesEnabled}, {"theme-particles-enabled", particlesEnabled},
         {"wave-parameters", waveParameters}
-    }.dump();
+    };
+    // Saved themes carry the intro text and logos picked in Settings.
+    for(const std::string which : {"coldboot", "gameboot"})
+        for(const std::string field : {"text", "logo"})
+            if(auto chosen = preference("startup." + which + "." + field); !chosen.empty())
+                snapshot[which + "-" + field] = std::move(chosen);
+    return snapshot.dump();
 }
 
 const std::filesystem::path& config::media_path(std::size_t category,const std::filesystem::path& configured) const {

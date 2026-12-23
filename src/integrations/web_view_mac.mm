@@ -7,7 +7,7 @@
 // WebKit and every callback), so no locking is needed.
 //
 // Presentation: a borderless, non-activating NSPanel holding a WKWebView is
-// laid over the shell window at the same 1840x928 viewport the other backends
+// laid over the shell window at the same 1840x968 viewport the other backends
 // use. A separate process cannot add a view to the shell's NSWindow, so the
 // panel tracks the shell window's frame (CGWindowList) and is ordered out
 // whenever the shell is not the frontmost application. The panel never becomes
@@ -212,9 +212,9 @@ struct Browser {
     }
     const double scale = std::min(content.size.width / 1920.0, content.size.height / 1080.0);
     const double ox = (content.size.width - 1920 * scale) / 2, oy = (content.size.height - 1080 * scale) / 2;
-    const double w = std::max(1.0, std::floor(1840 * scale)), h = std::max(1.0, std::floor(928 * scale));
+    const double w = std::max(1.0, std::floor(1840 * scale)), h = std::max(1.0, std::floor(968 * scale));
     const double x = content.origin.x + ox + std::floor(40 * scale);
-    const double top = content.origin.y + oy + std::floor(76 * scale);
+    const double top = content.origin.y + oy + std::floor(66 * scale);
     const NSRect frame = NSMakeRect(x, primary - top - h, w, h);
     if(force || !NSEqualRects(frame, panel.frame)) [panel setFrame:frame display:YES];
     const NSWindowLevel level = layer > 0 ? layer + 1 : NSFloatingWindowLevel;
@@ -537,7 +537,7 @@ struct Browser {
     [configuration.userContentController addScriptMessageHandler:delegate name:@"openxmb"];
     [configuration.userContentController addScriptMessageHandler:delegate name:@"openxmbHover"];
 
-    panel = [[OXMBPanel alloc] initWithContentRect:NSMakeRect(0, 0, 1840, 928)
+    panel = [[OXMBPanel alloc] initWithContentRect:NSMakeRect(0, 0, 1840, 968)
       styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
     panel.releasedWhenClosed = NO;
     panel.opaque = YES;

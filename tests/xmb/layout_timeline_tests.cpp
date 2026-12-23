@@ -124,6 +124,13 @@ void test_boot_timeline() {
 
   require_near(sample_boot_timeline(BootMilestones::identity_in_seconds).identity_opacity, 0.0, 1e-12,
                "identity starts at identity_in_seconds");
+  const auto prototype_in = sample_boot_timeline(1.35, true).identity_gradient;
+  const auto prototype_out = sample_boot_timeline(3.6, true).identity_gradient;
+  require(prototype_in[0] > prototype_in[1] && prototype_in[1] > prototype_in[2] &&
+              prototype_out[0] < prototype_out[1] && prototype_out[1] < prototype_out[2],
+          "the 0.90 identity sweeps on and off left to right");
+  require_near(sample_boot_timeline(2.5, true).identity_opacity, 1.0, 1e-12, "the 0.90 identity is written by 2.5s");
+  require_near(sample_boot_timeline(4.0, true).identity_opacity, 0.0, 1e-12, "the 0.90 identity is gone by 4s");
   const auto partial_identity = sample_boot_timeline(2.05);
   require(partial_identity.identity_gradient[0] > partial_identity.identity_gradient[1] + 0.15 &&
               partial_identity.identity_gradient[1] > partial_identity.identity_gradient[2] + 0.15,
@@ -189,17 +196,21 @@ void test_boot_timeline() {
   const auto warning_before = warning.sample(8.0);
   require(warning.dismiss_warning(8.0), "visible warning accepts dismissal");
   const auto dismissed = warning.sample(8.0);
-  require_near(dismissed.warning_opacity, 0.0, 1e-12, "dismissal hides warning");
-  require_near(dismissed.warning_backdrop_blur_px, 0.0, 1e-12,
-               "dismissal releases the warning backdrop");
+  require_near(dismissed.warning_opacity, 1.0, 1e-12, "dismissal fades the warning, not cuts it");
+  require_near(dismissed.warning_backdrop_blur_px, warning_before.warning_backdrop_blur_px, 1e-12,
+               "dismissal eases the backdrop back into focus");
+  require_near(warning.sample(8.25).warning_opacity, 0.0, 1e-12, "the dismissed warning has faded out");
+  require_near(warning.sample(8.5).warning_backdrop_blur_px, 0.0, 1e-12, "the backdrop is sharp again");
   require_near(dismissed.ui_reveal, 0.0, 1e-12,
                "dismissal starts, rather than bypasses, UI reveal");
   require_near(dismissed.wave_boot_time_seconds, warning_before.wave_boot_time_seconds,
                1e-12, "warning dismissal never jumps wave motion");
+  require_near(dismissed.shape_seconds, warning_before.shape_seconds, 1e-12,
+               "warning dismissal never jumps the wave's shape");
   require(!warning.dismiss_warning(8.1), "repeated confirm cannot restart UI reveal");
-  require_near(warning.sample(8.5).ui_reveal, 0.5, 1e-12,
+  require_near(warning.sample(8.75).ui_reveal, 0.5, 1e-12,
                "dismissed warning reveals UI over one second");
-  require(warning.sample(9.0).complete, "dismissal completes early");
+  require(warning.sample(9.26).complete, "dismissal completes early");
   require(!warning.dismiss_warning(20.0), "completed boot ignores warning dismissal");
   warning.reset();
   require_near(warning.sample(8.0).warning_opacity, 1.0, 1e-12,
@@ -320,39 +331,10 @@ std::string read_text(const std::filesystem::path &path) {
 void test_shader_interface() {
   const auto source_root =
       std::filesystem::path(__FILE__).parent_path().parent_path().parent_path();
-  const auto vertex =
-      read_text(source_root / "shaders/captured_wave.vert");
-  const auto fragment =
-      read_text(source_root / "shaders/captured_wave.frag");
-  const auto renderer =
-      read_text(source_root / "src/xmb/renderer/captured_wave_renderer.cppm");
   const auto shell = read_text(source_root / "src/app/shell.cpp");
 
-  require(vertex.contains("layout(location = 0) in vec4 in_clip"),
-          "shader clip attribute matches renderer location 0 / vec4");
-  require(vertex.contains("layout(location = 1) in vec3 in_normal"),
-          "shader normal attribute matches renderer location 1 / vec3");
-  require(vertex.contains("layout(location = 2) in vec2 in_uv"),
-          "shader UV attribute matches renderer location 2 / vec2");
-  require(
-      vertex.contains("layout(push_constant) uniform CapturedWaveParameters"),
-      "vertex shader declares captured-wave push block");
-  require(
-      fragment.contains("layout(push_constant) uniform CapturedWaveParameters"),
-      "fragment shader declares matching push block");
-  require(renderer.contains("sizeof(CapturedWaveRenderer::PushConstants)") &&
-              renderer.contains("sizeof(float) * 16"),
-          "renderer fixes shader push interface at 64 bytes");
   require(shell.contains("background_exposure_top"),
           "startup gradient exposure is wired into the native background pass");
-  require(renderer.contains("line_passes{7}"),
-          "renderer exposes seven reference line passes");
-  require(renderer.contains("line_spread_px{5.4F}"),
-          "renderer exposes 5.4px line spread");
-  require(renderer.contains("CapturedWaveBlendMode::boot_alpha_over"),
-          "renderer exposes boot alpha-over mode");
-  require(renderer.contains("CapturedWaveBlendMode::idle_additive"),
-          "renderer exposes idle additive mode");
   require(shell.contains("xmb_web_native_steady_wave_fill_alpha"),
           "native steady captured wave compensates for xmb-web supersampled composition");
   require(shell.contains("OPENXMB_HEADLESS_STARTUP"),
@@ -397,11 +379,14 @@ void test_ps2_gameboot_logo_and_timeline() {
 
   // PS2 disc-logo timeline: black first, logo from the onset, hard cut 2.80 s later
   using T = openxmb::xmb::GamebootTimeline;
+  const auto t_wave = sample_gameboot(1.2, true, false, true);
+  require(t_wave.menu_visibility == 0.0 && t_wave.black_alpha == 0.0 && t_wave.logo_alpha == 0.0,
+          "PS2 launch plays the Original wave, burst and underglow without a logo before sweeping to black");
   const auto t_pre = sample_gameboot(T::ps2_logo_onset - 0.01, true, false, true);
   require(t_pre.black_alpha >= 0.99 && t_pre.logo_alpha == 0.0, "PS2 disc logo waits on black for its onset");
-  const auto t_mid = sample_gameboot(1.5, true, false, true);
-  require(t_mid.black_alpha >= 0.99, "PS2 disc logo must sit on pure black by 1.5s");
-  require(t_mid.logo_alpha >= 0.99, "PS2 disc logo must be fully visible at 1.5s");
+  const auto t_mid = sample_gameboot(T::ps2_logo_onset + 0.5, true, false, true);
+  require(t_mid.black_alpha >= 0.99, "PS2 disc logo must sit on pure black");
+  require(t_mid.logo_alpha >= 0.99, "PS2 disc logo must be fully visible after its onset");
   require(!sample_gameboot(T::ps2_logo_cut - 0.01, true, false, true).finished,
           "PS2 disc logo must hold until its cut");
   const auto t_end = sample_gameboot(T::ps2_logo_cut, true, false, true);

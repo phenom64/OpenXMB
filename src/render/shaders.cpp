@@ -29,156 +29,35 @@ module;
 module openxmb.render;
 
 import auroreengine;
-import vulkan_hpp;
 
 namespace render::shaders {
 
-namespace blur {
-    #pragma clang diagnostic push
-    #pragma clang diagnostic ignored "-Wc23-extensions"
-    constexpr char comp_array[] = {
-    #embed "shaders/blur.comp.spv"
-    };
-    #pragma clang diagnostic pop
-
-    constexpr std::array comp_shader = auroreengine::convert<std::to_array(comp_array), uint32_t>();
-
-    vk::UniqueShaderModule comp(vk::Device device) {
-        return auroreengine::createShader(device, comp_shader);
-    }
-}
-
-namespace downsample {
-    #pragma clang diagnostic push
-    #pragma clang diagnostic ignored "-Wc23-extensions"
-    constexpr char comp_array[] = {
-    #embed "shaders/downsample.comp.spv"
-    };
-    #pragma clang diagnostic pop
-
-    constexpr std::array comp_shader = auroreengine::convert<std::to_array(comp_array), uint32_t>();
-
-    vk::UniqueShaderModule comp(vk::Device device) {
-        return auroreengine::createShader(device, comp_shader);
-    }
-}
-
-namespace upsample {
-    #pragma clang diagnostic push
-    #pragma clang diagnostic ignored "-Wc23-extensions"
-    constexpr char comp_array[] = {
-    #embed "shaders/upsample.comp.spv"
-    };
-    #pragma clang diagnostic pop
-
-    constexpr std::array comp_shader = auroreengine::convert<std::to_array(comp_array), uint32_t>();
-
-    vk::UniqueShaderModule comp(vk::Device device) {
-        return auroreengine::createShader(device, comp_shader);
-    }
-}
-
-namespace wave_renderer {
-    #pragma clang diagnostic push
-    #pragma clang diagnostic ignored "-Wc23-extensions"
-    constexpr char vert_array[] = {
-    #embed "shaders/wave.vert.spv"
-    };
-    constexpr char frag_array[] = {
-    #embed "shaders/wave.frag.spv"
-    };
-    #pragma clang diagnostic pop
-
-    constexpr std::array vert_shader = auroreengine::convert<std::to_array(vert_array), uint32_t>();
-    constexpr std::array frag_shader = auroreengine::convert<std::to_array(frag_array), uint32_t>();
-
-    vk::UniqueShaderModule vert(vk::Device device) {
-        return auroreengine::createShader(device, vert_shader);
-    }
-    vk::UniqueShaderModule frag(vk::Device device) {
-        return auroreengine::createShader(device, frag_shader);
-    }
-}
-
-namespace yuv420p {
-    #pragma clang diagnostic push
-    #pragma clang diagnostic ignored "-Wc23-extensions"
-    constexpr char decode_comp_array[] = {
-    #embed "shaders/yuv420p_decode.comp.spv"
-    };
-    #pragma clang diagnostic pop
-
-    constexpr std::array decode_comp_shader = auroreengine::convert<std::to_array(decode_comp_array), uint32_t>();
-
-    vk::UniqueShaderModule decode_comp(vk::Device device) {
-        return auroreengine::createShader(device, decode_comp_shader);
-    }
-}
-
-namespace original_bg {
-    #pragma clang diagnostic push
-    #pragma clang diagnostic ignored "-Wc23-extensions"
-    constexpr char vert_array[] = {
-    #embed "shaders/original.vert.spv"
-    };
-    constexpr char frag_array[] = {
-    #embed "shaders/original.frag.spv"
-    };
-    #pragma clang diagnostic pop
-
-    constexpr std::array vert_shader = auroreengine::convert<std::to_array(vert_array), uint32_t>();
-    constexpr std::array frag_shader = auroreengine::convert<std::to_array(frag_array), uint32_t>();
-
-    vk::UniqueShaderModule vert(vk::Device device) { return auroreengine::createShader(device, vert_shader); }
-    vk::UniqueShaderModule frag(vk::Device device) { return auroreengine::createShader(device, frag_shader); }
-}
-
-namespace original_particles {
-    #pragma clang diagnostic push
-    #pragma clang diagnostic ignored "-Wc23-extensions"
-    constexpr char vert_array[] = {
-    #embed "shaders/original_particles.vert.spv"
-    };
-    constexpr char frag_array[] = {
-    #embed "shaders/original_particles.frag.spv"
-    };
-    #pragma clang diagnostic pop
-
-    constexpr std::array vert_shader = auroreengine::convert<std::to_array(vert_array), uint32_t>();
-    constexpr std::array frag_shader = auroreengine::convert<std::to_array(frag_array), uint32_t>();
-
-    vk::UniqueShaderModule vert(vk::Device device) { return auroreengine::createShader(device, vert_shader); }
-    vk::UniqueShaderModule frag(vk::Device device) { return auroreengine::createShader(device, frag_shader); }
-}
-
 namespace procedural_wave {
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wc23-extensions"
     constexpr unsigned char vert_data[] = {
-    #embed "shaders/procedural_wave.vert.spv"
+    #embed "shaders/procedural_wave.vert.blob"
     };
     constexpr unsigned char frag_data[] = {
-    #embed "shaders/procedural_wave.frag.spv"
+    #embed "shaders/procedural_wave.frag.blob"
     };
-    vk::UniqueShaderModule vert(vk::Device device) {
-        return auroreengine::createShader(device, auroreengine::convert<std::to_array(vert_data), uint32_t>());
-    }
-    vk::UniqueShaderModule frag(vk::Device device) {
-        return auroreengine::createShader(device, auroreengine::convert<std::to_array(frag_data), uint32_t>());
-    }
+    #pragma clang diagnostic pop
+    auroreengine::rhi::ShaderBlob vert() { return auroreengine::rhi::shader<std::to_array(vert_data)>(); }
+    auroreengine::rhi::ShaderBlob frag() { return auroreengine::rhi::shader<std::to_array(frag_data)>(); }
 }
 
 namespace video_background {
+    #pragma clang diagnostic push
+    #pragma clang diagnostic ignored "-Wc23-extensions"
     constexpr unsigned char vert_data[] = {
-    #embed "shaders/video_background.vert.spv"
+    #embed "shaders/video_background.vert.blob"
     };
     constexpr unsigned char frag_data[] = {
-    #embed "shaders/video_background.frag.spv"
+    #embed "shaders/video_background.frag.blob"
     };
-    vk::UniqueShaderModule vert(vk::Device device) {
-        return auroreengine::createShader(device, auroreengine::convert<std::to_array(vert_data), uint32_t>());
-    }
-    vk::UniqueShaderModule frag(vk::Device device) {
-        return auroreengine::createShader(device, auroreengine::convert<std::to_array(frag_data), uint32_t>());
-    }
+    #pragma clang diagnostic pop
+    auroreengine::rhi::ShaderBlob vert() { return auroreengine::rhi::shader<std::to_array(vert_data)>(); }
+    auroreengine::rhi::ShaderBlob frag() { return auroreengine::rhi::shader<std::to_array(frag_data)>(); }
 }
 
 }
